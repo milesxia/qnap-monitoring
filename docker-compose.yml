@@ -1,0 +1,240 @@
+# ============================================================
+# QNAP 统一监控 v8.16 极简开源部署版
+# 开箱即用：默认存储路径已硬编码为 /share/Container/qnap-monitoring/
+# 开源用户修改下方自定义参数后即可一键部署
+# ============================================================
+
+x-nas-ip: &nas_ip "192.168.100.138"
+x-snmp-community: &snmp_community "public"
+x-nas-name: &nas_name "QNAP-NAS"
+
+x-grafana-admin-user: &grafana_admin_user "admin"
+x-grafana-admin-password: &grafana_admin_password "qnap1234"
+
+x-database-user: &database_user "grafana"
+x-database-password: &database_password "qnap1234"
+x-database-name: &database_name "grafana"
+
+# 镜像名称前缀（请修改为您在 Docker Hub 上的用户名）
+x-docker-prefix: &docker_prefix "yourdockerhub"
+
+# 各组件暴露端口
+x-grafana-port: &grafana_port 3300
+x-prometheus-port: &prometheus_port 39090
+x-qnap-exporter-port: &qnap_exporter_port 39273
+x-qnap-host-exporter-port: &qnap_host_exporter_port 39274
+x-qnap-pcie-exporter-port: &qnap_pcie_exporter_port 39275
+x-qnap-process-exporter-port: &qnap_process_exporter_port 39276
+x-qnap-realtime-exporter-port: &qnap_realtime_exporter_port 39277
+x-qnap-fan-exporter-port: &qnap_fan_exporter_port 39278
+
+services:
+  grafana-postgres:
+    image: postgres:16-alpine
+    container_name: qnap-monitoring-postgres
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      POSTGRES_DB: *database_name
+      POSTGRES_USER: *database_user
+      POSTGRES_PASSWORD: *database_password
+    volumes:
+      - /share/Container/qnap-monitoring/postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - monitoring
+
+  qnap-exporter:
+    image: yourdockerhub/qnap-exporter:latest
+    container_name: qnap-exporter
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      NAS_IP: *nas_ip
+      SNMP_COMMUNITY: *snmp_community
+      QNAP_HOSTNAME: *nas_name
+    ports:
+      - *qnap_exporter_port:9273
+    networks:
+      - monitoring
+
+  qnap-host-exporter:
+    image: yourdockerhub/qnap-host-exporter:latest
+    container_name: qnap-host-exporter
+    restart: unless-stopped
+    user: "0:0"
+    environment:
+      TZ: Asia/Shanghai
+      QNAP_HOSTNAME: *nas_name
+      NAS_IP: *nas_ip
+      SNMP_COMMUNITY: *snmp_community
+      QNAP_SHARE_SCAN_INTERVAL: '3600'
+    volumes:
+      - /share:/share:ro
+      - /proc:/host-proc:ro
+      - /sys:/host-sys:ro
+      - /etc/config:/host-etc-config:ro
+      - qnap_host_cache:/var/cache/qnap-monitoring
+    ports:
+      - *qnap_host_exporter_port:9274
+    networks:
+      - monitoring
+
+  qnap-realtime-exporter:
+    image: yourdockerhub/qnap-realtime-exporter:latest
+    container_name: qnap-realtime-exporter
+    restart: unless-stopped
+    user: 0:0
+    environment:
+      TZ: Asia/Shanghai
+      QNAP_HOSTNAME: *nas_name
+      QNAP_REALTIME_EXPORTER_PORT: '9277'
+    volumes:
+      - /proc:/host-proc:ro
+      - /sys:/host-sys:ro
+      - /etc/config:/host-etc-config:ro
+    ports:
+      - *qnap_realtime_exporter_port:9277
+    networks:
+      - monitoring
+
+  qnap-process-exporter:
+    image: yourdockerhub/qnap-process-exporter:latest
+    container_name: qnap-process-exporter
+    restart: unless-stopped
+    user: 0:0
+    environment:
+      TZ: Asia/Shanghai
+      QNAP_HOSTNAME: *nas_name
+    volumes:
+      - /proc:/host-proc:ro
+      - /etc/config:/host-etc-config:ro
+    ports:
+      - *qnap_process_exporter_port:9276
+    networks:
+      - monitoring
+
+  qnap-pcie-exporter:
+    image: yourdockerhub/qnap-pcie-exporter:latest
+    container_name: qnap-pcie-exporter
+    restart: unless-stopped
+    user: 0:0
+    privileged: true
+    environment:
+      TZ: Asia/Shanghai
+      QNAP_HOSTNAME: *nas_name
+    volumes:
+      - /sys:/host-sys:ro
+      - /proc:/host-proc:ro
+      - /etc/config:/host-etc-config:ro
+      - /share:/share:ro
+      - qnap_pcie_cache:/var/cache/qnap-pcie
+    ports:
+      - *qnap_pcie_exporter_port:9275
+    networks:
+      - monitoring
+
+  qnap-fan-exporter:
+    image: yourdockerhub/qnap-fan-exporter:latest
+    container_name: qnap-fan-exporter
+    restart: unless-stopped
+    user: 0:0
+    environment:
+      TZ: Asia/Shanghai
+      QNAP_HOSTNAME: *nas_name
+    volumes:
+      - /sys:/host-sys:ro
+      - /proc:/host-proc:ro
+    ports:
+      - *qnap_fan_exporter_port:9278
+    depends_on:
+      - qnap-exporter
+      - qnap-pcie-exporter
+    networks:
+      - monitoring
+    cap_add:
+      - SYS_CHROOT
+
+  prometheus:
+    image: yourdockerhub/prometheus:latest
+    container_name: qnap-prometheus
+    restart: unless-stopped
+    user: 0:0
+    ports:
+      - *prometheus_port:9090
+    volumes:
+      - /share/Container/qnap-monitoring/prometheus-data:/prometheus
+    depends_on:
+      - qnap-exporter
+      - qnap-host-exporter
+      - qnap-realtime-exporter
+      - qnap-pcie-exporter
+      - qnap-fan-exporter
+      - qnap-process-exporter
+    networks:
+      - monitoring
+
+  qnap-dashboard-builder:
+    image: yourdockerhub/qnap-dashboard-builder:latest
+    container_name: qnap-dashboard-builder
+    restart: unless-stopped
+    user: 0:0
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - qnap_dashboard_runtime:/runtime
+    depends_on:
+      qnap-pcie-exporter:
+        condition: service_started
+    networks:
+      - monitoring
+
+  grafana:
+    image: yourdockerhub/grafana:latest
+    container_name: qnap-grafana
+    restart: unless-stopped
+    user: 0:0
+    ports:
+      - *grafana_port:3000
+    volumes:
+      - /share/Container/qnap-monitoring/grafana-data:/var/lib/grafana
+      - qnap_dashboard_runtime:/var/lib/grafana/dashboards
+    environment:
+      TZ: Asia/Shanghai
+      GF_SECURITY_ADMIN_USER: *grafana_admin_user
+      GF_SECURITY_ADMIN_PASSWORD: *grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_USERS_DEFAULT_LANGUAGE: zh-Hans
+      GF_DATABASE_TYPE: postgres
+      GF_DATABASE_HOST: grafana-postgres:5432
+      GF_DATABASE_NAME: *database_name
+      GF_DATABASE_USER: *database_user
+      GF_DATABASE_PASSWORD: *database_password
+      GF_DATABASE_SSL_MODE: disable
+    depends_on:
+      grafana-postgres:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+      qnap-dashboard-builder:
+        condition: service_healthy
+    networks:
+      - monitoring
+
+networks:
+  monitoring:
+    name: qnap_monitoring_net
+    driver: bridge
+
+volumes:
+  qnap_host_cache:
+    name: qnap_monitoring_host_cache
+  qnap_pcie_cache:
+    name: qnap_monitoring_pcie_cache
+  qnap_dashboard_runtime:
+    name: qnap_monitoring_dashboard_runtime
