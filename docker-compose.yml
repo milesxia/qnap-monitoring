@@ -1,293 +1,84 @@
 name: qnap-monitoring
 
 # ============================================================
-# QNAP 统一监控 v8.16（Docker Hub 组件化版）
-# 用户配置全部通过同目录 .env 或 Container Station 环境变量传入。
-# 不需要修改采集脚本、Prometheus、Grafana 或看板 JSON。
+# QNAP 统一监控 v8.16 单容器版
+# 只启动一个容器；全部设置直接在 environment 中修改。
+# 不需要 .env 文件，也不会额外启动 PostgreSQL。
 # ============================================================
-
 services:
-  grafana-postgres:
-    image: postgres:${POSTGRES_IMAGE_TAG:-16-alpine}
-    container_name: qnap-monitoring-postgres
+  qnap-monitoring:
+    image: milesxia/qnap-monitoring:8.16
+    container_name: qnap-monitoring
     restart: unless-stopped
-    environment:
-      TZ: "${TZ:-Asia/Shanghai}"
-      POSTGRES_DB: "${DATABASE_NAME:-grafana}"
-      POSTGRES_USER: "${DATABASE_USER:-grafana}"
-      POSTGRES_PASSWORD: "${DATABASE_PASSWORD:-change_me_database}"
-    volumes:
-      - "${QNAP_MONITORING_DATA_ROOT:-/share/Container/qnap-monitoring}/postgres-data:/var/lib/postgresql/data"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-    networks: [monitoring]
-
-  qnap-exporter:
-    image: "${DOCKERHUB_USERNAME:-yourdockerhub}/qnap-exporter:${QNAP_MONITORING_TAG:-8.16}"
-    container_name: qnap-exporter
-    restart: unless-stopped
-    environment:
-      TZ: "${TZ:-Asia/Shanghai}"
-      NAS_IP: "${NAS_IP:-192.168.100.138}"
-      SNMP_COMMUNITY: "${SNMP_COMMUNITY:-public}"
-      QNAP_HOSTNAME: "${NAS_NAME:-QNAP-NAS}"
-    ports:
-      - "${QNAP_EXPORTER_PORT:-39273}:9273"
-    networks: [monitoring]
-
-  qnap-host-exporter:
-    image: "${DOCKERHUB_USERNAME:-yourdockerhub}/qnap-host-exporter:${QNAP_MONITORING_TAG:-8.16}"
-    container_name: qnap-host-exporter
-    restart: unless-stopped
-    user: "0:0"
-    environment:
-      TZ: "${TZ:-Asia/Shanghai}"
-      QNAP_HOSTNAME: "${NAS_NAME:-QNAP-NAS}"
-      NAS_IP: "${NAS_IP:-192.168.100.138}"
-      SNMP_COMMUNITY: "${SNMP_COMMUNITY:-public}"
-      QNAP_DATA_VOLUME_NAME: "${QNAP_DATA_VOLUME_NAME:-}"
-      QNAP_SHARE_SCAN_INTERVAL: "${QNAP_SHARE_SCAN_INTERVAL:-3600}"
-      QNAP_DISK_SCAN_INTERVAL: "${QNAP_DISK_SCAN_INTERVAL:-86400}"
-      QNAP_DISK_STARTUP_RETRY_SECONDS: "${QNAP_DISK_STARTUP_RETRY_SECONDS:-60}"
-      QNAP_SHARE_STARTUP_RETRY_SECONDS: "${QNAP_SHARE_STARTUP_RETRY_SECONDS:-30}"
-    volumes:
-      - type: bind
-        source: /share
-        target: /share
-        read_only: true
-      - type: bind
-        source: /proc
-        target: /host-proc
-        read_only: true
-      - type: bind
-        source: /sys
-        target: /host-sys
-        read_only: true
-      - type: bind
-        source: /etc/config
-        target: /host-etc-config
-        read_only: true
-      - type: volume
-        source: qnap_host_cache
-        target: /var/cache/qnap-monitoring
-    ports:
-      - "${QNAP_HOST_EXPORTER_PORT:-39274}:9274"
-    networks: [monitoring]
-
-  qnap-realtime-exporter:
-    image: "${DOCKERHUB_USERNAME:-yourdockerhub}/qnap-realtime-exporter:${QNAP_MONITORING_TAG:-8.16}"
-    container_name: qnap-realtime-exporter
-    restart: unless-stopped
-    user: "0:0"
-    environment:
-      TZ: "${TZ:-Asia/Shanghai}"
-      QNAP_HOSTNAME: "${NAS_NAME:-QNAP-NAS}"
-      QNAP_REALTIME_EXPORTER_PORT: "9277"
-      QNAP_REALTIME_EXPORTER_VERSION: "${QNAP_MONITORING_VERSION:-8.16}"
-      QNAP_REALTIME_PROC_ROOT: /host-proc
-      QNAP_REALTIME_SYS_ROOT: /host-sys
-      QNAP_REALTIME_CONFIG_ROOT: /host-etc-config
-    volumes:
-      - /proc:/host-proc:ro
-      - /sys:/host-sys:ro
-      - /etc/config:/host-etc-config:ro
-    ports:
-      - "${QNAP_REALTIME_EXPORTER_PORT:-39277}:9277"
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9277/health', timeout=3).read()"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    networks: [monitoring]
-
-  qnap-process-exporter:
-    image: "${DOCKERHUB_USERNAME:-yourdockerhub}/qnap-process-exporter:${QNAP_MONITORING_TAG:-8.16}"
-    container_name: qnap-process-exporter
-    restart: unless-stopped
-    user: "0:0"
-    environment:
-      TZ: "${TZ:-Asia/Shanghai}"
-      QNAP_HOSTNAME: "${NAS_NAME:-QNAP-NAS}"
-      QNAP_PROCESS_PROC_ROOT: /host-proc
-      QNAP_PROCESS_PASSWD: /host-etc-config/passwd
-      QNAP_PROCESS_EXPORTER_PORT: "9276"
-      QNAP_PROCESS_SAMPLE_INTERVAL: "${QNAP_PROCESS_SAMPLE_INTERVAL:-15}"
-      QNAP_PROCESS_TOP_N: "${QNAP_PROCESS_TOP_N:-15}"
-      QNAP_PROCESS_COMMAND_LIMIT: "${QNAP_PROCESS_COMMAND_LIMIT:-220}"
-    volumes:
-      - /proc:/host-proc:ro
-      - /etc/config:/host-etc-config:ro
-    ports:
-      - "${QNAP_PROCESS_EXPORTER_PORT:-39276}:9276"
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9276/metrics', timeout=3).read()"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    networks: [monitoring]
-
-  qnap-pcie-exporter:
-    image: "${DOCKERHUB_USERNAME:-yourdockerhub}/qnap-pcie-exporter:${QNAP_MONITORING_TAG:-8.16}"
-    container_name: qnap-pcie-exporter
-    restart: unless-stopped
-    user: "0:0"
     privileged: true
+
     environment:
-      TZ: "${TZ:-Asia/Shanghai}"
-      QNAP_HOSTNAME: "${NAS_NAME:-QNAP-NAS}"
-      QNAP_HOST_SYS_ROOT: /host-sys
-      QNAP_HOST_PROC_ROOT: /host-proc
-      QNAP_HOST_CONFIG_ROOT: /host-etc-config
-      QNAP_PCIE_CACHE_ROOT: /tmp/qnap-pcie
-      QNAP_PCIE_INCLUDE_BDFS: "${QNAP_PCIE_INCLUDE_BDFS:-}"
-      QNAP_PCIE_EXCLUDE_BDFS: "${QNAP_PCIE_EXCLUDE_BDFS:-}"
+      # ---------- 必改：NAS 基本信息 ----------
+      TZ: Asia/Shanghai
+      NAS_IP: 192.168.2.210
+      SNMP_COMMUNITY: public
+      QNAP_HOSTNAME: QNAP-TS-673A
+
+      # ---------- 必改：Grafana 登录信息 ----------
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: change_this_password
+
+      # ---------- 可选：看板与数据保留 ----------
+      QNAP_DASHBOARD_TITLE: QNAP 统一监控
+      PROMETHEUS_RETENTION: 30d
+      GRAFANA_ALLOW_SIGN_UP: "false"
+      GRAFANA_DEFAULT_LANGUAGE: zh-Hans
+      GRAFANA_MIN_REFRESH_INTERVAL: 2s
+
+      # ---------- 可选：共享文件夹与磁盘扫描 ----------
+      QNAP_DATA_VOLUME_NAME: ""
+      QNAP_SHARE_SCAN_INTERVAL: "3600"
+      QNAP_DISK_SCAN_INTERVAL: "86400"
+      QNAP_DISK_STARTUP_RETRY_SECONDS: "60"
+      QNAP_SHARE_STARTUP_RETRY_SECONDS: "30"
+
+      # ---------- 可选：进程监控 ----------
+      QNAP_PROCESS_SAMPLE_INTERVAL: "15"
+      QNAP_PROCESS_TOP_N: "15"
+      QNAP_PROCESS_COMMAND_LIMIT: "220"
+
+      # ---------- 可选：PCIe 设备过滤 ----------
+      QNAP_PCIE_INCLUDE_BDFS: ""
+      QNAP_PCIE_EXCLUDE_BDFS: ""
+
+      # ---------- 可选：风扇监控 ----------
+      QNAP_FAN_REFRESH_SECONDS: "2"
+      QNAP_FAN_HTTP_TIMEOUT: "1.5"
+      QNAP_FAN_HAL_TIMEOUT: "3.0"
+      QNAP_FAN_HAL_MAX_INDEX: "16"
+
+      # ---------- 内部固定参数，一般无需修改 ----------
+      QNAP_MONITORING_VERSION: "8.16"
+      QNAP_REALTIME_EXPORTER_VERSION: "8.16"
+      QNAP_DASHBOARD_BUILDER_VERSION: "8.16"
+      QNAP_DASHBOARD_SCHEMA_VERSION: "8.16"
+      QNAP_SNMP_METRICS_URL: http://127.0.0.1:9273/metrics
+      QNAP_PCIE_METRICS_URL: http://127.0.0.1:9275/metrics
+
+    ports:
+      # Grafana
+      - "3300:3000"
+      # Prometheus
+      - "39090:9090"
+      # 以下为采集器诊断端口；不需要外部访问时可删除
+      - "39273:9273"
+      - "39274:9274"
+      - "39275:9275"
+      - "39276:9276"
+      - "39277:9277"
+      - "39278:9278"
+
     volumes:
-      - /sys:/host-sys:ro
-      - /proc:/host-proc:ro
-      - /etc/config:/host-etc-config:ro
+      # 所有监控数据只使用这一个持久化目录
+      - /share/Container/qnap-monitoring:/data
+
+      # 只读读取 QNAP 宿主机信息
       - /share:/share:ro
-      - qnap_pcie_cache:/var/cache/qnap-pcie
-    ports:
-      - "${QNAP_PCIE_EXPORTER_PORT:-39275}:9275"
-    networks: [monitoring]
-
-  qnap-fan-exporter:
-    image: "${DOCKERHUB_USERNAME:-yourdockerhub}/qnap-fan-exporter:${QNAP_MONITORING_TAG:-8.16}"
-    container_name: qnap-fan-exporter
-    restart: unless-stopped
-    user: "0:0"
-    cap_add: [SYS_CHROOT]
-    environment:
-      TZ: "${TZ:-Asia/Shanghai}"
-      QNAP_HOSTNAME: "${NAS_NAME:-QNAP-NAS}"
-      QNAP_FAN_EXPORTER_PORT: "9278"
-      QNAP_FAN_SYS_ROOT: /host-sys
-      QNAP_FAN_HOST_ROOT: /host-proc/1/root
-      QNAP_SNMP_METRICS_URL: http://qnap-exporter:9273/metrics
-      QNAP_PCIE_METRICS_URL: http://qnap-pcie-exporter:9275/metrics
-      QNAP_FAN_REFRESH_SECONDS: "${QNAP_FAN_REFRESH_SECONDS:-2}"
-      QNAP_FAN_HTTP_TIMEOUT: "${QNAP_FAN_HTTP_TIMEOUT:-1.5}"
-      QNAP_FAN_HAL_TIMEOUT: "${QNAP_FAN_HAL_TIMEOUT:-3.0}"
-      QNAP_FAN_HAL_MAX_INDEX: "${QNAP_FAN_HAL_MAX_INDEX:-16}"
-    volumes:
-      - /sys:/host-sys:ro
       - /proc:/host-proc:ro
-    ports:
-      - "${QNAP_FAN_EXPORTER_PORT:-39278}:9278"
-    depends_on:
-      - qnap-exporter
-      - qnap-pcie-exporter
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9278/health', timeout=3).read()"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    networks: [monitoring]
-
-  prometheus:
-    image: "${DOCKERHUB_USERNAME:-yourdockerhub}/qnap-prometheus:${QNAP_MONITORING_TAG:-8.16}"
-    container_name: qnap-prometheus
-    restart: unless-stopped
-    user: "0:0"
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}
-      - --web.enable-lifecycle
-    volumes:
-      - "${QNAP_MONITORING_DATA_ROOT:-/share/Container/qnap-monitoring}/prometheus-data:/prometheus"
-    ports:
-      - "${PROMETHEUS_PORT:-39090}:9090"
-    depends_on:
-      - qnap-exporter
-      - qnap-host-exporter
-      - qnap-realtime-exporter
-      - qnap-pcie-exporter
-      - qnap-fan-exporter
-      - qnap-process-exporter
-    networks: [monitoring]
-
-  qnap-dashboard-builder:
-    image: "${DOCKERHUB_USERNAME:-yourdockerhub}/qnap-dashboard-builder:${QNAP_MONITORING_TAG:-8.16}"
-    container_name: qnap-dashboard-builder
-    restart: unless-stopped
-    user: "0:0"
-    environment:
-      TZ: "${TZ:-Asia/Shanghai}"
-      QNAP_PCIE_METRICS_URL: http://qnap-pcie-exporter:9275/metrics
-      QNAP_DASHBOARD_TEMPLATE: /templates/qnap-cn-base.json
-      QNAP_DASHBOARD_OUTPUT: /runtime/qnap-cn.json
-      QNAP_DASHBOARD_STATE: /state/dashboard-build-state.json
-      QNAP_DASHBOARD_BUILDER_VERSION: "${QNAP_MONITORING_VERSION:-8.16}"
-      QNAP_DASHBOARD_SCHEMA_VERSION: "${QNAP_MONITORING_VERSION:-8.16}"
-      QNAP_DASHBOARD_REFRESH_SECONDS: "${QNAP_DASHBOARD_REFRESH_SECONDS:-60}"
-      QNAP_DASHBOARD_TITLE: "${QNAP_DASHBOARD_TITLE:-}"
-    volumes:
-      - qnap_dashboard_runtime:/runtime
-      - qnap_dashboard_state:/state
-    depends_on:
-      qnap-pcie-exporter:
-        condition: service_started
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import json; json.load(open('/runtime/qnap-cn.json', encoding='utf-8'))"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 10s
-    networks: [monitoring]
-
-  grafana:
-    image: "${DOCKERHUB_USERNAME:-yourdockerhub}/qnap-grafana:${QNAP_MONITORING_TAG:-8.16}"
-    container_name: qnap-grafana
-    restart: unless-stopped
-    user: "0:0"
-    environment:
-      TZ: "${TZ:-Asia/Shanghai}"
-      GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
-      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-change_me_grafana}"
-      GF_USERS_ALLOW_SIGN_UP: "${GRAFANA_ALLOW_SIGN_UP:-false}"
-      GF_USERS_DEFAULT_LANGUAGE: "${GRAFANA_DEFAULT_LANGUAGE:-zh-Hans}"
-      GF_DATE_FORMATS_DEFAULT_TIMEZONE: "${TZ:-Asia/Shanghai}"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/qnap-cn.json
-      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: "${GRAFANA_MIN_REFRESH_INTERVAL:-2s}"
-      GF_DATABASE_TYPE: postgres
-      GF_DATABASE_HOST: grafana-postgres:5432
-      GF_DATABASE_NAME: "${DATABASE_NAME:-grafana}"
-      GF_DATABASE_USER: "${DATABASE_USER:-grafana}"
-      GF_DATABASE_PASSWORD: "${DATABASE_PASSWORD:-change_me_database}"
-      GF_DATABASE_SSL_MODE: disable
-    volumes:
-      - "${QNAP_MONITORING_DATA_ROOT:-/share/Container/qnap-monitoring}/grafana-data:/var/lib/grafana"
-      - qnap_dashboard_runtime:/var/lib/grafana/dashboards
-    ports:
-      - "${GRAFANA_PORT:-3300}:3000"
-    depends_on:
-      grafana-postgres:
-        condition: service_healthy
-      prometheus:
-        condition: service_started
-      qnap-dashboard-builder:
-        condition: service_healthy
-    networks: [monitoring]
-
-networks:
-  monitoring:
-    name: "${QNAP_MONITORING_NETWORK:-qnap_monitoring_net}"
-    driver: bridge
-
-volumes:
-  qnap_host_cache:
-    name: "${QNAP_HOST_CACHE_VOLUME:-qnap_monitoring_host_cache}"
-  qnap_pcie_cache:
-    name: "${QNAP_PCIE_CACHE_VOLUME:-qnap_monitoring_pcie_cache}"
-  qnap_dashboard_runtime:
-    name: "${QNAP_DASHBOARD_RUNTIME_VOLUME:-qnap_monitoring_dashboard_runtime}"
-  qnap_dashboard_state:
-    name: "${QNAP_DASHBOARD_STATE_VOLUME:-qnap_monitoring_dashboard_state}"
+      - /sys:/host-sys:ro
+      - /etc/config:/host-etc-config:ro

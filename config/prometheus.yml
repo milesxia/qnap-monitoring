@@ -1,0 +1,44 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+
+  - job_name: qnap_exporter
+    scrape_interval: 2s
+    scrape_timeout: 1s
+    static_configs:
+      - targets: ["127.0.0.1:9273"]
+
+  - job_name: qnap_host_exporter
+    scrape_interval: 30s
+    scrape_timeout: 25s
+    static_configs:
+      - targets: ["127.0.0.1:9274"]
+
+  - job_name: qnap_realtime_exporter
+    scrape_interval: 2s
+    scrape_timeout: 1s
+    static_configs:
+      - targets: ["127.0.0.1:9277"]
+
+  - job_name: qnap_pcie_exporter
+    scrape_interval: 5s
+    scrape_timeout: 4s
+    static_configs:
+      - targets: ["127.0.0.1:9275"]
+
+  - job_name: qnap_fan_exporter
+    scrape_interval: 2s
+    scrape_timeout: 1s
+    static_configs:
+      - targets: ["127.0.0.1:9278"]
+
+  - job_name: qnap_process_exporter
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    static_configs:
+      - targets: ["127.0.0.1:9276"]
