@@ -1,4 +1,4 @@
-name: Build and Push Docker Images
+name: Build and Push Unified Docker Image
 
 on:
   workflow_dispatch:
@@ -12,11 +12,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: qnap-monitoring-publish-${{ github.ref }}
+  group: qnap-monitoring-unified-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  validate:
+  validate-build-push:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -25,43 +25,11 @@ jobs:
       - name: Install validation dependency
         run: python3 -m pip install --disable-pip-version-check PyYAML
 
-      - name: Validate project files
+      - name: Validate project
         run: python3 scripts/validate_project.py
 
       - name: Validate Docker Compose
-        env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-        run: docker compose --env-file .env.example config >/tmp/qnap-monitoring-compose.yml
-
-  build-and-push:
-    needs: validate
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - image: qnap-exporter
-            context: exporters/qnap-exporter
-          - image: qnap-host-exporter
-            context: exporters/qnap-host-exporter
-          - image: qnap-realtime-exporter
-            context: exporters/qnap-realtime-exporter
-          - image: qnap-process-exporter
-            context: exporters/qnap-process-exporter
-          - image: qnap-pcie-exporter
-            context: exporters/qnap-pcie-exporter
-          - image: qnap-fan-exporter
-            context: exporters/qnap-fan-exporter
-          - image: qnap-dashboard-builder
-            context: exporters/qnap-dashboard-builder
-          - image: qnap-prometheus
-            context: prometheus
-          - image: qnap-grafana
-            context: grafana
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+        run: docker compose config >/tmp/qnap-monitoring-compose.yml
 
       - name: Check Docker Hub settings
         shell: bash
@@ -85,16 +53,16 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push ${{ matrix.image }}
+      - name: Build and push unified image
         uses: docker/build-push-action@v7
         with:
-          context: ./${{ matrix.context }}
+          context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image }}:${{ inputs.version }}
-            ${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image }}:latest
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+            ${{ vars.DOCKERHUB_USERNAME }}/qnap-monitoring:${{ inputs.version }}
+            ${{ vars.DOCKERHUB_USERNAME }}/qnap-monitoring:latest
+          cache-from: type=gha,scope=qnap-monitoring-unified
+          cache-to: type=gha,mode=max,scope=qnap-monitoring-unified
           provenance: mode=max
           sbom: true
