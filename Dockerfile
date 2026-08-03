@@ -15,6 +15,7 @@ RUN apk add --no-cache \
       findutils \
       gawk \
       grep \
+      net-snmp-tools \
       pciutils \
       procps \
       python3 \
@@ -51,7 +52,7 @@ RUN chmod +x /usr/local/bin/*.sh /usr/local/bin/*.py \
     && chown -R 472:0 /etc/grafana/provisioning /data/grafana /data/dashboards
 
 ENV TZ=Asia/Shanghai \
-    QNAP_MONITORING_VERSION=8.16 \
+    QNAP_MONITORING_VERSION=8.16.2 \
     NAS_IP=192.168.2.210 \
     SNMP_COMMUNITY=public \
     QNAP_HOSTNAME=QNAP-NAS \
@@ -74,8 +75,8 @@ ENV TZ=Asia/Shanghai \
     QNAP_DASHBOARD_TEMPLATE=/templates/qnap-cn-base.json \
     QNAP_DASHBOARD_OUTPUT=/data/dashboards/qnap-cn.json \
     QNAP_DASHBOARD_STATE=/data/state/dashboard-build-state.json \
-    QNAP_DASHBOARD_BUILDER_VERSION=8.16 \
-    QNAP_DASHBOARD_SCHEMA_VERSION=8.16 \
+    QNAP_DASHBOARD_BUILDER_VERSION=8.16.2 \
+    QNAP_DASHBOARD_SCHEMA_VERSION=8.16.2 \
     GF_PATHS_DATA=/data/grafana \
     GF_PATHS_PROVISIONING=/etc/grafana/provisioning \
     GF_DATABASE_TYPE=sqlite3 \
