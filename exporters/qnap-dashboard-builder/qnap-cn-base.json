@@ -856,7 +856,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(increase(qnap_host_network_primary_receive_bytes_total{job=\"qnap_realtime_exporter\",interface!=\"none\"}[$__range])) or vector(0)",
+          "expr": "sum(increase(qnap_host_network_primary_receive_bytes_total{job=\"qnap_realtime_exporter\",interface!=\"none\"}[${__range_s}s])) or vector(0)",
           "legendFormat": "累计下载",
           "range": false,
           "instant": true,
@@ -868,7 +868,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(increase(qnap_host_network_primary_transmit_bytes_total{job=\"qnap_realtime_exporter\",interface!=\"none\"}[$__range])) or vector(0)",
+          "expr": "sum(increase(qnap_host_network_primary_transmit_bytes_total{job=\"qnap_realtime_exporter\",interface!=\"none\"}[${__range_s}s])) or vector(0)",
           "legendFormat": "累计上传",
           "range": false,
           "instant": true,
