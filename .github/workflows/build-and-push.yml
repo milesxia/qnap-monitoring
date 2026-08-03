@@ -1,0 +1,97 @@
+name: Build and Push Docker Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Docker image version
+        required: true
+        default: "8.16"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qnap-monitoring-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Validate project files
+        run: python3 scripts/validate_project.py
+
+      - name: Validate Docker Compose
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: docker compose --env-file .env.example config >/tmp/qnap-monitoring-compose.yml
+
+  build-and-push:
+    needs: validate
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: qnap-exporter
+            context: exporters/qnap-exporter
+          - image: qnap-host-exporter
+            context: exporters/qnap-host-exporter
+          - image: qnap-realtime-exporter
+            context: exporters/qnap-realtime-exporter
+          - image: qnap-process-exporter
+            context: exporters/qnap-process-exporter
+          - image: qnap-pcie-exporter
+            context: exporters/qnap-pcie-exporter
+          - image: qnap-fan-exporter
+            context: exporters/qnap-fan-exporter
+          - image: qnap-dashboard-builder
+            context: exporters/qnap-dashboard-builder
+          - image: qnap-prometheus
+            context: prometheus
+          - image: qnap-grafana
+            context: grafana
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Check Docker Hub settings
+        shell: bash
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${DOCKERHUB_USERNAME}" || { echo "Missing repository variable DOCKERHUB_USERNAME"; exit 1; }
+          test -n "${DOCKERHUB_TOKEN}" || { echo "Missing repository secret DOCKERHUB_TOKEN"; exit 1; }
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.image }}
+        uses: docker/build-push-action@v7
+        with:
+          context: ./${{ matrix.context }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image }}:${{ inputs.version }}
+            ${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image }}:latest
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          provenance: mode=max
+          sbom: true
