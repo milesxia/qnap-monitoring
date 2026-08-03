@@ -99,7 +99,7 @@ def default_route_interface(network):
         if index == 0:
             continue
         fields = line.split()
-        if len(fields) < 8 or fields != "00000000":
+        if len(fields) < 8 or fields[1] != "00000000":
             continue
         try:
             metric = int(fields[6])
@@ -113,11 +113,12 @@ def default_route_interface(network):
     route6 = first_readable(ROUTE6_CANDIDATES)
     for line in read_text(route6).splitlines():
         fields = line.split()
-        if len(fields) >= 10 and fields[0] == "0" * 32 and fields == "00":
+        if len(fields) >= 10 and fields[0] == "0" * 32 and fields[1] == "00":
             interface = fields[-1]
             if interface in network and not ignored_interface(interface):
                 return interface
 
+    # No default route: use one active adapter, but never sum or promote interfaces.
     priorities = {"qnap_switch": 1, "bond": 2, "bridge": 3, "vlan": 4, "physical": 5, "virtual": 8}
     choices = []
     for interface in network:
@@ -128,7 +129,7 @@ def default_route_interface(network):
             continue
         kind = interface_type(interface)
         choices.append((priorities.get(kind, 9), interface))
-    return sorted(choices)[0] if choices else ""
+    return sorted(choices)[0][1] if choices else ""
 
 
 def ignored_interface(interface):
@@ -207,8 +208,8 @@ def cpu_lines(old, current):
         total = sum(delta)
         if total <= 0:
             continue
-        user = (delta[0] + delta) * 100.0 / total
-        system = delta * 100.0 / total
+        user = (delta[0] + delta[1]) * 100.0 / total
+        system = delta[2] * 100.0 / total
         idle = delta[3] * 100.0 / total
         iowait = delta[4] * 100.0 / total
         irq = delta[5] * 100.0 / total
@@ -294,8 +295,8 @@ def system_lines():
     load_fields = read_text(LOADAVG_FILE).split()
     uptime = float(uptime_fields[0]) if uptime_fields else 0.0
     load1 = float(load_fields[0]) if len(load_fields) > 0 else 0.0
-    load5 = float(load_fields) if len(load_fields) > 1 else 0.0
-    load15 = float(load_fields) if len(load_fields) > 2 else 0.0
+    load5 = float(load_fields[1]) if len(load_fields) > 1 else 0.0
+    load15 = float(load_fields[2]) if len(load_fields) > 2 else 0.0
     hostname = read_text(HOSTNAME_FILE).strip() or HOSTNAME
     return [
         f'qnap_host_system_uptime_seconds{{source="proc"}} {uptime:.2f}',

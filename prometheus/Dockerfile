@@ -1,8 +1,3 @@
-FROM prom/prometheus:latest
+ARG PROMETHEUS_VERSION=v3.13.2
+FROM prom/prometheus:${PROMETHEUS_VERSION}
 COPY prometheus.yml /etc/prometheus/prometheus.yml
-CMD [ \
-    "--config.file=/etc/prometheus/prometheus.yml", \
-    "--storage.tsdb.path=/prometheus", \
-    "--storage.tsdb.retention.time=30d", \
-    "--web.enable-lifecycle" \
-]

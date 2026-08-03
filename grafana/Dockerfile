@@ -1,6 +1,6 @@
-FROM grafana/grafana:latest
-COPY provisioning/ /etc/grafana/provisioning/
-COPY dashboards/ /var/lib/grafana/dashboards/
+ARG GRAFANA_VERSION=latest
+FROM grafana/grafana:${GRAFANA_VERSION}
 USER root
-RUN chown -R grafana:grafana /etc/grafana/provisioning /var/lib/grafana/dashboards
+COPY provisioning/ /etc/grafana/provisioning/
+RUN chown -R grafana:grafana /etc/grafana/provisioning
 USER grafana

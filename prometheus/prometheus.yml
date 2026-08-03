@@ -3,49 +3,56 @@ global:
   evaluation_interval: 30s
 
 scrape_configs:
-  - job_name: prometheus
-    static_configs:
-      - targets:
-        - prometheus:9090
+- job_name: prometheus
+  static_configs:
+  - targets:
+    - prometheus:9090
 
-  - job_name: qnap_exporter
-    scrape_interval: 2s
-    scrape_timeout: 1s
-    static_configs:
-      - targets:
-        - qnap-exporter:9273
+  # 系统温度与风扇在 qnap-exporter 内按 10 秒刷新，Prometheus 每 2 秒读取最新缓存。
+  # 硬盘温度仍保持 60 秒 SNMP 周期，不改变原来的硬盘采集逻辑。
+- job_name: qnap_exporter
+  scrape_interval: 2s
+  scrape_timeout: 1s
+  static_configs:
+  - targets:
+    - qnap-exporter:9273
 
-  - job_name: qnap_host_exporter
-    scrape_interval: 30s
-    scrape_timeout: 25s
-    static_configs:
-      - targets:
-        - qnap-host-exporter:9274
+  # 内存、存储容量、共享文件夹和硬盘缓存均为慢变化数据。
+- job_name: qnap_host_exporter
+  scrape_interval: 30s
+  scrape_timeout: 25s
+  static_configs:
+  - targets:
+    - qnap-host-exporter:9274
 
-  - job_name: qnap_realtime_exporter
-    scrape_interval: 2s
-    scrape_timeout: 1s
-    static_configs:
-      - targets:
-        - qnap-realtime-exporter:9277
+  # CPU 与网络由该 HTTP 抓取直接驱动。改变此处 scrape_interval 后，
+  # 采集器会自动按新的实际抓取窗口重新计算，无需修改其他参数。
+- job_name: qnap_realtime_exporter
+  scrape_interval: 2s
+  scrape_timeout: 1s
+  static_configs:
+  - targets:
+    - qnap-realtime-exporter:9277
 
-  - job_name: qnap_pcie_exporter
-    scrape_interval: 5s
-    scrape_timeout: 4s
-    static_configs:
-      - targets:
-        - qnap-pcie-exporter:9275
+  # GPU/PCIe 指标每 5 秒更新一次；Grafana 即使使用 2 秒刷新，也会读取最近一次有效值。
+- job_name: qnap_pcie_exporter
+  scrape_interval: 5s
+  scrape_timeout: 4s
+  static_configs:
+  - targets:
+    - qnap-pcie-exporter:9275
 
-  - job_name: qnap_fan_exporter
-    scrape_interval: 2s
-    scrape_timeout: 1s
-    static_configs:
-      - targets:
-        - qnap-fan-exporter:9278
-
-  - job_name: qnap_process_exporter
-    scrape_interval: 15s
-    scrape_timeout: 10s
-    static_configs:
-      - targets:
-        - qnap-process-exporter:9276
+# 统一风扇指标每 2 秒抓取；SNMP 系统风扇仍由上游每 10 秒更新，
+# CPU/系统/PCIe hwmon 风扇可按 2 秒刷新。
+- job_name: qnap_fan_exporter
+  scrape_interval: 2s
+  scrape_timeout: 1s
+  static_configs:
+  - targets:
+    - qnap-fan-exporter:9278
+- job_name: qnap_process_exporter
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  static_configs:
+  - targets:
+    - qnap-process-exporter:9276
