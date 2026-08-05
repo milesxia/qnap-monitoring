@@ -52,7 +52,7 @@ RUN chmod +x /usr/local/bin/*.sh /usr/local/bin/*.py \
     && chown -R 472:0 /etc/grafana/provisioning /data/grafana /data/dashboards
 
 ENV TZ=Asia/Shanghai \
-    QNAP_MONITORING_VERSION=8.16.2 \
+    QNAP_MONITORING_VERSION=8.17.0-test \
     NAS_IP=192.168.2.210 \
     SNMP_COMMUNITY=public \
     QNAP_HOSTNAME=QNAP-NAS \
@@ -70,20 +70,21 @@ ENV TZ=Asia/Shanghai \
     QNAP_FAN_EXPORTER_PORT=9278 \
     QNAP_FAN_SYS_ROOT=/host-sys \
     QNAP_FAN_HOST_ROOT=/host-proc/1/root \
+    QNAP_FAN_HAL_REFRESH_SECONDS=600 \
     QNAP_SNMP_METRICS_URL=http://127.0.0.1:9273/metrics \
     QNAP_PCIE_METRICS_URL=http://127.0.0.1:9275/metrics \
     QNAP_DASHBOARD_TEMPLATE=/templates/qnap-cn-base.json \
     QNAP_DASHBOARD_OUTPUT=/data/dashboards/qnap-cn.json \
     QNAP_DASHBOARD_STATE=/data/state/dashboard-build-state.json \
-    QNAP_DASHBOARD_BUILDER_VERSION=8.16.2 \
-    QNAP_DASHBOARD_SCHEMA_VERSION=8.16.2 \
+    QNAP_DASHBOARD_BUILDER_VERSION=8.17.0-test \
+    QNAP_DASHBOARD_SCHEMA_VERSION=8.17.0-test \
     GF_PATHS_DATA=/data/grafana \
     GF_PATHS_PROVISIONING=/etc/grafana/provisioning \
     GF_DATABASE_TYPE=sqlite3 \
     GF_USERS_ALLOW_SIGN_UP=false \
     GF_USERS_DEFAULT_LANGUAGE=zh-Hans \
     GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/data/dashboards/qnap-cn.json \
-    GF_DASHBOARDS_MIN_REFRESH_INTERVAL=2s
+    GF_DASHBOARDS_MIN_REFRESH_INTERVAL=10s
 
 EXPOSE 3000 9090 9273 9274 9275 9276 9277 9278
 VOLUME ["/data"]
