@@ -6,7 +6,7 @@ on:
       version:
         description: Docker image version
         required: true
-        default: "8.16"
+        default: "8.17-test"
 
 permissions:
   contents: read
@@ -18,6 +18,7 @@ concurrency:
 jobs:
   validate-build-push:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -38,8 +39,36 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "${DOCKERHUB_USERNAME}" || { echo "Missing repository variable DOCKERHUB_USERNAME"; exit 1; }
-          test -n "${DOCKERHUB_TOKEN}" || { echo "Missing repository secret DOCKERHUB_TOKEN"; exit 1; }
+          test -n "${DOCKERHUB_USERNAME}" || {
+            echo "Missing repository variable DOCKERHUB_USERNAME"
+            exit 1
+          }
+          test -n "${DOCKERHUB_TOKEN}" || {
+            echo "Missing repository secret DOCKERHUB_TOKEN"
+            exit 1
+          }
+
+      - name: Prepare Docker tags
+        id: docker_tags
+        shell: bash
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          {
+            echo "tags<<EOF"
+            echo "${DOCKERHUB_USERNAME}/qnap-monitoring:${VERSION}"
+
+            case "${VERSION}" in
+              *test*|*alpha*|*beta*|*rc*)
+                ;;
+              *)
+                echo "${DOCKERHUB_USERNAME}/qnap-monitoring:latest"
+                ;;
+            esac
+
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -59,9 +88,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ vars.DOCKERHUB_USERNAME }}/qnap-monitoring:${{ inputs.version }}
-            ${{ vars.DOCKERHUB_USERNAME }}/qnap-monitoring:latest
+          tags: ${{ steps.docker_tags.outputs.tags }}
           cache-from: type=gha,scope=qnap-monitoring-unified
           cache-to: type=gha,mode=max,scope=qnap-monitoring-unified
           provenance: mode=max

@@ -21,6 +21,7 @@ REFRESH_SECONDS = max(1.0, float(os.environ.get("QNAP_FAN_REFRESH_SECONDS", "2")
 HTTP_TIMEOUT = max(0.5, float(os.environ.get("QNAP_FAN_HTTP_TIMEOUT", "1.5")))
 HAL_TIMEOUT = max(1.0, float(os.environ.get("QNAP_FAN_HAL_TIMEOUT", "3.0")))
 HAL_MAX_INDEX = min(32, max(4, int(os.environ.get("QNAP_FAN_HAL_MAX_INDEX", "16"))))
+HAL_REFRESH_SECONDS = max(60.0, float(os.environ.get("QNAP_FAN_HAL_REFRESH_SECONDS", "600")))
 
 BDF_RE = re.compile(r"(?<![0-9a-fA-F])([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7])(?![0-9a-fA-F])")
 FAN_FILE_RE = re.compile(r"fan([0-9]+)_input")
@@ -37,6 +38,9 @@ MODEL_CONFIG_CANDIDATES = [
 metrics_lock = threading.Lock()
 metrics_payload = "# fan collector is starting\n"
 last_success = 0.0
+hal_cache_lock = threading.Lock()
+hal_cache_value = None
+hal_cache_time = 0.0
 
 
 def read_text(path, default=""):
@@ -375,7 +379,7 @@ def parse_rpm(output):
     return value
 
 
-def scan_hal_cpu(snmp_system_count):
+def scan_hal_cpu_uncached(snmp_system_count):
     model_counts = model_declared_counts()
     enum_output, hal_available = run_hal(["--se_enum"])
     hal_system, hal_cpu = parse_hal_counts(enum_output)
@@ -441,6 +445,26 @@ def scan_hal_cpu(snmp_system_count):
         "cpu_detected": len(fans),
     }
     return fans, diagnostics
+
+
+def scan_hal_cpu(snmp_system_count):
+    global hal_cache_value, hal_cache_time
+
+    now = time.monotonic()
+    with hal_cache_lock:
+        if (
+            hal_cache_value is not None
+            and (now - hal_cache_time) < HAL_REFRESH_SECONDS
+        ):
+            return hal_cache_value
+
+    result = scan_hal_cpu_uncached(snmp_system_count)
+
+    with hal_cache_lock:
+        hal_cache_value = result
+        hal_cache_time = now
+
+    return result
 
 
 def label_block(labels):

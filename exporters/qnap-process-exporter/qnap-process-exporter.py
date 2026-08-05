@@ -12,9 +12,9 @@ PASSWD_CANDIDATES = [
 ]
 HOSTNAME = os.environ.get("QNAP_HOSTNAME", "QNAP-NAS")
 PORT = int(os.environ.get("QNAP_PROCESS_EXPORTER_PORT", "9276"))
-INTERVAL = max(5, int(os.environ.get("QNAP_PROCESS_SAMPLE_INTERVAL", "15")))
-TOP_N = min(50, max(5, int(os.environ.get("QNAP_PROCESS_TOP_N", "15"))))
-COMMAND_LIMIT = min(500, max(80, int(os.environ.get("QNAP_PROCESS_COMMAND_LIMIT", "220"))))
+INTERVAL = max(10, int(os.environ.get("QNAP_PROCESS_SAMPLE_INTERVAL", "60")))
+TOP_N = min(30, max(5, int(os.environ.get("QNAP_PROCESS_TOP_N", "8"))))
+COMMAND_LIMIT = min(300, max(80, int(os.environ.get("QNAP_PROCESS_COMMAND_LIMIT", "100"))))
 
 STATE_NAMES = {
     "R": "运行",
