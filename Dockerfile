@@ -40,6 +40,9 @@ COPY exporters/qnap-fan-exporter/qnap-fan-exporter.py /usr/local/bin/
 COPY exporters/qnap-dashboard-builder/qnap-dashboard-builder.py /usr/local/bin/
 COPY exporters/qnap-dashboard-builder/qnap-cn-base.json /templates/qnap-cn-base.json
 
+COPY services/qnap-lite-control/qnap-lite-control.py /usr/local/bin/qnap-lite-control.py
+COPY services/qnap-lite-control/index.html /opt/qnap-lite/index.html
+
 COPY config/prometheus.yml /etc/qnap-monitoring/prometheus.yml
 COPY config/grafana/provisioning/ /etc/grafana/provisioning/
 COPY config/supervisord.conf /etc/supervisord.conf
@@ -48,15 +51,22 @@ COPY scripts/healthcheck.py /usr/local/bin/healthcheck.py
 COPY scripts/container-entrypoint.sh /usr/local/bin/container-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/*.sh /usr/local/bin/*.py \
-    && mkdir -p /data/grafana /data/prometheus /data/dashboards /data/state /data/cache/host /data/cache/pcie /templates \
+    && mkdir -p /data/grafana /data/prometheus /data/dashboards /data/state /data/cache/host /data/cache/pcie /templates /opt/qnap-lite \
     && chown -R 472:0 /etc/grafana/provisioning /data/grafana /data/dashboards
 
 ENV TZ=Asia/Shanghai \
-    QNAP_MONITORING_VERSION=8.17.0-test \
+    QNAP_MONITORING_VERSION=8.18.0-test \
     NAS_IP=192.168.2.210 \
     SNMP_COMMUNITY=public \
     QNAP_HOSTNAME=QNAP-NAS \
+    QNAP_CONTROL_PORT=3000 \
+    QNAP_CONTROL_USER=qnap \
+    QNAP_CONTROL_PASSWORD=qnap1234 \
+    QNAP_LITE_HTML=/opt/qnap-lite/index.html \
+    QNAP_LITE_PROCESS_TOP_N=8 \
+    QNAP_SUPERVISOR_CONFIG=/etc/supervisord.conf \
     QNAP_REALTIME_EXPORTER_PORT=9277 \
+    QNAP_REALTIME_EXPORTER_VERSION=8.18-test \
     QNAP_REALTIME_PROC_ROOT=/host-proc \
     QNAP_REALTIME_SYS_ROOT=/host-sys \
     QNAP_REALTIME_CONFIG_ROOT=/host-etc-config \
@@ -76,8 +86,10 @@ ENV TZ=Asia/Shanghai \
     QNAP_DASHBOARD_TEMPLATE=/templates/qnap-cn-base.json \
     QNAP_DASHBOARD_OUTPUT=/data/dashboards/qnap-cn.json \
     QNAP_DASHBOARD_STATE=/data/state/dashboard-build-state.json \
-    QNAP_DASHBOARD_BUILDER_VERSION=8.17.0-test \
-    QNAP_DASHBOARD_SCHEMA_VERSION=8.17.0-test \
+    QNAP_DASHBOARD_BUILDER_VERSION=8.18.0-test \
+    QNAP_DASHBOARD_SCHEMA_VERSION=8.18.0-test \
+    GF_SERVER_HTTP_ADDR=0.0.0.0 \
+    GF_SERVER_HTTP_PORT=3001 \
     GF_PATHS_DATA=/data/grafana \
     GF_PATHS_PROVISIONING=/etc/grafana/provisioning \
     GF_DATABASE_TYPE=sqlite3 \
@@ -86,10 +98,10 @@ ENV TZ=Asia/Shanghai \
     GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/data/dashboards/qnap-cn.json \
     GF_DASHBOARDS_MIN_REFRESH_INTERVAL=10s
 
-EXPOSE 3000 9090 9273 9274 9275 9276 9277 9278
+EXPOSE 3000 3001 9090 9273 9274 9275 9276 9277 9278
 VOLUME ["/data"]
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=5 \
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=5 \
   CMD ["python3", "/usr/local/bin/healthcheck.py"]
 
 ENTRYPOINT ["/usr/local/bin/container-entrypoint.sh"]

@@ -6,7 +6,7 @@ on:
       version:
         description: Docker image version
         required: true
-        default: "8.17-test"
+        default: "8.18-test"
 
 permissions:
   contents: read

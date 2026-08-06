@@ -10,6 +10,10 @@ mkdir -p \
   /data/cache/pcie \
   /var/log/supervisor
 
+# A recreated container must always start from Lite mode. Remove stale
+# Supervisor runtime files; monitoring history under /data is preserved.
+rm -f /tmp/qnap-monitoring-supervisor.sock /tmp/supervisord.pid 2>/dev/null || true
+
 # The host-exporter scripts use this historical path. Keep it as a symlink
 # so all persistent state stays under the single /data mount.
 rm -rf /var/cache/qnap-monitoring

@@ -1,6 +1,6 @@
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:8.17-test
+    image: milesxia/qnap-monitoring:8.18-test
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true
@@ -22,8 +22,15 @@ services:
       # 必须与 QNAP 控制台中的 SNMP Community 完全一致
       SNMP_COMMUNITY: SNMP里设置的社区名称
 
-      # Grafana 看板中显示的 NAS 名称
+      # 看板中显示的 NAS 名称
       QNAP_HOSTNAME: QNAP-NAS
+
+      # ======================================================
+      # 必改：Lite 控制页登录信息
+      # ======================================================
+
+      QNAP_CONTROL_USER: qnap
+      QNAP_CONTROL_PASSWORD: qnap1234
 
       # ======================================================
       # 必改：Grafana 登录信息
@@ -33,11 +40,17 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: qnap1234
 
       # ---------- Grafana 设置 ----------
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+      GF_SERVER_HTTP_PORT: "3001"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_USERS_DEFAULT_LANGUAGE: zh-Hans
       GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 10s
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_PLUGINS_PREINSTALL_AUTO_UPDATE: "false"
+
+      # ---------- Lite 实时看板 ----------
+      QNAP_CONTROL_PORT: "3000"
+      QNAP_LITE_PROCESS_TOP_N: "8"
 
       # ---------- 看板和数据保留 ----------
       QNAP_DASHBOARD_TITLE: QNAP 统一监控
@@ -50,7 +63,7 @@ services:
       QNAP_DISK_STARTUP_RETRY_SECONDS: "60"
       QNAP_SHARE_STARTUP_RETRY_SECONDS: "30"
 
-      # ---------- 进程监控 ----------
+      # ---------- Full 模式进程监控 ----------
       QNAP_PROCESS_SAMPLE_INTERVAL: "60"
       QNAP_PROCESS_TOP_N: "8"
       QNAP_PROCESS_COMMAND_LIMIT: "100"
@@ -67,18 +80,21 @@ services:
       QNAP_FAN_HAL_REFRESH_SECONDS: "600"
 
       # ---------- 版本信息 ----------
-      QNAP_MONITORING_VERSION: "8.17-test"
-      QNAP_REALTIME_EXPORTER_VERSION: "8.17-test"
-      QNAP_DASHBOARD_BUILDER_VERSION: "8.17-test"
-      QNAP_DASHBOARD_SCHEMA_VERSION: "8.17-test"
+      QNAP_MONITORING_VERSION: "8.18-test"
+      QNAP_REALTIME_EXPORTER_VERSION: "8.18-test"
+      QNAP_DASHBOARD_BUILDER_VERSION: "8.18-test"
+      QNAP_DASHBOARD_SCHEMA_VERSION: "8.18-test"
 
       # ---------- 内部采集地址 ----------
       QNAP_SNMP_METRICS_URL: http://127.0.0.1:9273/metrics
       QNAP_PCIE_METRICS_URL: http://127.0.0.1:9275/metrics
 
     ports:
-      # Grafana
+      # Lite 实时看板与模式控制
       - "3300:3000"
+
+      # Full 模式 Grafana
+      - "3301:3001"
 
       # Prometheus
       - "39090:9090"
