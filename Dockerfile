@@ -62,6 +62,9 @@ ENV TZ=Asia/Shanghai \
     QNAP_CONTROL_PORT=3000 \
     QNAP_CONTROL_USER=qnap \
     QNAP_CONTROL_PASSWORD=qnap1234 \
+    QNAP_EXTERNAL_PORT=3300 \
+    QNAP_GRAFANA_HOST=127.0.0.1 \
+    QNAP_GRAFANA_PORT=3001 \
     QNAP_LITE_HTML=/opt/qnap-lite/index.html \
     QNAP_LITE_PROCESS_TOP_N=8 \
     QNAP_SUPERVISOR_CONFIG=/etc/supervisord.conf \
@@ -90,6 +93,8 @@ ENV TZ=Asia/Shanghai \
     QNAP_DASHBOARD_SCHEMA_VERSION=8.18.0-test \
     GF_SERVER_HTTP_ADDR=0.0.0.0 \
     GF_SERVER_HTTP_PORT=3001 \
+    GF_SERVER_SERVE_FROM_SUB_PATH=true \
+    GF_SECURITY_ALLOW_EMBEDDING=true \
     GF_PATHS_DATA=/data/grafana \
     GF_PATHS_PROVISIONING=/etc/grafana/provisioning \
     GF_DATABASE_TYPE=sqlite3 \
@@ -98,7 +103,7 @@ ENV TZ=Asia/Shanghai \
     GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/data/dashboards/qnap-cn.json \
     GF_DASHBOARDS_MIN_REFRESH_INTERVAL=10s
 
-EXPOSE 3000 3001 9090 9273 9274 9275 9276 9277 9278
+EXPOSE 3000 9090 9273 9274 9275 9276 9277 9278
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=5 \

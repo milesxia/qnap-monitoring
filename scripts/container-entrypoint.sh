@@ -19,6 +19,16 @@ rm -f /tmp/qnap-monitoring-supervisor.sock /tmp/supervisord.pid 2>/dev/null || t
 rm -rf /var/cache/qnap-monitoring
 ln -s /data/cache/host /var/cache/qnap-monitoring
 
+# Grafana listens on an internal backend port. Users always enter through
+# the Lite control proxy on the single external port, default 3300.
+QNAP_EXTERNAL_PORT="${QNAP_EXTERNAL_PORT:-3300}"
+if [ -z "${GF_SERVER_ROOT_URL:-}" ]; then
+  GF_SERVER_ROOT_URL="http://${NAS_IP:-127.0.0.1}:${QNAP_EXTERNAL_PORT}/grafana/"
+fi
+GF_SERVER_SERVE_FROM_SUB_PATH="${GF_SERVER_SERVE_FROM_SUB_PATH:-true}"
+GF_SECURITY_ALLOW_EMBEDDING="${GF_SECURITY_ALLOW_EMBEDDING:-true}"
+export GF_SERVER_ROOT_URL GF_SERVER_SERVE_FROM_SUB_PATH GF_SECURITY_ALLOW_EMBEDDING
+
 # Grafana's official image uses UID 472 and GID 0.
 chown -R 472:0 /data/grafana /data/dashboards 2>/dev/null || true
 chmod -R u+rwX,g+rwX /data/grafana /data/dashboards 2>/dev/null || true

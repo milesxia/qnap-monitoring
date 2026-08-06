@@ -2,6 +2,7 @@
 import base64
 import glob
 import hmac
+import http.client
 import json
 import os
 import re
@@ -18,6 +19,9 @@ SNMP_COMMUNITY = os.environ.get("SNMP_COMMUNITY", "public")
 CONTROL_USER = os.environ.get("QNAP_CONTROL_USER", "qnap")
 CONTROL_PASSWORD = os.environ.get("QNAP_CONTROL_PASSWORD", "qnap1234")
 PORT = int(os.environ.get("QNAP_CONTROL_PORT", "3000"))
+GRAFANA_HOST = os.environ.get("QNAP_GRAFANA_HOST", "127.0.0.1")
+GRAFANA_PORT = int(os.environ.get("QNAP_GRAFANA_PORT", "3001"))
+GRAFANA_PREFIX = "/grafana"
 PROC_ROOT = os.environ.get("QNAP_REALTIME_PROC_ROOT", "/host-proc")
 SYS_ROOT = os.environ.get("QNAP_REALTIME_SYS_ROOT", "/host-sys")
 CONFIG_ROOT = os.environ.get("QNAP_REALTIME_CONFIG_ROOT", "/host-etc-config")
@@ -43,6 +47,17 @@ SENSITIVE_RE = re.compile(
     r"(?i)(password|passwd|secret|token|api[_-]?key|access[_-]?key|auth|credential|community)"
     r"(\s*=\s*|\s+)([^\s]+)"
 )
+HOP_BY_HOP_HEADERS = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+}
+
 STATE_NAMES = {
     "R": "运行",
     "S": "睡眠",
@@ -666,6 +681,7 @@ class Server(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "QNAPLite/8.18"
+    protocol_version = "HTTP/1.1"
 
     def authenticated(self):
         header = self.headers.get("Authorization", "")
@@ -694,7 +710,117 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
-        self.wfile.write(payload)
+        if self.command != "HEAD":
+            self.wfile.write(payload)
+
+    def is_grafana_path(self):
+        path = self.path.split("?", 1)[0]
+        return path == GRAFANA_PREFIX or path.startswith(GRAFANA_PREFIX + "/")
+
+    def redirect_grafana_slash(self):
+        if self.path.split("?", 1)[0] != GRAFANA_PREFIX:
+            return False
+        suffix = ""
+        if "?" in self.path:
+            suffix = "?" + self.path.split("?", 1)[1]
+        self.send_response(302)
+        self.send_header("Location", GRAFANA_PREFIX + "/" + suffix)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return True
+
+    def rewrite_location(self, value):
+        internal_origins = (
+            "http://127.0.0.1:%s" % GRAFANA_PORT,
+            "http://localhost:%s" % GRAFANA_PORT,
+        )
+        for origin in internal_origins:
+            if value.startswith(origin):
+                value = value[len(origin):] or GRAFANA_PREFIX + "/"
+                break
+        if value.startswith("/") and not value.startswith(GRAFANA_PREFIX + "/"):
+            value = GRAFANA_PREFIX + value
+        return value
+
+    def proxy_grafana(self):
+        if not self.require_auth():
+            return
+        if self.redirect_grafana_slash():
+            return
+
+        state = STATE.snapshot()
+        if not state.get("full_ready"):
+            self.send_json(503, {"error": "Full模式尚未就绪"})
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            self.send_json(400, {"error": "无效的Content-Length"})
+            return
+        body = self.rfile.read(length) if length > 0 else None
+
+        forwarded = {}
+        for key, value in self.headers.items():
+            lower = key.lower()
+            if lower in HOP_BY_HOP_HEADERS or lower in (
+                "authorization",
+                "host",
+                "content-length",
+            ):
+                continue
+            forwarded[key] = value
+
+        original_host = self.headers.get("Host", "")
+        client_ip = self.client_address[0] if self.client_address else ""
+        forwarded["Host"] = original_host
+        forwarded["X-Forwarded-Host"] = original_host
+        forwarded["X-Forwarded-Proto"] = self.headers.get("X-Forwarded-Proto", "http")
+        forwarded["X-Forwarded-Prefix"] = GRAFANA_PREFIX
+        previous_for = self.headers.get("X-Forwarded-For", "").strip()
+        forwarded["X-Forwarded-For"] = ", ".join(
+            value for value in (previous_for, client_ip) if value
+        )
+        if body is not None:
+            forwarded["Content-Length"] = str(len(body))
+
+        connection = http.client.HTTPConnection(GRAFANA_HOST, GRAFANA_PORT, timeout=60)
+        try:
+            connection.request(self.command, self.path, body=body, headers=forwarded)
+            response = connection.getresponse()
+            payload = response.read()
+            self.send_response(response.status, response.reason)
+            for key, value in response.getheaders():
+                lower = key.lower()
+                if lower in HOP_BY_HOP_HEADERS or lower in (
+                    "content-length",
+                    "x-frame-options",
+                ):
+                    continue
+                if lower == "location":
+                    value = self.rewrite_location(value)
+                self.send_header(key, value)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(payload)
+        except Exception as exc:
+            self.send_json(502, {"error": "Grafana代理失败：" + str(exc)[:180]})
+        finally:
+            connection.close()
+
+    def serve_index(self):
+        payload = read_text(HTML_PATH).encode("utf-8")
+        if not payload:
+            self.send_json(500, {"error": "Lite页面文件缺失"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(payload)
 
     def do_GET(self):
         if self.path in ("/api/health", "/api/health/"):
@@ -710,26 +836,34 @@ class Handler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if self.is_grafana_path():
+            self.proxy_grafana()
+            return
         if not self.require_auth():
             return
         if self.path in ("/", "/index.html"):
-            payload = read_text(HTML_PATH).encode("utf-8")
-            if not payload:
-                self.send_json(500, {"error": "Lite页面文件缺失"})
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+            self.serve_index()
             return
         if self.path in ("/api/status", "/api/status/", "/api/metrics/current", "/api/metrics/current/"):
             self.send_json(200, STATE.snapshot())
             return
         self.send_json(404, {"error": "not found"})
 
+    def do_HEAD(self):
+        if self.is_grafana_path():
+            self.proxy_grafana()
+            return
+        if self.path in ("/", "/index.html"):
+            if not self.require_auth():
+                return
+            self.serve_index()
+            return
+        self.do_GET()
+
     def do_POST(self):
+        if self.is_grafana_path():
+            self.proxy_grafana()
+            return
         if not self.require_auth():
             return
         if self.path not in ("/api/mode/full", "/api/mode/lite"):
@@ -748,9 +882,34 @@ class Handler(BaseHTTPRequestHandler):
         ).start()
         self.send_json(202, {"ok": True, "message": "模式切换请求已提交"})
 
+    def do_PUT(self):
+        if self.is_grafana_path():
+            self.proxy_grafana()
+            return
+        self.send_json(404, {"error": "not found"})
+
+    def do_PATCH(self):
+        if self.is_grafana_path():
+            self.proxy_grafana()
+            return
+        self.send_json(404, {"error": "not found"})
+
+    def do_DELETE(self):
+        if self.is_grafana_path():
+            self.proxy_grafana()
+            return
+        self.send_json(404, {"error": "not found"})
+
+    def do_OPTIONS(self):
+        if self.is_grafana_path():
+            self.proxy_grafana()
+            return
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def log_message(self, format_string, *args):
         return
-
 
 def main():
     start_collectors()

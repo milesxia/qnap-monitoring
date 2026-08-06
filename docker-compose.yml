@@ -41,7 +41,9 @@ services:
 
       # ---------- Grafana 设置 ----------
       GF_SERVER_HTTP_ADDR: 0.0.0.0
-      GF_SERVER_HTTP_PORT: "3001"
+      GF_SERVER_HTTP_PORT: "3001"  # 仅容器内部使用，不映射到宿主机
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_USERS_DEFAULT_LANGUAGE: zh-Hans
       GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 10s
@@ -50,6 +52,9 @@ services:
 
       # ---------- Lite 实时看板 ----------
       QNAP_CONTROL_PORT: "3000"
+      QNAP_EXTERNAL_PORT: "3300"
+      QNAP_GRAFANA_HOST: 127.0.0.1
+      QNAP_GRAFANA_PORT: "3001"
       QNAP_LITE_PROCESS_TOP_N: "8"
 
       # ---------- 看板和数据保留 ----------
@@ -92,9 +97,6 @@ services:
     ports:
       # Lite 实时看板与模式控制
       - "3300:3000"
-
-      # Full 模式 Grafana
-      - "3301:3001"
 
       # Prometheus
       - "39090:9090"

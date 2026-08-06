@@ -21,7 +21,7 @@ milesxia/qnap-monitoring:latest
 
 ## Lite / Full 双模式
 
-容器每次创建或重启后默认进入 **Lite 轻量模式**。两种模式通过 Lite 看板顶部按钮切换，不需要重新创建容器。
+容器每次创建或重启后默认进入 **Lite 轻量模式**。两种模式通过同一个 `3300` 页面顶部按钮切换，不需要重新创建容器，也不需要更换端口。
 
 | 功能 | Lite 轻量模式 | Full 完整模式 |
 |---|---|---|
@@ -71,25 +71,21 @@ Full 模式保留 8.17 已完成的低资源修正，不恢复 HAL 每 2 秒扫�
 
 ## 访问地址
 
-Lite 实时看板和模式控制：
+Lite 与 Full 共用唯一入口：
 
 ```text
 http://自己的NAS_IP:3300
 ```
 
-Full 模式 Grafana：
+Lite 模式显示轻量实时看板。切换到 Full 后，同一个页面会直接载入 Grafana 完整看板，浏览器地址和端口都不改变。
 
-```text
-http://自己的NAS_IP:3301
-```
+Grafana 内部仍监听容器端口 `3001`，但该端口不会映射到 QNAP 宿主机，用户不需要也无法通过 `3301` 单独访问。
 
-Prometheus：
+Prometheus 诊断地址：
 
 ```text
 http://自己的NAS_IP:39090
 ```
-
-Grafana 仅在 Full 模式启动。Lite 页面中的“进入 Grafana”按钮会在 Full 模式准备完成后出现。
 
 ## 模式切换说明
 
@@ -107,7 +103,7 @@ Grafana 仅在 Full 模式启动。Lite 页面中的“进入 Grafana”按钮�
 8. Prometheus
 9. Grafana
 
-首次启动 Full 需要等待 Prometheus 和 Grafana 初始化。页面会持续显示启动进度，完整准备后才能进入 Grafana。
+首次启动 Full 需要等待 Prometheus 和 Grafana 初始化。页面会持续显示启动进度；准备完成后，当前 `3300` 页面自动切换到 Grafana 完整看板。
 
 ### 切换回 Lite
 
@@ -202,7 +198,9 @@ services:
 
       # ---------- Grafana 设置 ----------
       GF_SERVER_HTTP_ADDR: 0.0.0.0
-      GF_SERVER_HTTP_PORT: "3001"
+      GF_SERVER_HTTP_PORT: "3001"  # 仅容器内部使用，不映射到宿主机
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_USERS_DEFAULT_LANGUAGE: zh-Hans
       GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 10s
@@ -211,6 +209,9 @@ services:
 
       # ---------- Lite 实时看板 ----------
       QNAP_CONTROL_PORT: "3000"
+      QNAP_EXTERNAL_PORT: "3300"
+      QNAP_GRAFANA_HOST: 127.0.0.1
+      QNAP_GRAFANA_PORT: "3001"
       QNAP_LITE_PROCESS_TOP_N: "8"
 
       # ---------- 看板和数据保留 ----------
@@ -254,9 +255,6 @@ services:
       # Lite 实时看板与模式控制
       - "3300:3000"
 
-      # Full 模式 Grafana
-      - "3301:3001"
-
       # Prometheus
       - "39090:9090"
 
@@ -292,7 +290,7 @@ services:
 6. 点击创建并等待容器启动。
 7. 打开 `http://自己的NAS_IP:3300`。
 
-容器启动后只运行 Lite 服务。Grafana 的 `3301` 端口在切换到 Full 前无法打开，这是正常现象。
+容器启动后只运行 Lite 服务。切换到 Full 后，Grafana 通过容器内部代理加载到同一个 `3300` 页面，不会再出现第二个访问端口。
 
 ## 数据保存目录
 
@@ -345,7 +343,7 @@ image: milesxia/qnap-monitoring:8.17-test
 - 容器启动后是否只进入 Lite
 - CPU、内存、网络、存储、温度、风扇和进程是否正确
 - Lite 切换 Full 是否能完整启动
-- Grafana 是否能从 `3301` 打开
+- Full 准备完成后，Grafana 是否能在同一个 `3300` 页面内加载
 - Prometheus 是否继续读取旧历史数据
 - Full 切回 Lite 后 Grafana、Prometheus 和 exporter 是否全部停止
 - 多次切换是否稳定
@@ -373,6 +371,6 @@ milesxia/qnap-monitoring:latest
 - 必须填写部署设备自己的 NAS IP。
 - 必须先在 QNAP 控制台开启 SNMP。
 - `SNMP_COMMUNITY` 必须与 QNAP 设置完全一致。
-- 不建议将 Lite、Grafana、Prometheus 和采集器诊断端口直接暴露到公网。
+- 不建议将统一 `3300` 页面、Prometheus 和采集器诊断端口直接暴露到公网。Grafana 内部端口 `3001` 不应映射到宿主机。
 - Lite 期间发生的瞬时问题不会被历史记录捕获。
 - Full 模式仍保留 8.17 的采集节流与 HAL 缓存优化。

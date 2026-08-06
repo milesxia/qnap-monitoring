@@ -3,53 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>QNAP 实时监控</title>
+  <title>QNAP 统一监控</title>
   <style>
     :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#172033;background:#f3f6fa}
-    *{box-sizing:border-box}body{margin:0}.wrap{max-width:1300px;margin:auto;padding:20px}
-    .top{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-    .title h1{margin:0;font-size:26px}.muted{color:#667085;font-size:13px}
-    .badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#e8f1ff;color:#175cd3;font-weight:700}
-    .actions{display:flex;gap:8px;flex-wrap:wrap}button,a.btn{border:0;border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer;text-decoration:none}
-    .primary{background:#175cd3;color:#fff}.secondary{background:#fff;color:#344054;border:1px solid #d0d5dd}.danger{background:#b42318;color:#fff}
-    button:disabled{opacity:.55;cursor:not-allowed}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}
-    .card{background:#fff;border:1px solid #e4e7ec;border-radius:12px;padding:15px;box-shadow:0 2px 7px rgba(16,24,40,.04)}
+    *{box-sizing:border-box}html,body{margin:0;min-height:100%}.wrap{max-width:1300px;margin:auto;padding:20px}
+    body.full-mode .wrap{max-width:none;padding:12px}.top{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+    .title h1{margin:0;font-size:26px}.muted{color:#667085;font-size:13px}.badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#e8f1ff;color:#175cd3;font-weight:700}
+    .actions{display:flex;gap:8px;flex-wrap:wrap}button{border:0;border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer}
+    .primary{background:#175cd3;color:#fff}.danger{background:#b42318;color:#fff}.secondary{background:#fff;color:#344054;border:1px solid #d0d5dd}
+    button:disabled{opacity:.55;cursor:not-allowed}.status{margin-top:12px;padding:10px 12px;background:#fff;border:1px solid #e4e7ec;border-radius:9px}
+    .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}.card{background:#fff;border:1px solid #e4e7ec;border-radius:12px;padding:15px;box-shadow:0 2px 7px rgba(16,24,40,.04)}
     .label{font-size:13px;color:#667085}.value{font-size:25px;font-weight:750;margin-top:7px}.section{margin-top:14px}.section h2{font-size:17px;margin:0 0 12px}
     table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #eaecf0;vertical-align:top}th{color:#475467}
-    .command{max-width:460px;word-break:break-all;color:#475467}.status{margin-top:12px;padding:10px 12px;background:#fff;border:1px solid #e4e7ec;border-radius:9px}
-    .fans{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.fan{background:#f2f4f7;border-radius:8px;padding:8px 10px;font-size:13px}
+    .command{max-width:460px;word-break:break-all;color:#475467}.fans{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.fan{background:#f2f4f7;border-radius:8px;padding:8px 10px;font-size:13px}
+    #fullView{display:none;margin-top:12px;height:calc(100vh - 126px);min-height:620px;background:#fff;border:1px solid #e4e7ec;border-radius:12px;overflow:hidden}
+    #fullFrame{width:100%;height:100%;border:0;background:#fff}body.full-mode #liteView{display:none}body.full-mode #fullView{display:block}
     @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}}
-    @media(max-width:560px){.grid{grid-template-columns:1fr}.wrap{padding:13px}.value{font-size:22px}.command{max-width:180px}}
+    @media(max-width:560px){.grid{grid-template-columns:1fr}.wrap{padding:13px}.value{font-size:22px}.command{max-width:180px}#fullView{height:calc(100vh - 170px);min-height:520px}}
   </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
-    <div class="title"><h1>QNAP 实时监控</h1><div class="muted" id="machine">正在读取设备信息</div></div>
+    <div class="title"><h1>QNAP 统一监控</h1><div class="muted" id="machine">正在读取设备信息</div></div>
     <div class="actions">
       <span class="badge" id="mode">Lite</span>
       <button class="primary" id="fullButton" onclick="switchMode('full')">切换到完整模式</button>
       <button class="danger" id="liteButton" onclick="switchMode('lite')">切换回轻量模式</button>
-      <a class="btn secondary" id="grafana" target="_blank" rel="noopener">进入 Grafana</a>
+      <button class="secondary" id="reloadFull" onclick="reloadGrafana()" style="display:none">刷新完整看板</button>
     </div>
   </div>
   <div class="status" id="message">正在加载</div>
-  <div class="grid">
-    <div class="card"><div class="label">CPU 当前占用</div><div class="value" id="cpu">--</div></div>
-    <div class="card"><div class="label">内存</div><div class="value" id="memory">--</div><div class="muted" id="memoryDetail"></div></div>
-    <div class="card"><div class="label">网络下载 / 上传</div><div class="value" id="network">--</div><div class="muted" id="interface"></div></div>
-    <div class="card"><div class="label">存储空间</div><div class="value" id="storage">--</div><div class="muted" id="storageDetail"></div></div>
-    <div class="card"><div class="label">系统温度</div><div class="value" id="systemTemp">--</div></div>
-    <div class="card"><div class="label">CPU 温度</div><div class="value" id="cpuTemp">--</div></div>
-    <div class="card"><div class="label">硬盘最高温度</div><div class="value" id="diskTemp">--</div></div>
-    <div class="card"><div class="label">运行时间</div><div class="value" id="uptime">--</div></div>
-  </div>
-  <div class="card section"><h2>风扇</h2><div class="fans" id="fans">暂不可用</div></div>
-  <div class="card section">
-    <h2>实时高负载进程</h2>
-    <div style="overflow:auto"><table><thead><tr><th>PID</th><th>用户</th><th>进程</th><th>CPU</th><th>内存</th><th>状态</th><th>命令</th></tr></thead><tbody id="processes"></tbody></table></div>
-  </div>
-  <div class="muted" style="margin:14px 2px" id="collectors"></div>
+
+  <main id="liteView">
+    <div class="grid">
+      <div class="card"><div class="label">CPU 当前占用</div><div class="value" id="cpu">--</div></div>
+      <div class="card"><div class="label">内存</div><div class="value" id="memory">--</div><div class="muted" id="memoryDetail"></div></div>
+      <div class="card"><div class="label">网络下载 / 上传</div><div class="value" id="network">--</div><div class="muted" id="interface"></div></div>
+      <div class="card"><div class="label">存储空间</div><div class="value" id="storage">--</div><div class="muted" id="storageDetail"></div></div>
+      <div class="card"><div class="label">系统温度</div><div class="value" id="systemTemp">--</div></div>
+      <div class="card"><div class="label">CPU 温度</div><div class="value" id="cpuTemp">--</div></div>
+      <div class="card"><div class="label">硬盘最高温度</div><div class="value" id="diskTemp">--</div></div>
+      <div class="card"><div class="label">运行时间</div><div class="value" id="uptime">--</div></div>
+    </div>
+    <div class="card section"><h2>风扇</h2><div class="fans" id="fans">暂不可用</div></div>
+    <div class="card section">
+      <h2>实时高负载进程</h2>
+      <div style="overflow:auto"><table><thead><tr><th>PID</th><th>用户</th><th>进程</th><th>CPU</th><th>内存</th><th>状态</th><th>命令</th></tr></thead><tbody id="processes"></tbody></table></div>
+    </div>
+    <div class="muted" style="margin:14px 2px" id="collectors"></div>
+  </main>
+
+  <section id="fullView">
+    <iframe id="fullFrame" title="Grafana 完整监控看板" loading="eager"></iframe>
+  </section>
 </div>
 <script>
 const byId=id=>document.getElementById(id);
@@ -58,10 +65,13 @@ const pct=n=>n===null||n===undefined?'--':Number(n).toFixed(1)+'%';
 const temp=n=>n===null||n===undefined?'暂不可用':Number(n).toFixed(0)+'°C';
 const uptime=n=>{n=Number(n||0);const d=Math.floor(n/86400),h=Math.floor(n%86400/3600),m=Math.floor(n%3600/60);return d+'天 '+h+'小时 '+m+'分'};
 const addCell=(row,value,cls='')=>{const td=document.createElement('td');td.textContent=value;if(cls)td.className=cls;row.appendChild(td)};
+let grafanaLoaded=false;
 function renderProcesses(rows){const body=byId('processes');body.textContent='';for(const item of rows||[]){const tr=document.createElement('tr');addCell(tr,item.pid);addCell(tr,item.user);addCell(tr,item.name);addCell(tr,Number(item.cpu_percent||0).toFixed(1)+'%');addCell(tr,fmtBytes(item.rss_bytes));addCell(tr,item.state);addCell(tr,item.command||'','command');body.appendChild(tr)}}
 function renderFans(rows){const box=byId('fans');box.textContent='';if(!(rows||[]).length){box.textContent='暂不可用';return}for(const item of rows){const span=document.createElement('span');span.className='fan';span.textContent=item.name+'：'+Number(item.rpm).toFixed(0)+' RPM';box.appendChild(span)}}
-async function refresh(){try{const r=await fetch('/api/metrics/current',{cache:'no-store'});if(r.status===401){location.reload();return}const d=await r.json();const mode=d.mode==='full'?'Full':d.mode==='starting'?'启动中':'Lite';byId('mode').textContent=mode;byId('message').textContent=d.switch_message||'';byId('machine').textContent=(d.hostname||'QNAP NAS')+' · '+(d.model||'QNAP NAS')+' · '+(d.version||'');byId('cpu').textContent=pct(d.cpu_percent);byId('memory').textContent=pct(d.memory.used_percent);byId('memoryDetail').textContent=fmtBytes(d.memory.used_bytes)+' / '+fmtBytes(d.memory.total_bytes);byId('network').textContent=fmtBytes(d.network.receive_bytes_per_second)+'/s · '+fmtBytes(d.network.transmit_bytes_per_second)+'/s';byId('interface').textContent=d.network.interface||'暂不可用';byId('storage').textContent=pct(d.storage.used_percent);byId('storageDetail').textContent=fmtBytes(d.storage.used_bytes)+' / '+fmtBytes(d.storage.total_bytes);byId('systemTemp').textContent=temp(d.temperatures.system_celsius);byId('cpuTemp').textContent=temp(d.temperatures.cpu_celsius);byId('diskTemp').textContent=temp(d.temperatures.disk_max_celsius);byId('uptime').textContent=uptime(d.uptime_seconds);renderFans(d.fans);renderProcesses(d.processes);byId('collectors').textContent='采集状态：'+Object.entries(d.collectors||{}).map(([k,v])=>k+'='+v).join(' · ');byId('grafana').href=location.protocol+'//'+location.hostname+':3301';byId('grafana').style.display=d.full_ready?'inline-block':'none';byId('fullButton').disabled=!!d.switching||d.full_ready;byId('liteButton').disabled=!!d.switching||d.mode==='lite';}catch(e){byId('message').textContent='连接失败：'+e}}
-async function switchMode(mode){const text=mode==='full'?'启动完整监控模式？启动后将恢复 Prometheus 记录和 Grafana 完整看板。':'切换回轻量模式？Lite 期间不会记录历史数据。';if(!confirm(text))return;const r=await fetch('/api/mode/'+mode,{method:'POST'});const d=await r.json();byId('message').textContent=d.message||d.error||'请求已提交';refresh()}
+function showFull(enabled){document.body.classList.toggle('full-mode',enabled);byId('reloadFull').style.display=enabled?'inline-block':'none';if(enabled&&!grafanaLoaded){byId('fullFrame').src='/grafana/';grafanaLoaded=true}if(!enabled&&grafanaLoaded){byId('fullFrame').src='about:blank';grafanaLoaded=false}}
+function reloadGrafana(){byId('fullFrame').src='/grafana/?refresh='+Date.now();grafanaLoaded=true}
+async function refresh(){try{const r=await fetch('/api/metrics/current',{cache:'no-store'});if(r.status===401){location.reload();return}const d=await r.json();const full=!!d.full_ready&&d.mode==='full';byId('mode').textContent=full?'Full':'Lite';byId('message').textContent=d.switch_message||'';byId('machine').textContent=(d.hostname||'QNAP NAS')+' · '+(d.model||'QNAP NAS')+' · '+(d.version||'');byId('cpu').textContent=pct(d.cpu_percent);byId('memory').textContent=pct(d.memory.used_percent);byId('memoryDetail').textContent=fmtBytes(d.memory.used_bytes)+' / '+fmtBytes(d.memory.total_bytes);byId('network').textContent=fmtBytes(d.network.receive_bytes_per_second)+'/s · '+fmtBytes(d.network.transmit_bytes_per_second)+'/s';byId('interface').textContent=d.network.interface||'暂不可用';byId('storage').textContent=pct(d.storage.used_percent);byId('storageDetail').textContent=fmtBytes(d.storage.used_bytes)+' / '+fmtBytes(d.storage.total_bytes);byId('systemTemp').textContent=temp(d.temperatures.system_celsius);byId('cpuTemp').textContent=temp(d.temperatures.cpu_celsius);byId('diskTemp').textContent=temp(d.temperatures.disk_max_celsius);byId('uptime').textContent=uptime(d.uptime_seconds);renderFans(d.fans);renderProcesses(d.processes);byId('collectors').textContent='采集状态：'+Object.entries(d.collectors||{}).map(([k,v])=>k+'='+v).join(' · ');byId('fullButton').disabled=!!d.switching||full;byId('liteButton').disabled=!!d.switching||d.mode==='lite';showFull(full)}catch(e){byId('message').textContent='连接失败：'+e}}
+async function switchMode(mode){const text=mode==='full'?'启动完整监控模式？启动后将在当前 3300 页面内加载 Grafana 完整看板。':'切换回轻量模式？Lite 期间不会记录历史数据。';if(!confirm(text))return;const r=await fetch('/api/mode/'+mode,{method:'POST'});const d=await r.json();byId('message').textContent=d.message||d.error||'请求已提交';refresh()}
 refresh();setInterval(refresh,2000);
 </script>
 </body>

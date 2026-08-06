@@ -37,10 +37,12 @@ if service.get("image") != "milesxia/qnap-monitoring:8.18-test":
     print("docker-compose.yml must use the 8.18-test image", file=sys.stderr)
     raise SystemExit(1)
 ports = {str(item) for item in service.get("ports", [])}
-for expected in ("3300:3000", "3301:3001"):
-    if expected not in ports:
-        print(f"docker-compose.yml is missing port mapping {expected}", file=sys.stderr)
-        raise SystemExit(1)
+if "3300:3000" not in ports:
+    print("docker-compose.yml is missing the unified 3300:3000 UI mapping", file=sys.stderr)
+    raise SystemExit(1)
+if any(item.endswith(":3001") or item == "3001" for item in ports):
+    print("Grafana port 3001 must remain internal; do not expose a second UI port", file=sys.stderr)
+    raise SystemExit(1)
 
 environment = service.get("environment", {})
 expected_placeholders = {
