@@ -1,15 +1,15 @@
-# QNAP 统一监控 8.18.1-test
+# QNAP 统一监控 8.18.2-test
 
-面向 QNAP NAS 的一体化监控容器。`8.18.1-test` 在原有 Grafana、Prometheus 与 QNAP 专用采集器基础上新增 **Lite / Full 双模式**，用于兼顾日常低占用实时查看和需要时的完整历史监控。
+面向 QNAP NAS 的一体化监控容器。`8.18.2-test` 在原有 Grafana、Prometheus 与 QNAP 专用采集器基础上新增 **Lite / Full 双模式**，用于兼顾日常低占用实时查看和需要时的完整历史监控。
 
-当前 `8.18.1-test` 是测试标签。测试期间不会覆盖 Docker Hub 的 `latest`；完成 NAS 实机验证后，正式发布 `8.18` 时会同时更新 `latest`。
+当前 `8.18.2-test` 是测试标签。测试期间不会覆盖 Docker Hub 的 `latest`；完成 NAS 实机验证后，正式发布 `8.18` 时会同时更新 `latest`。
 
 ## 镜像标签
 
 测试版本：
 
 ```text
-milesxia/qnap-monitoring:8.18.1-test
+milesxia/qnap-monitoring:8.18.2-test
 ```
 
 正式版本发布后：
@@ -176,7 +176,7 @@ Lite 与 Full 共用同一套身份验证。顶部工具栏在两种模式下始
 
 ## QNAP EC / qnap8528 风扇读取
 
-8.18.1-test 增加对 `qnap8528` Linux hwmon 接口的**只读兼容**。当宿主系统已经加载兼容驱动并出现 `/sys/class/hwmon/hwmon*/fan*_input` 时，Lite 与 Full 都会读取其 RPM：
+8.18.2-test 增加对 `qnap8528` Linux hwmon 接口的**只读兼容**。当宿主系统已经加载兼容驱动并出现 `/sys/class/hwmon/hwmon*/fan*_input` 时，Lite 与 Full 都会读取其 RPM：
 
 - Lite 风扇卡片会标记 `QNAP EC / qnap8528`、通道和识别角色。
 - Full 风扇 exporter 会输出 `qnap_fan_speed_rpm{source="qnap8528_hwmon"...}`。
@@ -187,12 +187,26 @@ Lite 与 Full 共用同一套身份验证。顶部工具栏在两种模式下始
 
 因此，这项功能能否读到额外风扇数据取决于宿主机是否已经提供 qnap8528/hwmon 接口；更新包负责自动发现和读取，但不会为了“读到数据”而修改 NAS 内核。
 
+## 8.18.2 移动端登录与 Netdata 风格界面
+
+8.18.2 将浏览器 Basic Authentication 弹窗替换为独立中文登录页面：
+
+- 未登录访问 `3300` 会跳转到 `/login`，不会再返回空白 401 或触发手机浏览器下载 `document.txt`。
+- 登录成功后使用带签名的 `HttpOnly`、`SameSite=Lax` 会话 Cookie；HTTPS 反向代理下自动增加 `Secure`。
+- 修改账户后旧会话全部失效，Lite 与 Full 继续共用同一账户。
+- 连续登录失败会触发临时限制，日志只记录结果、IP 和用户名，不记录密码。
+- `/grafana/api/live/ws` 使用真正的 WebSocket Upgrade 隧道，修复 Grafana Live 持续返回 400。
+
+Lite 页面采用高数据密度的 Netdata 风格布局，并新增浏览器内近 2 分钟短期曲线。短期曲线不会写入 NAS 磁盘。设备名称可在页面中修改并保存到 `/data/state/settings.json`；型号优先通过 QNAP `getsysinfo model`、型号配置和 DMI 自动识别。
+
+CPU 风扇读取顺序为 `qnap8528 hwmon → QNAP HAL → SNMP → 通用 hwmon`。Lite 模式加入 QNAP HAL 只读兜底和缓存诊断，不写 PWM，也不安装内核模块。
+
 ## Docker Compose
 
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:8.18.1-test
+    image: milesxia/qnap-monitoring:8.18.2-test
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true
@@ -282,10 +296,10 @@ services:
       QNAP_FAN_HAL_REFRESH_SECONDS: "600"
 
       # ---------- 版本信息 ----------
-      QNAP_MONITORING_VERSION: "8.18.1-test"
-      QNAP_REALTIME_EXPORTER_VERSION: "8.18.1-test"
-      QNAP_DASHBOARD_BUILDER_VERSION: "8.18.1-test"
-      QNAP_DASHBOARD_SCHEMA_VERSION: "8.18.1-test"
+      QNAP_MONITORING_VERSION: "8.18.2-test"
+      QNAP_REALTIME_EXPORTER_VERSION: "8.18.2-test"
+      QNAP_DASHBOARD_BUILDER_VERSION: "8.18.2-test"
+      QNAP_DASHBOARD_SCHEMA_VERSION: "8.18.2-test"
 
       # ---------- 内部采集地址 ----------
       QNAP_SNMP_METRICS_URL: http://127.0.0.1:9273/metrics
@@ -359,10 +373,10 @@ POST /api/account
 
 `/api/health` 用于容器健康检查。其他接口需要 Lite 控制页账号密码。
 
-## 更新 8.18.1-test
+## 更新 8.18.2-test
 
 ```sh
-docker pull milesxia/qnap-monitoring:8.18.1-test
+docker pull milesxia/qnap-monitoring:8.18.2-test
 ```
 
 在 Container Station 更新应用时需要重新创建容器，不能只普通重启旧容器。
@@ -383,7 +397,7 @@ image: milesxia/qnap-monitoring:8.17-test
 
 ## 8.18.1 测试重点
 
-`8.18.1-test` 首次引入动态启停完整监控栈，需要重点验证：
+`8.18.2-test` 首次引入动态启停完整监控栈，需要重点验证：
 
 - 容器启动后是否只进入 Lite
 - CPU、内存、网络、存储、温度、风扇和进程是否正确
@@ -413,7 +427,7 @@ milesxia/qnap-monitoring:8.18.1
 milesxia/qnap-monitoring:latest
 ```
 
-测试标签 `8.18.1-test` 本身不会更新 `latest`，防止未验证版本直接替换正式镜像。
+测试标签 `8.18.2-test` 本身不会更新 `latest`，防止未验证版本直接替换正式镜像。
 
 ## 注意事项
 

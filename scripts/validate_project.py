@@ -16,6 +16,8 @@ REQUIRED = (
     "exporters/qnap-dashboard-builder/qnap-cn-base.json",
     "services/qnap-lite-control/qnap-lite-control.py",
     "services/qnap-lite-control/index.html",
+    "services/qnap-lite-control/login.html",
+    "services/qnap-lite-control/qnap_runtime.py",
 )
 
 missing = [path for path in REQUIRED if not (ROOT / path).is_file()]
@@ -33,8 +35,8 @@ service = services["qnap-monitoring"]
 if "env_file" in service:
     print("The unified deployment must not depend on env_file", file=sys.stderr)
     raise SystemExit(1)
-if service.get("image") != "milesxia/qnap-monitoring:8.18.1-test":
-    print("docker-compose.yml must use the 8.18.1-test image", file=sys.stderr)
+if service.get("image") != "milesxia/qnap-monitoring:8.18.2-test":
+    print("docker-compose.yml must use the 8.18.2-test image", file=sys.stderr)
     raise SystemExit(1)
 ports = {str(item) for item in service.get("ports", [])}
 if "3300:3000" not in ports:
@@ -110,24 +112,31 @@ for program in (
 
 controller_text = (ROOT / "services/qnap-lite-control/qnap-lite-control.py").read_text(encoding="utf-8")
 index_text = (ROOT / "services/qnap-lite-control/index.html").read_text(encoding="utf-8")
-for marker in ("class AuthStore", "PBKDF2", "/api/account", "X-WEBAUTH-USER"):
+login_text = (ROOT / "services/qnap-lite-control/login.html").read_text(encoding="utf-8")
+runtime_text = (ROOT / "services/qnap-lite-control/qnap_runtime.py").read_text(encoding="utf-8")
+for marker in ("class AuthStore", "/api/login", "/api/logout", "/api/settings", "Set-Cookie", "tunnel_websocket", "X-WEBAUTH-USER"):
     if marker.lower() not in controller_text.lower():
-        print(f"controller missing account marker: {marker}", file=sys.stderr)
+        print(f"controller missing 8.18.2 marker: {marker}", file=sys.stderr)
         raise SystemExit(1)
-for marker in ("账户设置", "accountModal", "saveAccount", "Full 完整模式", "qnap8528", "fanNote"):
+for marker in ("SessionManager", "LoginLimiter", "scan_hal_cpu_fans", "detect_model", "SettingsStore"):
+    if marker not in runtime_text:
+        print(f"runtime missing marker: {marker}", file=sys.stderr)
+        raise SystemExit(1)
+for marker in ("登录看板", "/api/login", "current-password", "viewport-fit=cover"):
+    if marker not in login_text:
+        print(f"login page missing marker: {marker}", file=sys.stderr)
+        raise SystemExit(1)
+for marker in ("网络实时趋势", "accountModal", "deviceModal", "fanDiagnostics", "Full 完整模式", "/api/logout"):
     if marker not in index_text:
-        print(f"Lite UI missing marker: {marker}", file=sys.stderr)
+        print(f"Netdata UI missing marker: {marker}", file=sys.stderr)
         raise SystemExit(1)
-
-for marker in ("scan_hwmon_fans", "qnap8528_hwmon", "fan_diagnostics"):
+for marker in ("scan_hwmon_fans", "qnap8528_hwmon", "fan_diagnostics", "qnap_hal"):
     if marker not in controller_text:
-        print(f"controller missing qnap8528 marker: {marker}", file=sys.stderr)
+        print(f"controller missing fan marker: {marker}", file=sys.stderr)
         raise SystemExit(1)
-
 fan_exporter_text = (ROOT / "exporters/qnap-fan-exporter/qnap-fan-exporter.py").read_text(encoding="utf-8")
 for marker in ("scan_qnap8528_hwmon", "qnap8528_hwmon", "qnap_fan_qnap8528_hwmon_info"):
     if marker not in fan_exporter_text:
         print(f"fan exporter missing qnap8528 marker: {marker}", file=sys.stderr)
         raise SystemExit(1)
-
-print("Unified Lite/Full UI, account and qnap8528 fan validation passed")
+print("QNAP Monitoring 8.18.2 mobile login, Netdata UI, device identity, HAL fan and WebSocket validation passed")

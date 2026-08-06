@@ -41,7 +41,9 @@ COPY exporters/qnap-dashboard-builder/qnap-dashboard-builder.py /usr/local/bin/
 COPY exporters/qnap-dashboard-builder/qnap-cn-base.json /templates/qnap-cn-base.json
 
 COPY services/qnap-lite-control/qnap-lite-control.py /usr/local/bin/qnap-lite-control.py
+COPY services/qnap-lite-control/qnap_runtime.py /usr/local/bin/qnap_runtime.py
 COPY services/qnap-lite-control/index.html /opt/qnap-lite/index.html
+COPY services/qnap-lite-control/login.html /opt/qnap-lite/login.html
 
 COPY config/prometheus.yml /etc/qnap-monitoring/prometheus.yml
 COPY config/grafana/provisioning/ /etc/grafana/provisioning/
@@ -55,21 +57,27 @@ RUN chmod +x /usr/local/bin/*.sh /usr/local/bin/*.py \
     && chown -R 472:0 /etc/grafana/provisioning /data/grafana /data/dashboards
 
 ENV TZ=Asia/Shanghai \
-    QNAP_MONITORING_VERSION=8.18.1-test \
+    QNAP_MONITORING_VERSION=8.18.2-test \
     NAS_IP=192.168.2.210 \
     SNMP_COMMUNITY=public \
     QNAP_HOSTNAME=QNAP-NAS \
     QNAP_CONTROL_PORT=3000 \
     QNAP_AUTH_FILE=/data/state/auth.json \
+    QNAP_SETTINGS_FILE=/data/state/settings.json \
+    QNAP_SESSION_SECRET_FILE=/data/state/session-secret \
+    QNAP_SESSION_COOKIE=qnap_monitor_session \
+    QNAP_SESSION_TTL_SECONDS=604800 \
     QNAP_EXTERNAL_PORT=3300 \
     QNAP_GRAFANA_HOST=127.0.0.1 \
     QNAP_GRAFANA_PORT=3001 \
     QNAP_LITE_HTML=/opt/qnap-lite/index.html \
+    QNAP_LITE_LOGIN_HTML=/opt/qnap-lite/login.html \
     QNAP_LITE_PROCESS_TOP_N=8 \
     QNAP_SUPERVISOR_CONFIG=/etc/supervisord.conf \
     QNAP_REALTIME_EXPORTER_PORT=9277 \
-    QNAP_REALTIME_EXPORTER_VERSION=8.18.1-test \
+    QNAP_REALTIME_EXPORTER_VERSION=8.18.2-test \
     QNAP_REALTIME_PROC_ROOT=/host-proc \
+    QNAP_HOST_ROOT=/host-proc/1/root \
     QNAP_REALTIME_SYS_ROOT=/host-sys \
     QNAP_REALTIME_CONFIG_ROOT=/host-etc-config \
     QNAP_PROCESS_PROC_ROOT=/host-proc \
@@ -88,8 +96,8 @@ ENV TZ=Asia/Shanghai \
     QNAP_DASHBOARD_TEMPLATE=/templates/qnap-cn-base.json \
     QNAP_DASHBOARD_OUTPUT=/data/dashboards/qnap-cn.json \
     QNAP_DASHBOARD_STATE=/data/state/dashboard-build-state.json \
-    QNAP_DASHBOARD_BUILDER_VERSION=8.18.1-test \
-    QNAP_DASHBOARD_SCHEMA_VERSION=8.18.1-test \
+    QNAP_DASHBOARD_BUILDER_VERSION=8.18.2-test \
+    QNAP_DASHBOARD_SCHEMA_VERSION=8.18.2-test \
     GF_SERVER_HTTP_ADDR=0.0.0.0 \
     GF_SERVER_HTTP_PORT=3001 \
     GF_SERVER_SERVE_FROM_SUB_PATH=true \

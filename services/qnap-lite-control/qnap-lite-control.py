@@ -12,9 +12,11 @@ import subprocess
 import threading
 import time
 import urllib.request
+import urllib.parse
+import qnap_runtime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = os.environ.get("QNAP_MONITORING_VERSION", "8.18-test")
+VERSION = os.environ.get("QNAP_MONITORING_VERSION", "8.18.2-test")
 HOSTNAME = os.environ.get("QNAP_HOSTNAME", "QNAP-NAS")
 NAS_IP = os.environ.get("NAS_IP", "192.168.50.1")
 SNMP_COMMUNITY = os.environ.get("SNMP_COMMUNITY", "public")
@@ -29,18 +31,27 @@ INITIAL_AUTH_PASSWORD = (
     or "qnap1234"
 )
 AUTH_FILE = os.environ.get("QNAP_AUTH_FILE", "/data/state/auth.json")
+SETTINGS_FILE = os.environ.get("QNAP_SETTINGS_FILE", "/data/state/settings.json")
+SESSION_SECRET_FILE = os.environ.get("QNAP_SESSION_SECRET_FILE", "/data/state/session-secret")
+SESSION_COOKIE_NAME = os.environ.get("QNAP_SESSION_COOKIE", "qnap_monitor_session")
+SESSION_TTL_SECONDS = int(os.environ.get("QNAP_SESSION_TTL_SECONDS", "604800"))
 PORT = int(os.environ.get("QNAP_CONTROL_PORT", "3000"))
 GRAFANA_HOST = os.environ.get("QNAP_GRAFANA_HOST", "127.0.0.1")
 GRAFANA_PORT = int(os.environ.get("QNAP_GRAFANA_PORT", "3001"))
 GRAFANA_PREFIX = "/grafana"
 PROC_ROOT = os.environ.get("QNAP_REALTIME_PROC_ROOT", "/host-proc")
+HOST_ROOT = os.environ.get("QNAP_HOST_ROOT", os.path.join(PROC_ROOT, "1/root"))
 SYS_ROOT = os.environ.get("QNAP_REALTIME_SYS_ROOT", "/host-sys")
 CONFIG_ROOT = os.environ.get("QNAP_REALTIME_CONFIG_ROOT", "/host-etc-config")
 SHARE_ROOT = os.environ.get("QNAP_HOST_SHARE_ROOT", "/share")
 SUPERVISOR_CONFIG = os.environ.get("QNAP_SUPERVISOR_CONFIG", "/etc/supervisord.conf")
 HTML_PATH = os.environ.get("QNAP_LITE_HTML", "/opt/qnap-lite/index.html")
+LOGIN_HTML_PATH = os.environ.get("QNAP_LITE_LOGIN_HTML", "/opt/qnap-lite/login.html")
 TOP_N = min(20, max(5, int(os.environ.get("QNAP_LITE_PROCESS_TOP_N", "8"))))
 COMMAND_LIMIT = min(300, max(80, int(os.environ.get("QNAP_PROCESS_COMMAND_LIMIT", "100"))))
+HAL_TIMEOUT = max(1.0, float(os.environ.get("QNAP_FAN_HAL_TIMEOUT", "3")))
+HAL_MAX_INDEX = min(32, max(4, int(os.environ.get("QNAP_FAN_HAL_MAX_INDEX", "16"))))
+HAL_REFRESH_SECONDS = max(60.0, float(os.environ.get("QNAP_FAN_HAL_REFRESH_SECONDS", "600")))
 
 FULL_PROGRAMS = (
     "qnap-exporter",
@@ -92,6 +103,7 @@ class SharedState:
             "switch_message": "轻量模式运行中",
             "hostname": HOSTNAME,
             "model": "QNAP NAS",
+            "nas_ip": NAS_IP,
             "uptime_seconds": 0,
             "cpu_percent": None,
             "memory": {},
@@ -238,6 +250,10 @@ class AuthStore:
         with self.lock:
             return self.data["username"]
 
+    def revision(self):
+        with self.lock:
+            return self.data["revision"]
+
     def realm(self):
         with self.lock:
             return "QNAP Monitoring " + self.data["revision"]
@@ -252,7 +268,11 @@ class AuthStore:
 
 
 AUTH = AuthStore(AUTH_FILE, INITIAL_AUTH_USER, INITIAL_AUTH_PASSWORD)
-
+NATIVE_HOSTNAME = qnap_runtime.detect_qts_hostname(HOST_ROOT, CONFIG_ROOT, HOSTNAME)
+DEFAULT_DISPLAY_NAME = HOSTNAME if HOSTNAME not in ("", "QNAP-NAS", "QNAP NAS") else NATIVE_HOSTNAME
+SETTINGS = qnap_runtime.SettingsStore(SETTINGS_FILE, DEFAULT_DISPLAY_NAME)
+SESSIONS = qnap_runtime.SessionManager(SESSION_SECRET_FILE, SESSION_COOKIE_NAME, SESSION_TTL_SECONDS)
+LOGIN_LIMITER = qnap_runtime.LoginLimiter()
 
 
 def read_text(path, binary=False):
@@ -284,22 +304,11 @@ def update_collector(name, status):
 
 
 def model_name():
-    path = os.path.join(CONFIG_ROOT, "uLinux.conf")
-    for line in read_text(path).splitlines():
-        if "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        if key.strip().lower() in ("display_model", "model", "model_name"):
-            value = value.strip().strip('"')
-            if value:
-                return value
-    dmi = os.path.join(PROC_ROOT, "1/root/sys/class/dmi/id/product_name")
-    return read_text(dmi).strip() or "QNAP NAS"
+    return qnap_runtime.detect_model(HOST_ROOT, SYS_ROOT, CONFIG_ROOT)
 
 
 def host_name():
-    value = read_text(os.path.join(PROC_ROOT, "sys/kernel/hostname")).strip()
-    return value or HOSTNAME
+    return SETTINGS.display_name()
 
 
 def cpu_snapshot():
@@ -730,7 +739,7 @@ def temperature_and_fans():
     system = snmp_get("1.3.6.1.4.1.24681.1.3.6.0")
     disks = [value for value in snmp_walk("1.3.6.1.4.1.24681.1.3.11.1.3") if 0 <= value <= 150]
     fan_values = [value for value in snmp_walk("1.3.6.1.4.1.24681.1.3.15.1.3") if 0 <= value <= 200000]
-    fans = [
+    snmp_rows = [
         {
             "name": "系统风扇 " + str(index + 1),
             "rpm": value,
@@ -743,20 +752,30 @@ def temperature_and_fans():
         for index, value in enumerate(fan_values)
     ]
 
-    hwmon_fans, diagnostics = scan_hwmon_fans()
-    qnap_ec_rows = [row for row in hwmon_fans if row.get("source") == "qnap8528_hwmon"]
-    generic_rows = [row for row in hwmon_fans if row.get("source") != "qnap8528_hwmon"]
+    hwmon_rows, diagnostics = scan_hwmon_fans()
+    qnap8528_rows = [row for row in hwmon_rows if row.get("source") == "qnap8528_hwmon"]
+    generic_rows = [row for row in hwmon_rows if row.get("source") != "qnap8528_hwmon"]
+    hal_cpu_rows, hal_diagnostics = qnap_runtime.scan_hal_cpu_fans(
+        HOST_ROOT,
+        timeout=HAL_TIMEOUT,
+        max_index=HAL_MAX_INDEX,
+        cache_seconds=HAL_REFRESH_SECONDS,
+    )
 
-    # Always expose qnap8528 rows so the test UI can prove whether the host
-    # kernel actually provides EC fan channels. Keep SNMP rows too because the
-    # driver does not always label CPU versus system fans on every model.
-    fans.extend(qnap_ec_rows)
+    fans = list(qnap8528_rows)
+    qnap8528_has_cpu = any(row.get("type") == "cpu" for row in qnap8528_rows)
+    qnap8528_has_system = any(row.get("type") == "system" for row in qnap8528_rows)
+    if not qnap8528_has_cpu:
+        fans.extend(hal_cpu_rows)
+    if not qnap8528_has_system:
+        fans.extend(snmp_rows)
     if not fans:
         fans.extend(generic_rows)
 
     unique = {}
     for fan in fans:
         key = (
+            fan.get("type", ""),
             fan.get("source", ""),
             fan.get("chip", ""),
             fan.get("channel", ""),
@@ -767,11 +786,21 @@ def temperature_and_fans():
         unique.values(),
         key=lambda item: (
             0 if item.get("type") == "cpu" else 1,
-            0 if item.get("source") == "qnap8528_hwmon" else 1,
+            {"qnap8528_hwmon": 0, "qnap_hal": 1, "snmp": 2, "sysfs": 3}.get(item.get("source"), 9),
             item.get("name", ""),
         ),
     )
 
+    diagnostics.update(hal_diagnostics)
+    diagnostics.update(
+        {
+            "source_priority": "qnap8528_hwmon > qnap_hal > snmp > sysfs",
+            "snmp_system_detected": len(snmp_rows),
+            "generic_hwmon_detected": len(generic_rows),
+            "final_cpu_detected": sum(1 for row in fans if row.get("type") == "cpu"),
+            "final_system_detected": sum(1 for row in fans if row.get("type") == "system"),
+        }
+    )
     return {
         "temperatures": {
             "cpu_celsius": cpu,
@@ -977,46 +1006,88 @@ class Server(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "QNAPLite/8.18"
+    server_version = "QNAPLite/8.18.2"
     protocol_version = "HTTP/1.1"
+
+    def route_path(self):
+        return self.path.split("?", 1)[0]
+
+    def client_ip(self):
+        forwarded = self.headers.get("X-Forwarded-For", "").split(",", 1)[0].strip()
+        if forwarded:
+            return forwarded
+        return self.client_address[0] if self.client_address else "unknown"
+
+    def is_secure(self):
+        return self.headers.get("X-Forwarded-Proto", "http").split(",", 1)[0].strip().lower() == "https"
 
     def authenticated(self):
         self.auth_user = ""
-        header = self.headers.get("Authorization", "")
-        if not header.startswith("Basic "):
-            return False
-        try:
-            raw = base64.b64decode(header[6:], validate=True).decode("utf-8")
-            username, password = raw.split(":", 1)
-        except Exception:
-            return False
-        if not AUTH.verify(username, password):
-            return False
-        self.auth_user = AUTH.username()
-        return True
-
-    def require_auth(self):
-        if self.authenticated():
+        token = SESSIONS.extract(self.headers.get("Cookie", ""))
+        payload = SESSIONS.verify(token, AUTH.username(), AUTH.revision())
+        if payload:
+            self.auth_user = AUTH.username()
             return True
-        self.send_response(401)
-        self.send_header(
-            "WWW-Authenticate",
-            'Basic realm="%s", charset="UTF-8"' % AUTH.realm(),
-        )
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+
+        # Do not fall back to browser Basic Authentication. This guarantees
+        # that phones and embedded WebViews always use the dedicated login page
+        # instead of an authentication popup or downloaded error document.
         return False
 
-    def send_json(self, status, data):
+    def require_auth(self, api=False):
+        if self.authenticated():
+            return True
+        if api:
+            self.send_json(401, {"error": "未登录或会话已过期", "login": "/login"})
+        else:
+            next_path = self.path if self.path.startswith("/") else "/"
+            self.redirect("/login?next=" + urllib.parse.quote(next_path, safe="/?:=&%"))
+        return False
+
+    def common_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+
+    def send_json(self, status, data, extra_headers=None):
         payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
+        self.common_headers()
+        for key, value in (extra_headers or []):
+            self.send_header(key, value)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(payload)
+
+    def send_html(self, filename):
+        payload = read_text(filename).encode("utf-8")
+        if not payload:
+            self.send_json(500, {"error": "页面文件缺失"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.common_headers()
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; frame-src 'self'; connect-src 'self' ws: wss:",
+        )
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(payload)
+
+    def redirect(self, location, status=302, extra_headers=None):
+        self.send_response(status)
+        self.send_header("Location", location)
+        self.common_headers()
+        for key, value in (extra_headers or []):
+            self.send_header(key, value)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def read_json_body(self, maximum=16384):
         try:
@@ -1034,19 +1105,16 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def is_grafana_path(self):
-        path = self.path.split("?", 1)[0]
+        path = self.route_path()
         return path == GRAFANA_PREFIX or path.startswith(GRAFANA_PREFIX + "/")
 
     def redirect_grafana_slash(self):
-        if self.path.split("?", 1)[0] != GRAFANA_PREFIX:
+        if self.route_path() != GRAFANA_PREFIX:
             return False
         suffix = ""
         if "?" in self.path:
             suffix = "?" + self.path.split("?", 1)[1]
-        self.send_response(302)
-        self.send_header("Location", GRAFANA_PREFIX + "/" + suffix)
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+        self.redirect(GRAFANA_PREFIX + "/" + suffix)
         return True
 
     def rewrite_location(self, value):
@@ -1063,14 +1131,25 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def proxy_grafana(self):
-        if not self.require_auth():
+        if not self.require_auth(api=False):
             return
         if self.redirect_grafana_slash():
             return
-
         state = STATE.snapshot()
         if not state.get("full_ready"):
             self.send_json(503, {"error": "Full模式尚未就绪"})
+            return
+
+        if self.headers.get("Upgrade", "").lower() == "websocket":
+            error = qnap_runtime.tunnel_websocket(
+                self,
+                GRAFANA_HOST,
+                GRAFANA_PORT,
+                self.auth_user,
+                GRAFANA_PREFIX,
+            )
+            if error and not self.close_connection:
+                self.send_json(502, {"error": "Grafana WebSocket代理失败：" + error})
             return
 
         try:
@@ -1085,12 +1164,13 @@ class Handler(BaseHTTPRequestHandler):
             lower = key.lower()
             if lower in HOP_BY_HOP_HEADERS or lower in (
                 "authorization",
+                "cookie",
                 "host",
                 "content-length",
+                "x-webauth-user",
             ):
                 continue
             forwarded[key] = value
-
         original_host = self.headers.get("Host", "")
         client_ip = self.client_address[0] if self.client_address else ""
         forwarded["Host"] = original_host
@@ -1113,10 +1193,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(response.status, response.reason)
             for key, value in response.getheaders():
                 lower = key.lower()
-                if lower in HOP_BY_HOP_HEADERS or lower in (
-                    "content-length",
-                    "x-frame-options",
-                ):
+                if lower in HOP_BY_HOP_HEADERS or lower in ("content-length", "x-frame-options"):
                     continue
                 if lower == "location":
                     value = self.rewrite_location(value)
@@ -1130,21 +1207,41 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             connection.close()
 
-    def serve_index(self):
-        payload = read_text(HTML_PATH).encode("utf-8")
-        if not payload:
-            self.send_json(500, {"error": "Lite页面文件缺失"})
+    def login(self):
+        ip = self.client_ip()
+        retry = LOGIN_LIMITER.retry_after(ip)
+        if retry:
+            self.send_json(
+                429,
+                {"error": "登录失败次数过多，请在 %s 秒后重试" % retry},
+                [("Retry-After", str(retry))],
+            )
             return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(payload)
+        try:
+            data = self.read_json_body()
+            username = str(data.get("username", ""))
+            password = str(data.get("password", ""))
+        except ValueError as exc:
+            self.send_json(400, {"error": str(exc)})
+            return
+        if not AUTH.verify(username, password):
+            blocked = LOGIN_LIMITER.fail(ip)
+            print("QNAP login failed; ip=%s; blocked=%s" % (ip, bool(blocked)), flush=True)
+            self.send_json(401, {"error": "用户名或密码错误"})
+            return
+        LOGIN_LIMITER.success(ip)
+        token = SESSIONS.issue(AUTH.username(), AUTH.revision())
+        cookie = SESSIONS.cookie_header(token, secure=self.is_secure())
+        print("QNAP login succeeded; ip=%s; user=%s" % (ip, AUTH.username()), flush=True)
+        self.send_json(
+            200,
+            {"ok": True, "username": AUTH.username()},
+            [("Set-Cookie", cookie)],
+        )
 
     def do_GET(self):
-        if self.path in ("/api/health", "/api/health/"):
+        path = self.route_path()
+        if path in ("/api/health", "/api/health/"):
             state = STATE.snapshot()
             self.send_json(
                 200,
@@ -1157,40 +1254,67 @@ class Handler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path in ("/login", "/login.html"):
+            if self.authenticated():
+                self.redirect("/")
+            else:
+                self.send_html(LOGIN_HTML_PATH)
+            return
+        if path in ("/api/session", "/api/session/"):
+            authenticated = self.authenticated()
+            self.send_json(
+                200,
+                {"authenticated": authenticated, "username": self.auth_user if authenticated else ""},
+            )
+            return
         if self.is_grafana_path():
             self.proxy_grafana()
             return
-        if not self.require_auth():
+        if path in ("/", "/index.html"):
+            if not self.require_auth(api=False):
+                return
+            self.send_html(HTML_PATH)
             return
-        if self.path in ("/", "/index.html"):
-            self.serve_index()
+        if not self.require_auth(api=True):
             return
-        if self.path in ("/api/status", "/api/status/", "/api/metrics/current", "/api/metrics/current/"):
-            self.send_json(200, STATE.snapshot())
+        if path in ("/api/status", "/api/status/", "/api/metrics/current", "/api/metrics/current/"):
+            snapshot = STATE.snapshot()
+            snapshot["hostname"] = SETTINGS.display_name()
+            snapshot["nas_ip"] = NAS_IP
+            self.send_json(200, snapshot)
             return
-        if self.path in ("/api/account", "/api/account/"):
+        if path in ("/api/account", "/api/account/"):
             self.send_json(200, {"username": AUTH.username()})
+            return
+        if path in ("/api/settings", "/api/settings/"):
+            settings = SETTINGS.snapshot()
+            settings.update({"model": model_name(), "nas_ip": NAS_IP})
+            self.send_json(200, settings)
             return
         self.send_json(404, {"error": "not found"})
 
     def do_HEAD(self):
-        if self.is_grafana_path():
-            self.proxy_grafana()
-            return
-        if self.path in ("/", "/index.html"):
-            if not self.require_auth():
-                return
-            self.serve_index()
-            return
         self.do_GET()
 
     def do_POST(self):
+        path = self.route_path()
+        if path in ("/api/login", "/api/login/"):
+            self.login()
+            return
+        if path in ("/api/logout", "/api/logout/"):
+            print("QNAP logout; ip=%s" % self.client_ip(), flush=True)
+            self.send_json(
+                200,
+                {"ok": True},
+                [("Set-Cookie", SESSIONS.clear_cookie_header(secure=self.is_secure()))],
+            )
+            return
         if self.is_grafana_path():
             self.proxy_grafana()
             return
-        if not self.require_auth():
+        if not self.require_auth(api=True):
             return
-        if self.path in ("/api/account", "/api/account/"):
+        if path in ("/api/account", "/api/account/"):
             try:
                 data = self.read_json_body()
                 username = AUTH.update(
@@ -1205,19 +1329,27 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 self.send_json(400, {"error": str(exc)})
                 return
+            print("QNAP account updated; ip=%s; user=%s" % (self.client_ip(), username), flush=True)
             self.send_json(
                 200,
-                {
-                    "ok": True,
-                    "username": username,
-                    "message": "账户已更新，请使用新账户重新登录",
-                },
+                {"ok": True, "username": username, "message": "账户已更新，请重新登录"},
+                [("Set-Cookie", SESSIONS.clear_cookie_header(secure=self.is_secure()))],
             )
             return
-        if self.path not in ("/api/mode/full", "/api/mode/lite"):
+        if path in ("/api/settings", "/api/settings/"):
+            try:
+                data = self.read_json_body()
+                settings = SETTINGS.update(data.get("display_name", ""))
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            STATE.update(hostname=settings["display_name"])
+            self.send_json(200, settings)
+            return
+        if path not in ("/api/mode/full", "/api/mode/lite"):
             self.send_json(404, {"error": "not found"})
             return
-        target = self.path.rsplit("/", 1)[-1]
+        target = path.rsplit("/", 1)[-1]
         state = STATE.snapshot()
         if state.get("switching"):
             self.send_json(409, {"error": "已有模式切换任务正在执行"})
@@ -1249,10 +1381,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"error": "not found"})
 
     def do_OPTIONS(self):
-        if self.is_grafana_path():
-            self.proxy_grafana()
-            return
         self.send_response(204)
+        self.common_headers()
         self.send_header("Content-Length", "0")
         self.end_headers()
 
