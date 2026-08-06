@@ -1,77 +1,141 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>QNAP 统一监控</title>
   <style>
-    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#172033;background:#f3f6fa}
-    *{box-sizing:border-box}html,body{margin:0;min-height:100%}.wrap{max-width:1300px;margin:auto;padding:20px}
-    body.full-mode .wrap{max-width:none;padding:12px}.top{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-    .title h1{margin:0;font-size:26px}.muted{color:#667085;font-size:13px}.badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#e8f1ff;color:#175cd3;font-weight:700}
-    .actions{display:flex;gap:8px;flex-wrap:wrap}button{border:0;border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer}
-    .primary{background:#175cd3;color:#fff}.danger{background:#b42318;color:#fff}.secondary{background:#fff;color:#344054;border:1px solid #d0d5dd}
-    button:disabled{opacity:.55;cursor:not-allowed}.status{margin-top:12px;padding:10px 12px;background:#fff;border:1px solid #e4e7ec;border-radius:9px}
-    .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}.card{background:#fff;border:1px solid #e4e7ec;border-radius:12px;padding:15px;box-shadow:0 2px 7px rgba(16,24,40,.04)}
-    .label{font-size:13px;color:#667085}.value{font-size:25px;font-weight:750;margin-top:7px}.section{margin-top:14px}.section h2{font-size:17px;margin:0 0 12px}
-    table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid #eaecf0;vertical-align:top}th{color:#475467}
-    .command{max-width:460px;word-break:break-all;color:#475467}.fans{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.fan{background:#f2f4f7;border-radius:8px;padding:8px 10px;font-size:13px}
-    #fullView{display:none;margin-top:12px;height:calc(100vh - 126px);min-height:620px;background:#fff;border:1px solid #e4e7ec;border-radius:12px;overflow:hidden}
-    #fullFrame{width:100%;height:100%;border:0;background:#fff}body.full-mode #liteView{display:none}body.full-mode #fullView{display:block}
-    @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}}
-    @media(max-width:560px){.grid{grid-template-columns:1fr}.wrap{padding:13px}.value{font-size:22px}.command{max-width:180px}#fullView{height:calc(100vh - 170px);min-height:520px}}
+    :root{
+      font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+      --bg:#07101f;--bg2:#0c1728;--panel:rgba(18,31,51,.92);--panel2:#14223a;--line:rgba(148,163,184,.16);
+      --text:#eef6ff;--muted:#90a3ba;--accent:#20d0b2;--accent2:#3ba3ff;--warn:#ffb84d;--danger:#ff647c;
+      --shadow:0 18px 55px rgba(0,0,0,.28);--radius:18px;
+    }
+    html[data-theme="light"]{
+      --bg:#eef4f8;--bg2:#f7fafc;--panel:rgba(255,255,255,.95);--panel2:#f2f7fa;--line:rgba(15,23,42,.10);
+      --text:#132238;--muted:#63758b;--accent:#0aa98f;--accent2:#1677ff;--warn:#b66b00;--danger:#d92d4c;
+      --shadow:0 18px 45px rgba(20,42,72,.10);
+    }
+    *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:radial-gradient(circle at 15% -10%,rgba(32,208,178,.13),transparent 34%),radial-gradient(circle at 92% 2%,rgba(59,163,255,.12),transparent 28%),var(--bg);color:var(--text)}
+    body{min-height:100vh}.shell{max-width:1480px;margin:0 auto;padding:18px}.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:12px 14px;border:1px solid var(--line);border-radius:18px;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(18px);box-shadow:var(--shadow)}
+    .brand{display:flex;align-items:center;gap:12px;min-width:0}.brand-mark{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;font-weight:900;font-size:20px;color:#04131d;background:linear-gradient(135deg,var(--accent),#79f3df);box-shadow:0 10px 28px rgba(32,208,178,.24)}
+    .brand h1{font-size:18px;line-height:1.15;margin:0;letter-spacing:.01em}.subline{margin-top:4px;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:520px}
+    .toolbar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.mode-chip{display:flex;align-items:center;gap:7px;padding:8px 11px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);font-size:12px;font-weight:800}.live-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 5px rgba(32,208,178,.12)}
+    button{font:inherit}.btn{border:1px solid transparent;border-radius:11px;padding:9px 12px;font-size:13px;font-weight:800;cursor:pointer;transition:.18s ease;white-space:nowrap}.btn:hover{transform:translateY(-1px)}.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}.btn-primary{background:linear-gradient(135deg,var(--accent),#62e4cf);color:#04131d}.btn-secondary{background:var(--panel2);border-color:var(--line);color:var(--text)}.btn-danger{background:rgba(255,100,124,.12);border-color:rgba(255,100,124,.28);color:var(--danger)}.icon-btn{width:38px;height:38px;padding:0;display:grid;place-items:center;font-size:16px}
+    .notice{display:flex;align-items:center;gap:10px;margin:14px 0 0;padding:11px 13px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--muted);font-size:13px}.notice strong{color:var(--text)}
+    .hero{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,.6fr);gap:14px;margin-top:14px}.hero-card,.panel,.metric-card{border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow)}.hero-card{position:relative;overflow:hidden;border-radius:var(--radius);padding:24px}.hero-card:after{content:"";position:absolute;right:-60px;top:-70px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(32,208,178,.22),transparent 68%)}
+    .eyebrow{color:var(--accent);font-size:12px;font-weight:900;letter-spacing:.13em;text-transform:uppercase}.hero-title{margin:9px 0 7px;font-size:31px;line-height:1.12;letter-spacing:-.03em}.hero-copy{color:var(--muted);font-size:14px;line-height:1.65;max-width:720px}.hero-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.tag{padding:7px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);color:var(--muted);font-size:12px}.tag b{color:var(--text)}
+    .quick-card{border-radius:var(--radius);padding:20px;display:flex;flex-direction:column;justify-content:space-between}.quick-title{font-weight:900}.quick-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:15px}.quick-item{padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--panel2)}.quick-label{font-size:11px;color:var(--muted)}.quick-value{margin-top:5px;font-size:17px;font-weight:900}
+    .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:14px}.metric-card{border-radius:var(--radius);padding:18px;min-height:166px;position:relative;overflow:hidden}.metric-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.metric-label{color:var(--muted);font-size:12px;font-weight:800}.metric-icon{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line);color:var(--accent)}.metric-value{font-size:31px;font-weight:950;margin-top:16px;letter-spacing:-.04em}.metric-sub{color:var(--muted);font-size:12px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar{height:8px;border-radius:999px;background:rgba(148,163,184,.13);overflow:hidden;margin-top:18px}.bar>span{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .45s ease}.network-lines{display:grid;gap:8px;margin-top:15px}.net-line{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:11px;background:var(--panel2);font-size:12px}.net-line b{font-size:14px}
+    .content-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(330px,.85fr);gap:14px;margin-top:14px}.panel{border-radius:var(--radius);padding:18px}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}.panel-title{font-size:15px;font-weight:900}.panel-note{font-size:12px;color:var(--muted)}
+    .thermal-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.thermal{padding:15px;border-radius:14px;border:1px solid var(--line);background:var(--panel2)}.thermal-name{font-size:12px;color:var(--muted)}.thermal-value{font-size:25px;font-weight:950;margin-top:8px}.thermal-scale{height:5px;border-radius:999px;background:rgba(148,163,184,.14);margin-top:12px;overflow:hidden}.thermal-scale span{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent2),var(--warn),var(--danger));border-radius:inherit;transition:width .4s ease}
+    .fan-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.fan-card{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--panel2)}.fan-main{min-width:0}.fan-name{font-size:13px;color:var(--text);font-weight:850;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fan-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}.fan-source{display:inline-flex;align-items:center;padding:3px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:10px;font-weight:800}.fan-source.ec{color:var(--accent);border-color:rgba(32,208,178,.28);background:rgba(32,208,178,.08)}.fan-source.cpu{color:#79bdff;border-color:rgba(59,163,255,.30);background:rgba(59,163,255,.09)}.fan-rpm{font-size:15px;font-weight:950;white-space:nowrap}.empty{color:var(--muted);font-size:13px;padding:14px;border:1px dashed var(--line);border-radius:13px}
+    .process-panel{margin-top:14px}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:14px}.process-table{width:100%;border-collapse:collapse;min-width:880px;font-size:12px}.process-table thead{background:var(--panel2)}.process-table th,.process-table td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:middle}.process-table th{position:sticky;top:0;color:var(--muted);font-weight:900;z-index:2}.process-table tbody tr:hover{background:rgba(32,208,178,.04)}.process-table tbody tr:last-child td{border-bottom:0}.proc-name{font-weight:900}.pill{display:inline-flex;padding:4px 7px;border-radius:999px;background:rgba(59,163,255,.12);color:#79bdff;font-weight:800}.command{max-width:440px;word-break:break-all;color:var(--muted)}
+    .collector-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.collector{padding:6px 9px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);font-size:11px;color:var(--muted)}.collector.ok{color:var(--accent)}.collector.bad{color:var(--danger)}
+    #fullView{display:none;margin-top:14px;height:calc(100vh - 112px);min-height:650px;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--panel);box-shadow:var(--shadow)}#fullFrame{width:100%;height:100%;border:0;background:#111827}body.full-mode #liteView{display:none}body.full-mode #fullView{display:block}body.full-mode .notice{display:none}
+    .modal-backdrop{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(0,8,18,.68);backdrop-filter:blur(8px)}.modal-backdrop.open{display:flex}.modal{width:min(470px,100%);border:1px solid var(--line);border-radius:22px;background:var(--panel);box-shadow:0 28px 80px rgba(0,0,0,.45);padding:22px}.modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}.modal h2{font-size:20px;margin:0}.modal p{font-size:13px;color:var(--muted);line-height:1.6;margin:7px 0 0}.form-grid{display:grid;gap:13px;margin-top:18px}.field label{display:block;font-size:12px;font-weight:800;color:var(--muted);margin-bottom:7px}.field input{width:100%;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);color:var(--text);padding:0 12px;outline:none;font:inherit}.field input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(32,208,178,.12)}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.form-error{display:none;padding:10px 12px;border:1px solid rgba(255,100,124,.28);border-radius:11px;background:rgba(255,100,124,.08);color:var(--danger);font-size:12px}.form-error.show{display:block}
+    .toast{position:fixed;right:18px;bottom:18px;z-index:120;max-width:360px;padding:12px 14px;border:1px solid var(--line);border-radius:13px;background:var(--panel);box-shadow:var(--shadow);color:var(--text);font-size:13px;opacity:0;transform:translateY(12px);pointer-events:none;transition:.2s}.toast.show{opacity:1;transform:translateY(0)}
+    @media(max-width:1100px){.metrics{grid-template-columns:repeat(2,1fr)}.content-grid{grid-template-columns:1fr}.hero{grid-template-columns:1fr}}
+    @media(max-width:720px){.shell{padding:10px}.topbar{align-items:flex-start;border-radius:15px}.toolbar{width:100%;justify-content:flex-start}.brand{width:100%}.subline{max-width:80vw}.hero-card,.quick-card,.panel,.metric-card{border-radius:15px}.hero-title{font-size:25px}.metrics{grid-template-columns:1fr}.thermal-grid{grid-template-columns:1fr}.fan-list{grid-template-columns:1fr}#fullView{height:calc(100vh - 190px);min-height:520px}.btn{padding:8px 10px}.mode-chip{order:-1}}
   </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="top">
-    <div class="title"><h1>QNAP 统一监控</h1><div class="muted" id="machine">正在读取设备信息</div></div>
-    <div class="actions">
-      <span class="badge" id="mode">Lite</span>
-      <button class="primary" id="fullButton" onclick="switchMode('full')">切换到完整模式</button>
-      <button class="danger" id="liteButton" onclick="switchMode('lite')">切换回轻量模式</button>
-      <button class="secondary" id="reloadFull" onclick="reloadGrafana()" style="display:none">刷新完整看板</button>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">Q</div>
+      <div><h1>QNAP 统一监控</h1><div class="subline" id="machine">正在读取设备信息</div></div>
     </div>
-  </div>
-  <div class="status" id="message">正在加载</div>
+    <div class="toolbar">
+      <span class="mode-chip"><span class="live-dot"></span><span id="mode">Lite 轻量模式</span></span>
+      <button class="btn btn-primary" id="fullButton" onclick="switchMode('full')">进入 Full</button>
+      <button class="btn btn-danger" id="liteButton" onclick="switchMode('lite')">返回 Lite</button>
+      <button class="btn btn-secondary" id="reloadFull" onclick="reloadGrafana()" style="display:none">刷新看板</button>
+      <button class="btn btn-secondary" onclick="openAccount()">账户设置</button>
+      <button class="btn btn-secondary icon-btn" id="themeButton" onclick="toggleTheme()" title="切换主题">◐</button>
+    </div>
+  </header>
+
+  <div class="notice"><span class="live-dot"></span><strong id="message">正在加载</strong><span id="updatedText">等待首次采样</span></div>
 
   <main id="liteView">
-    <div class="grid">
-      <div class="card"><div class="label">CPU 当前占用</div><div class="value" id="cpu">--</div></div>
-      <div class="card"><div class="label">内存</div><div class="value" id="memory">--</div><div class="muted" id="memoryDetail"></div></div>
-      <div class="card"><div class="label">网络下载 / 上传</div><div class="value" id="network">--</div><div class="muted" id="interface"></div></div>
-      <div class="card"><div class="label">存储空间</div><div class="value" id="storage">--</div><div class="muted" id="storageDetail"></div></div>
-      <div class="card"><div class="label">系统温度</div><div class="value" id="systemTemp">--</div></div>
-      <div class="card"><div class="label">CPU 温度</div><div class="value" id="cpuTemp">--</div></div>
-      <div class="card"><div class="label">硬盘最高温度</div><div class="value" id="diskTemp">--</div></div>
-      <div class="card"><div class="label">运行时间</div><div class="value" id="uptime">--</div></div>
-    </div>
-    <div class="card section"><h2>风扇</h2><div class="fans" id="fans">暂不可用</div></div>
-    <div class="card section">
-      <h2>实时高负载进程</h2>
-      <div style="overflow:auto"><table><thead><tr><th>PID</th><th>用户</th><th>进程</th><th>CPU</th><th>内存</th><th>状态</th><th>命令</th></tr></thead><tbody id="processes"></tbody></table></div>
-    </div>
-    <div class="muted" style="margin:14px 2px" id="collectors"></div>
+    <section class="hero">
+      <div class="hero-card">
+        <div class="eyebrow">QNAP LIVE STATUS</div>
+        <div class="hero-title">日常监控保持轻盈，深度分析按需启动。</div>
+        <div class="hero-copy">Lite 模式直接读取 NAS 实时状态，不启动 Grafana、Prometheus 和完整采集器。需要历史曲线、PCIe 与深度排查时，再切换至 Full。</div>
+        <div class="hero-meta">
+          <span class="tag">主机 <b id="heroHost">--</b></span>
+          <span class="tag">型号 <b id="heroModel">--</b></span>
+          <span class="tag">运行 <b id="heroUptime">--</b></span>
+        </div>
+      </div>
+      <div class="hero-card quick-card">
+        <div><div class="quick-title">实时健康摘要</div><div class="panel-note">每 2 秒更新一次</div></div>
+        <div class="quick-grid">
+          <div class="quick-item"><div class="quick-label">系统温度</div><div class="quick-value" id="quickSystemTemp">--</div></div>
+          <div class="quick-item"><div class="quick-label">CPU 温度</div><div class="quick-value" id="quickCpuTemp">--</div></div>
+          <div class="quick-item"><div class="quick-label">硬盘最高</div><div class="quick-value" id="quickDiskTemp">--</div></div>
+          <div class="quick-item"><div class="quick-label">活动进程</div><div class="quick-value" id="quickProcesses">--</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics">
+      <article class="metric-card"><div class="metric-head"><div class="metric-label">CPU 当前占用</div><div class="metric-icon">CPU</div></div><div class="metric-value" id="cpu">--</div><div class="metric-sub">宿主机整体实时负载</div><div class="bar"><span id="cpuBar"></span></div></article>
+      <article class="metric-card"><div class="metric-head"><div class="metric-label">内存占用</div><div class="metric-icon">RAM</div></div><div class="metric-value" id="memory">--</div><div class="metric-sub" id="memoryDetail">--</div><div class="bar"><span id="memoryBar"></span></div></article>
+      <article class="metric-card"><div class="metric-head"><div class="metric-label">网络吞吐</div><div class="metric-icon">NET</div></div><div class="network-lines"><div class="net-line"><span>下载</span><b id="download">--</b></div><div class="net-line"><span>上传</span><b id="upload">--</b></div></div><div class="metric-sub" id="interface">--</div></article>
+      <article class="metric-card"><div class="metric-head"><div class="metric-label">存储空间</div><div class="metric-icon">VOL</div></div><div class="metric-value" id="storage">--</div><div class="metric-sub" id="storageDetail">--</div><div class="bar"><span id="storageBar"></span></div></article>
+    </section>
+
+    <section class="content-grid">
+      <div class="panel"><div class="panel-head"><div><div class="panel-title">温度状态</div><div class="panel-note">来自 QNAP SNMP 实时数据</div></div></div><div class="thermal-grid"><div class="thermal"><div class="thermal-name">系统温度</div><div class="thermal-value" id="systemTemp">--</div><div class="thermal-scale"><span id="systemTempBar"></span></div></div><div class="thermal"><div class="thermal-name">CPU 温度</div><div class="thermal-value" id="cpuTemp">--</div><div class="thermal-scale"><span id="cpuTempBar"></span></div></div><div class="thermal"><div class="thermal-name">硬盘最高温度</div><div class="thermal-value" id="diskTemp">--</div><div class="thermal-scale"><span id="diskTempBar"></span></div></div></div></div>
+      <div class="panel"><div class="panel-head"><div><div class="panel-title">风扇转速</div><div class="panel-note" id="fanNote">自动读取 SNMP、QNAP EC/qnap8528 与 hwmon</div></div></div><div class="fan-list" id="fans"><div class="empty">暂未读取到风扇数据</div></div></div>
+    </section>
+
+    <section class="panel process-panel"><div class="panel-head"><div><div class="panel-title">实时高负载进程</div><div class="panel-note">按 CPU 占用排序，Lite 模式不写入历史</div></div><span class="pill" id="processCount">0 项</span></div><div class="table-wrap"><table class="process-table"><thead><tr><th>PID</th><th>用户</th><th>进程</th><th>CPU</th><th>内存</th><th>状态</th><th>命令</th></tr></thead><tbody id="processes"></tbody></table></div><div class="collector-row" id="collectors"></div></section>
   </main>
 
-  <section id="fullView">
-    <iframe id="fullFrame" title="Grafana 完整监控看板" loading="eager"></iframe>
-  </section>
+  <section id="fullView"><iframe id="fullFrame" title="Grafana 完整监控看板" loading="eager"></iframe></section>
 </div>
+
+<div class="modal-backdrop" id="accountModal" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
+  <div class="modal">
+    <div class="modal-head"><div><h2 id="accountTitle">修改统一账户</h2><p>该账户同时用于 Lite 与 Full。保存后当前登录会失效，浏览器会要求使用新账户重新登录。</p></div><button class="btn btn-secondary icon-btn" onclick="closeAccount()" aria-label="关闭">×</button></div>
+    <div class="form-grid">
+      <div class="field"><label for="currentPassword">当前密码</label><input id="currentPassword" type="password" autocomplete="current-password" maxlength="128"></div>
+      <div class="field"><label for="newUsername">新用户名</label><input id="newUsername" type="text" autocomplete="username" maxlength="64"></div>
+      <div class="field"><label for="newPassword">新密码</label><input id="newPassword" type="password" autocomplete="new-password" maxlength="128" placeholder="至少 8 位"></div>
+      <div class="field"><label for="confirmPassword">确认新密码</label><input id="confirmPassword" type="password" autocomplete="new-password" maxlength="128"></div>
+      <div class="form-error" id="accountError"></div>
+    </div>
+    <div class="modal-actions"><button class="btn btn-secondary" onclick="closeAccount()">取消</button><button class="btn btn-primary" id="saveAccount" onclick="saveAccount()">保存并重新登录</button></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
 <script>
-const byId=id=>document.getElementById(id);
-const fmtBytes=n=>{if(n===null||n===undefined)return'--';const u=['B','KB','MB','GB','TB','PB'];let i=0,v=Number(n);while(v>=1024&&i<u.length-1){v/=1024;i++}return v.toFixed(i>1?2:1)+' '+u[i]};
+const byId=id=>document.getElementById(id);let grafanaLoaded=false,lastStatus=null,toastTimer=null;
+const fmtBytes=n=>{if(n===null||n===undefined||Number.isNaN(Number(n)))return'--';const u=['B','KB','MB','GB','TB','PB'];let i=0,v=Number(n);while(Math.abs(v)>=1024&&i<u.length-1){v/=1024;i++}return v.toFixed(i>1?2:1)+' '+u[i]};
 const pct=n=>n===null||n===undefined?'--':Number(n).toFixed(1)+'%';
 const temp=n=>n===null||n===undefined?'暂不可用':Number(n).toFixed(0)+'°C';
 const uptime=n=>{n=Number(n||0);const d=Math.floor(n/86400),h=Math.floor(n%86400/3600),m=Math.floor(n%3600/60);return d+'天 '+h+'小时 '+m+'分'};
-const addCell=(row,value,cls='')=>{const td=document.createElement('td');td.textContent=value;if(cls)td.className=cls;row.appendChild(td)};
-let grafanaLoaded=false;
-function renderProcesses(rows){const body=byId('processes');body.textContent='';for(const item of rows||[]){const tr=document.createElement('tr');addCell(tr,item.pid);addCell(tr,item.user);addCell(tr,item.name);addCell(tr,Number(item.cpu_percent||0).toFixed(1)+'%');addCell(tr,fmtBytes(item.rss_bytes));addCell(tr,item.state);addCell(tr,item.command||'','command');body.appendChild(tr)}}
-function renderFans(rows){const box=byId('fans');box.textContent='';if(!(rows||[]).length){box.textContent='暂不可用';return}for(const item of rows){const span=document.createElement('span');span.className='fan';span.textContent=item.name+'：'+Number(item.rpm).toFixed(0)+' RPM';box.appendChild(span)}}
+const safeWidth=n=>Math.max(0,Math.min(100,Number(n)||0))+'%';const tempWidth=n=>n===null||n===undefined?'0%':Math.max(0,Math.min(100,Number(n)/80*100))+'%';
+function toast(text){const el=byId('toast');el.textContent=text;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2600)}
+function addCell(row,value,cls=''){const td=document.createElement('td');td.textContent=value??'--';if(cls)td.className=cls;row.appendChild(td)}
+function renderProcesses(rows){const body=byId('processes');body.textContent='';const list=rows||[];byId('processCount').textContent=list.length+' 项';byId('quickProcesses').textContent=list.length;for(const item of list){const tr=document.createElement('tr');addCell(tr,item.pid);addCell(tr,item.user);addCell(tr,item.name,'proc-name');addCell(tr,Number(item.cpu_percent||0).toFixed(1)+'%');addCell(tr,fmtBytes(item.rss_bytes));addCell(tr,item.state);addCell(tr,item.command||'','command');body.appendChild(tr)}if(!list.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=7;td.className='empty';td.textContent='正在等待进程采样，首次结果通常需要约 10 秒。';tr.appendChild(td);body.appendChild(tr)}}
+function renderFans(rows){const box=byId('fans');box.textContent='';const list=rows||[];if(!list.length){box.innerHTML='<div class="empty">暂未读取到风扇数据。若设备使用 IT8528，需先由宿主系统加载兼容的 qnap8528 驱动并暴露 hwmon。</div>';return}const sourceName=s=>({snmp:'QNAP SNMP',qnap8528_hwmon:'QNAP EC / qnap8528',sysfs:'Linux hwmon'}[s]||s||'未知来源');for(const item of list){const card=document.createElement('div');card.className='fan-card';const main=document.createElement('div');main.className='fan-main';const name=document.createElement('div');name.className='fan-name';name.textContent=item.name||'风扇';const meta=document.createElement('div');meta.className='fan-meta';const source=document.createElement('span');source.className='fan-source '+(item.source==='qnap8528_hwmon'?'ec':'');source.textContent=sourceName(item.source);meta.appendChild(source);if(item.type==='cpu'){const role=document.createElement('span');role.className='fan-source cpu';role.textContent='CPU 风扇';meta.appendChild(role)}if(item.channel){const channel=document.createElement('span');channel.className='fan-source';channel.textContent=item.channel;meta.appendChild(channel)}main.append(name,meta);const rpm=document.createElement('div');rpm.className='fan-rpm';rpm.textContent=Number(item.rpm||0).toFixed(0)+' RPM';card.append(main,rpm);box.appendChild(card)}}
+function renderCollectors(data){const box=byId('collectors');box.textContent='';for(const [name,status] of Object.entries(data||{})){const span=document.createElement('span');span.className='collector '+(String(status).includes('正常')?'ok':'bad');span.textContent=name+' · '+status;box.appendChild(span)}}
 function showFull(enabled){document.body.classList.toggle('full-mode',enabled);byId('reloadFull').style.display=enabled?'inline-block':'none';if(enabled&&!grafanaLoaded){byId('fullFrame').src='/grafana/';grafanaLoaded=true}if(!enabled&&grafanaLoaded){byId('fullFrame').src='about:blank';grafanaLoaded=false}}
-function reloadGrafana(){byId('fullFrame').src='/grafana/?refresh='+Date.now();grafanaLoaded=true}
-async function refresh(){try{const r=await fetch('/api/metrics/current',{cache:'no-store'});if(r.status===401){location.reload();return}const d=await r.json();const full=!!d.full_ready&&d.mode==='full';byId('mode').textContent=full?'Full':'Lite';byId('message').textContent=d.switch_message||'';byId('machine').textContent=(d.hostname||'QNAP NAS')+' · '+(d.model||'QNAP NAS')+' · '+(d.version||'');byId('cpu').textContent=pct(d.cpu_percent);byId('memory').textContent=pct(d.memory.used_percent);byId('memoryDetail').textContent=fmtBytes(d.memory.used_bytes)+' / '+fmtBytes(d.memory.total_bytes);byId('network').textContent=fmtBytes(d.network.receive_bytes_per_second)+'/s · '+fmtBytes(d.network.transmit_bytes_per_second)+'/s';byId('interface').textContent=d.network.interface||'暂不可用';byId('storage').textContent=pct(d.storage.used_percent);byId('storageDetail').textContent=fmtBytes(d.storage.used_bytes)+' / '+fmtBytes(d.storage.total_bytes);byId('systemTemp').textContent=temp(d.temperatures.system_celsius);byId('cpuTemp').textContent=temp(d.temperatures.cpu_celsius);byId('diskTemp').textContent=temp(d.temperatures.disk_max_celsius);byId('uptime').textContent=uptime(d.uptime_seconds);renderFans(d.fans);renderProcesses(d.processes);byId('collectors').textContent='采集状态：'+Object.entries(d.collectors||{}).map(([k,v])=>k+'='+v).join(' · ');byId('fullButton').disabled=!!d.switching||full;byId('liteButton').disabled=!!d.switching||d.mode==='lite';showFull(full)}catch(e){byId('message').textContent='连接失败：'+e}}
-async function switchMode(mode){const text=mode==='full'?'启动完整监控模式？启动后将在当前 3300 页面内加载 Grafana 完整看板。':'切换回轻量模式？Lite 期间不会记录历史数据。';if(!confirm(text))return;const r=await fetch('/api/mode/'+mode,{method:'POST'});const d=await r.json();byId('message').textContent=d.message||d.error||'请求已提交';refresh()}
+function reloadGrafana(){byId('fullFrame').src='/grafana/?refresh='+Date.now();grafanaLoaded=true;toast('完整看板正在刷新')}
+async function refresh(){try{const r=await fetch('/api/metrics/current',{cache:'no-store'});if(r.status===401){location.reload();return}if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();lastStatus=d;const full=!!d.full_ready&&d.mode==='full';byId('mode').textContent=full?'Full 完整模式':'Lite 轻量模式';byId('message').textContent=d.switch_message||'';byId('updatedText').textContent=d.updated_at?'更新于 '+new Date(d.updated_at*1000).toLocaleTimeString():'等待首次采样';byId('machine').textContent=(d.hostname||'QNAP NAS')+' · '+(d.model||'QNAP NAS')+' · '+(d.version||'');byId('heroHost').textContent=d.hostname||'--';byId('heroModel').textContent=d.model||'--';byId('heroUptime').textContent=uptime(d.uptime_seconds);byId('cpu').textContent=pct(d.cpu_percent);byId('cpuBar').style.width=safeWidth(d.cpu_percent);byId('memory').textContent=pct(d.memory?.used_percent);byId('memoryDetail').textContent=fmtBytes(d.memory?.used_bytes)+' / '+fmtBytes(d.memory?.total_bytes);byId('memoryBar').style.width=safeWidth(d.memory?.used_percent);byId('download').textContent=fmtBytes(d.network?.receive_bytes_per_second)+'/s';byId('upload').textContent=fmtBytes(d.network?.transmit_bytes_per_second)+'/s';byId('interface').textContent='主接口 '+(d.network?.interface||'暂不可用');byId('storage').textContent=pct(d.storage?.used_percent);byId('storageDetail').textContent=fmtBytes(d.storage?.used_bytes)+' / '+fmtBytes(d.storage?.total_bytes);byId('storageBar').style.width=safeWidth(d.storage?.used_percent);const st=d.temperatures?.system_celsius,ct=d.temperatures?.cpu_celsius,dt=d.temperatures?.disk_max_celsius;for(const id of ['systemTemp','quickSystemTemp'])byId(id).textContent=temp(st);for(const id of ['cpuTemp','quickCpuTemp'])byId(id).textContent=temp(ct);for(const id of ['diskTemp','quickDiskTemp'])byId(id).textContent=temp(dt);byId('systemTempBar').style.width=tempWidth(st);byId('cpuTempBar').style.width=tempWidth(ct);byId('diskTempBar').style.width=tempWidth(dt);const fd=d.fan_diagnostics||{};byId('fanNote').textContent=fd.qnap8528_hwmon_detected?'已检测到 QNAP EC/qnap8528 hwmon：'+fd.qnap8528_hwmon_detected+' 路':'未检测到 qnap8528 hwmon，当前使用 SNMP/普通 hwmon';renderFans(d.fans);renderProcesses(d.processes);renderCollectors(d.collectors);byId('fullButton').disabled=!!d.switching||full;byId('liteButton').disabled=!!d.switching||d.mode==='lite';showFull(full)}catch(e){byId('message').textContent='连接失败';byId('updatedText').textContent=String(e)}}
+async function switchMode(mode){const text=mode==='full'?'启动 Full 完整模式？Prometheus、Grafana 和完整采集器将开始运行。':'返回 Lite 轻量模式？Lite 期间不会新增历史数据。';if(!confirm(text))return;const r=await fetch('/api/mode/'+mode,{method:'POST'});const d=await r.json();toast(d.message||d.error||'请求已提交');refresh()}
+async function openAccount(){byId('accountError').classList.remove('show');byId('currentPassword').value='';byId('newPassword').value='';byId('confirmPassword').value='';try{const r=await fetch('/api/account',{cache:'no-store'});const d=await r.json();byId('newUsername').value=d.username||''}catch(e){byId('newUsername').value=''}byId('accountModal').classList.add('open');setTimeout(()=>byId('currentPassword').focus(),50)}
+function closeAccount(){byId('accountModal').classList.remove('open')}
+async function saveAccount(){const current_password=byId('currentPassword').value,new_username=byId('newUsername').value.trim(),new_password=byId('newPassword').value,confirm_password=byId('confirmPassword').value,err=byId('accountError');err.classList.remove('show');if(!current_password||!new_username||!new_password){err.textContent='请完整填写当前密码、新用户名和新密码。';err.classList.add('show');return}if(new_password!==confirm_password){err.textContent='两次输入的新密码不一致。';err.classList.add('show');return}if(new_password.length<8){err.textContent='新密码至少需要 8 位。';err.classList.add('show');return}const btn=byId('saveAccount');btn.disabled=true;btn.textContent='正在保存';try{const r=await fetch('/api/account',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({current_password,new_username,new_password})});const d=await r.json();if(!r.ok)throw new Error(d.error||'保存失败');toast('账户已更新，即将重新登录');closeAccount();setTimeout(()=>{location.href='/?reauth='+Date.now()},800)}catch(e){err.textContent=String(e.message||e);err.classList.add('show')}finally{btn.disabled=false;btn.textContent='保存并重新登录'}}
+function applyTheme(theme){document.documentElement.dataset.theme=theme;localStorage.setItem('qnap-monitoring-theme',theme);byId('themeButton').textContent=theme==='dark'?'☀':'◐'}function toggleTheme(){applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')}applyTheme(localStorage.getItem('qnap-monitoring-theme')||'dark');
+byId('accountModal').addEventListener('click',e=>{if(e.target===byId('accountModal'))closeAccount()});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAccount()});
 refresh();setInterval(refresh,2000);
 </script>
 </body>

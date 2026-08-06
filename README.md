@@ -1,21 +1,21 @@
-# QNAP 统一监控 8.18-test
+# QNAP 统一监控 8.18.1-test
 
-面向 QNAP NAS 的一体化监控容器。`8.18-test` 在原有 Grafana、Prometheus 与 QNAP 专用采集器基础上新增 **Lite / Full 双模式**，用于兼顾日常低占用实时查看和需要时的完整历史监控。
+面向 QNAP NAS 的一体化监控容器。`8.18.1-test` 在原有 Grafana、Prometheus 与 QNAP 专用采集器基础上新增 **Lite / Full 双模式**，用于兼顾日常低占用实时查看和需要时的完整历史监控。
 
-当前 `8.18-test` 是测试标签。测试期间不会覆盖 Docker Hub 的 `latest`；完成 NAS 实机验证后，正式发布 `8.18` 时会同时更新 `latest`。
+当前 `8.18.1-test` 是测试标签。测试期间不会覆盖 Docker Hub 的 `latest`；完成 NAS 实机验证后，正式发布 `8.18` 时会同时更新 `latest`。
 
 ## 镜像标签
 
 测试版本：
 
 ```text
-milesxia/qnap-monitoring:8.18-test
+milesxia/qnap-monitoring:8.18.1-test
 ```
 
 正式版本发布后：
 
 ```text
-milesxia/qnap-monitoring:8.18
+milesxia/qnap-monitoring:8.18.1
 milesxia/qnap-monitoring:latest
 ```
 
@@ -149,28 +149,50 @@ SNMP_COMMUNITY: SNMP里设置的社区名称
 
 将其修改为 QNAP 控制台内设置的 Community 名称，两边必须完全一致。
 
-### 4. 修改 Lite 控制页登录信息
-
-```yaml
-QNAP_CONTROL_USER: qnap
-QNAP_CONTROL_PASSWORD: qnap1234
-```
-
-Lite 页面使用浏览器 Basic Authentication。模式切换接口只接受已登录用户的 POST 请求。
-
-### 5. 修改 Grafana 登录信息
+### 4. 设置统一入口初始账户
 
 ```yaml
 GF_SECURITY_ADMIN_USER: qnap
 GF_SECURITY_ADMIN_PASSWORD: qnap1234
 ```
 
+首次启动时，这组环境变量会初始化 Lite 与 Full 共用的统一账户，并安全写入 `/data/state/auth.json`。之后可在任一模式顶部点击“账户设置”，输入当前密码后修改用户名和密码；保存后需要使用新账户重新登录。
+
+运行中修改的密码使用 PBKDF2-HMAC-SHA256 加盐保存，不以明文写入数据目录。持久化账户存在后，以页面内修改结果为准；需要恢复环境变量初始值时，可停止容器并删除 `/share/Container/qnap-monitoring/state/auth.json` 后重建容器。
+
+
+## 统一账户管理
+
+Lite 与 Full 共用同一套身份验证。顶部工具栏在两种模式下始终保留“账户设置”按钮，因此无需退出 Full 看板即可修改账户。
+
+修改账户时需要填写：
+
+- 当前密码
+- 新用户名
+- 新密码
+- 再次确认新密码
+
+保存成功后，旧账户立即失效，浏览器会重新弹出登录验证。Grafana 通过容器内部 Auth Proxy 继承当前已验证用户名，不会出现第二套独立登录。
+
+## QNAP EC / qnap8528 风扇读取
+
+8.18.1-test 增加对 `qnap8528` Linux hwmon 接口的**只读兼容**。当宿主系统已经加载兼容驱动并出现 `/sys/class/hwmon/hwmon*/fan*_input` 时，Lite 与 Full 都会读取其 RPM：
+
+- Lite 风扇卡片会标记 `QNAP EC / qnap8528`、通道和识别角色。
+- Full 风扇 exporter 会输出 `qnap_fan_speed_rpm{source="qnap8528_hwmon"...}`。
+- 如果 QNAP `model.conf` 明确声明 CPU 风扇数量，系统会在通道数量吻合时标记为“CPU 风扇”。
+- 如果驱动只暴露 RPM、没有可靠角色标签，则显示为“QNAP EC 风扇（未分类）”，不会强行把系统风扇误报成 CPU 风扇。
+
+本容器**不会编译、安装、加载或卸载 qnap8528 内核模块，也不会写入 PWM**。论坛教程面向刷入 fnOS 等非 QTS 系统，驱动必须由宿主机管理员按对应内核版本安装。原生 QTS / QuTS hero 上不建议从容器强行加载第三方 EC 驱动，以免与 QNAP HAL 的风扇管理发生冲突。
+
+因此，这项功能能否读到额外风扇数据取决于宿主机是否已经提供 qnap8528/hwmon 接口；更新包负责自动发现和读取，但不会为了“读到数据”而修改 NAS 内核。
+
 ## Docker Compose
 
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:8.18-test
+    image: milesxia/qnap-monitoring:8.18.1-test
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true
@@ -179,20 +201,28 @@ services:
       # ======================================================
       # 必改：NAS 基本信息
       # ======================================================
+
+      # 时区
+      # 中国大陆使用 Asia/Shanghai
+      # 台湾地区使用 Asia/Taipei
       TZ: Asia/Shanghai
+
+      # QNAP NAS 局域网 IP
+      # 只填写 IP，不要带 http、https 或端口
       NAS_IP: 192.168.50.1
+
+      # 必须与 QNAP 控制台中的 SNMP Community 完全一致
       SNMP_COMMUNITY: SNMP里设置的社区名称
+
+      # 看板中显示的 NAS 名称
       QNAP_HOSTNAME: QNAP-NAS
 
       # ======================================================
-      # 必改：Lite 控制页登录信息
+      # 必改：统一入口初始账户
+      # 首次启动时写入 /data/state/auth.json
+      # 后续可在 Lite 或 Full 顶部“账户设置”中修改
       # ======================================================
-      QNAP_CONTROL_USER: qnap
-      QNAP_CONTROL_PASSWORD: qnap1234
 
-      # ======================================================
-      # 必改：Grafana 登录信息
-      # ======================================================
       GF_SECURITY_ADMIN_USER: qnap
       GF_SECURITY_ADMIN_PASSWORD: qnap1234
 
@@ -201,6 +231,15 @@ services:
       GF_SERVER_HTTP_PORT: "3001"  # 仅容器内部使用，不映射到宿主机
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_AUTH_PROXY_ENABLED: "true"
+      GF_AUTH_PROXY_HEADER_NAME: X-WEBAUTH-USER
+      GF_AUTH_PROXY_HEADER_PROPERTY: username
+      GF_AUTH_PROXY_AUTO_SIGN_UP: "true"
+      GF_AUTH_PROXY_WHITELIST: 127.0.0.1
+      GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_DISABLE_SIGNOUT_MENU: "true"
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Admin
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_USERS_DEFAULT_LANGUAGE: zh-Hans
       GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 10s
@@ -209,6 +248,7 @@ services:
 
       # ---------- Lite 实时看板 ----------
       QNAP_CONTROL_PORT: "3000"
+      QNAP_AUTH_FILE: /data/state/auth.json
       QNAP_EXTERNAL_PORT: "3300"
       QNAP_GRAFANA_HOST: 127.0.0.1
       QNAP_GRAFANA_PORT: "3001"
@@ -242,10 +282,10 @@ services:
       QNAP_FAN_HAL_REFRESH_SECONDS: "600"
 
       # ---------- 版本信息 ----------
-      QNAP_MONITORING_VERSION: "8.18-test"
-      QNAP_REALTIME_EXPORTER_VERSION: "8.18-test"
-      QNAP_DASHBOARD_BUILDER_VERSION: "8.18-test"
-      QNAP_DASHBOARD_SCHEMA_VERSION: "8.18-test"
+      QNAP_MONITORING_VERSION: "8.18.1-test"
+      QNAP_REALTIME_EXPORTER_VERSION: "8.18.1-test"
+      QNAP_DASHBOARD_BUILDER_VERSION: "8.18.1-test"
+      QNAP_DASHBOARD_SCHEMA_VERSION: "8.18.1-test"
 
       # ---------- 内部采集地址 ----------
       QNAP_SNMP_METRICS_URL: http://127.0.0.1:9273/metrics
@@ -267,7 +307,10 @@ services:
       - "39278:9278"
 
     volumes:
+      # Grafana、Prometheus 和缓存数据
       - /share/Container/qnap-monitoring:/data
+
+      # 只读获取 NAS 宿主机信息
       - /share:/share:ro
       - /proc:/host-proc:ro
       - /sys:/host-sys:ro
@@ -286,7 +329,7 @@ services:
 2. 进入“应用程序”。
 3. 点击“创建”。
 4. 粘贴上面的完整 Compose。
-5. 修改 NAS IP、SNMP Community、Lite 登录信息和 Grafana 登录信息。
+5. 修改 NAS IP、SNMP Community 和统一入口初始账户。
 6. 点击创建并等待容器启动。
 7. 打开 `http://自己的NAS_IP:3300`。
 
@@ -298,7 +341,7 @@ services:
 /share/Container/qnap-monitoring
 ```
 
-该目录保存 Grafana、Prometheus、看板和必要缓存。更新或重建容器时，只要不删除该目录，已有历史数据就会保留。
+该目录保存 Grafana、Prometheus、看板、统一账户文件和必要缓存。更新或重建容器时，只要不删除该目录，已有历史数据就会保留。
 
 ## API
 
@@ -310,14 +353,16 @@ GET  /api/status
 GET  /api/metrics/current
 POST /api/mode/full
 POST /api/mode/lite
+GET  /api/account
+POST /api/account
 ```
 
 `/api/health` 用于容器健康检查。其他接口需要 Lite 控制页账号密码。
 
-## 更新 8.18-test
+## 更新 8.18.1-test
 
 ```sh
-docker pull milesxia/qnap-monitoring:8.18-test
+docker pull milesxia/qnap-monitoring:8.18.1-test
 ```
 
 在 Container Station 更新应用时需要重新创建容器，不能只普通重启旧容器。
@@ -336,9 +381,9 @@ image: milesxia/qnap-monitoring:8.17-test
 /share/Container/qnap-monitoring
 ```
 
-## 测试版风险
+## 8.18.1 测试重点
 
-`8.18-test` 首次引入动态启停完整监控栈，需要重点验证：
+`8.18.1-test` 首次引入动态启停完整监控栈，需要重点验证：
 
 - 容器启动后是否只进入 Lite
 - CPU、内存、网络、存储、温度、风扇和进程是否正确
@@ -347,6 +392,10 @@ image: milesxia/qnap-monitoring:8.17-test
 - Prometheus 是否继续读取旧历史数据
 - Full 切回 Lite 后 Grafana、Prometheus 和 exporter 是否全部停止
 - 多次切换是否稳定
+- Lite 与 Full 顶部账户设置是否都可使用
+- 修改账户后旧密码是否立即失效，新密码是否可登录
+- qnap8528 已由宿主机加载时，Lite 是否出现 QNAP EC 风扇卡片
+- Full 指标中是否出现 source=\"qnap8528_hwmon\" 的风扇 RPM
 - 不同 QTS / QuTS hero 机型的存储识别是否正确
 
 ## 正式发布与 latest
@@ -354,17 +403,17 @@ image: milesxia/qnap-monitoring:8.17-test
 测试镜像验证通过后，维护者在 GitHub Actions 手动构建时填写：
 
 ```text
-8.18
+8.18.1
 ```
 
 工作流会发布：
 
 ```text
-milesxia/qnap-monitoring:8.18
+milesxia/qnap-monitoring:8.18.1
 milesxia/qnap-monitoring:latest
 ```
 
-测试标签 `8.18-test` 本身不会更新 `latest`，防止未验证版本直接替换正式镜像。
+测试标签 `8.18.1-test` 本身不会更新 `latest`，防止未验证版本直接替换正式镜像。
 
 ## 注意事项
 

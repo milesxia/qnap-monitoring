@@ -1,6 +1,6 @@
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:8.18-test
+    image: milesxia/qnap-monitoring:8.18.1-test
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true
@@ -26,14 +26,9 @@ services:
       QNAP_HOSTNAME: QNAP-NAS
 
       # ======================================================
-      # 必改：Lite 控制页登录信息
-      # ======================================================
-
-      QNAP_CONTROL_USER: qnap
-      QNAP_CONTROL_PASSWORD: qnap1234
-
-      # ======================================================
-      # 必改：Grafana 登录信息
+      # 必改：统一入口初始账户
+      # 首次启动时写入 /data/state/auth.json
+      # 后续可在 Lite 或 Full 顶部“账户设置”中修改
       # ======================================================
 
       GF_SECURITY_ADMIN_USER: qnap
@@ -44,6 +39,15 @@ services:
       GF_SERVER_HTTP_PORT: "3001"  # 仅容器内部使用，不映射到宿主机
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_AUTH_PROXY_ENABLED: "true"
+      GF_AUTH_PROXY_HEADER_NAME: X-WEBAUTH-USER
+      GF_AUTH_PROXY_HEADER_PROPERTY: username
+      GF_AUTH_PROXY_AUTO_SIGN_UP: "true"
+      GF_AUTH_PROXY_WHITELIST: 127.0.0.1
+      GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_DISABLE_SIGNOUT_MENU: "true"
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Admin
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_USERS_DEFAULT_LANGUAGE: zh-Hans
       GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 10s
@@ -52,6 +56,7 @@ services:
 
       # ---------- Lite 实时看板 ----------
       QNAP_CONTROL_PORT: "3000"
+      QNAP_AUTH_FILE: /data/state/auth.json
       QNAP_EXTERNAL_PORT: "3300"
       QNAP_GRAFANA_HOST: 127.0.0.1
       QNAP_GRAFANA_PORT: "3001"
@@ -85,10 +90,10 @@ services:
       QNAP_FAN_HAL_REFRESH_SECONDS: "600"
 
       # ---------- 版本信息 ----------
-      QNAP_MONITORING_VERSION: "8.18-test"
-      QNAP_REALTIME_EXPORTER_VERSION: "8.18-test"
-      QNAP_DASHBOARD_BUILDER_VERSION: "8.18-test"
-      QNAP_DASHBOARD_SCHEMA_VERSION: "8.18-test"
+      QNAP_MONITORING_VERSION: "8.18.1-test"
+      QNAP_REALTIME_EXPORTER_VERSION: "8.18.1-test"
+      QNAP_DASHBOARD_BUILDER_VERSION: "8.18.1-test"
+      QNAP_DASHBOARD_SCHEMA_VERSION: "8.18.1-test"
 
       # ---------- 内部采集地址 ----------
       QNAP_SNMP_METRICS_URL: http://127.0.0.1:9273/metrics

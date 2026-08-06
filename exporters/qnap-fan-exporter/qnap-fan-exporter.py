@@ -311,6 +311,86 @@ def model_declared_counts():
     return counts
 
 
+
+def scan_qnap8528_hwmon():
+    counts = model_declared_counts()
+    fans = []
+    pattern = os.path.join(SYS_ROOT, "class", "hwmon", "hwmon*")
+    for directory in sorted(glob.glob(pattern)):
+        chip = read_text(os.path.join(directory, "name"), "hwmon")
+        if "qnap8528" not in normalize(chip):
+            continue
+        inputs = []
+        for input_path in sorted(glob.glob(os.path.join(directory, "fan*_input"))):
+            match = FAN_FILE_RE.search(os.path.basename(input_path))
+            if not match:
+                continue
+            rpm = read_rpm(input_path)
+            if rpm is None:
+                continue
+            number = int(match.group(1))
+            channel = "fan" + str(number)
+            label = read_text(os.path.join(directory, channel + "_label"))
+            inputs.append(
+                {
+                    "number": number,
+                    "channel": channel,
+                    "label": label,
+                    "rpm": rpm,
+                    "path": input_path,
+                }
+            )
+        inputs.sort(key=lambda item: item["number"])
+        if not inputs:
+            continue
+
+        cpu_positions = set()
+        system_positions = set()
+        total_declared = counts["system"] + counts["cpu"]
+        if counts["cpu"] > 0 and len(inputs) >= total_declared:
+            cpu_positions.update(range(counts["system"], total_declared))
+        if counts["system"] > 0 and len(inputs) >= counts["system"]:
+            system_positions.update(range(counts["system"]))
+
+        cpu_sequence = 0
+        for position, item in enumerate(inputs):
+            label_key = item["label"].lower()
+            if "cpu" in label_key or position in cpu_positions:
+                fan_type = "cpu"
+                cpu_sequence += 1
+                name = "CPU风扇" if cpu_sequence == 1 else "CPU风扇 " + str(cpu_sequence)
+                classification = "hwmon_label_cpu" if "cpu" in label_key else "qnap_model_declared_cpu"
+            elif position in system_positions:
+                fan_type = "system"
+                name = item["label"] or "QNAP EC 系统风扇 " + str(position + 1)
+                classification = "qnap_model_declared_system"
+            else:
+                fan_type = "qnap_ec"
+                name = item["label"] or "QNAP EC 风扇 " + str(position + 1) + "（未分类）"
+                classification = "qnap8528_unclassified"
+            fans.append({
+                "uid": "qnap8528-" + item["channel"] + "-" + short_hash(canonical_path(item["path"])),
+                "name": name,
+                "type": fan_type,
+                "source": "qnap8528_hwmon",
+                "rpm": item["rpm"],
+                "channel": item["channel"],
+                "chip": chip,
+                "bdf": "",
+                "slot": "",
+                "model": "",
+                "classification": classification,
+            })
+
+    diagnostics = {
+        "detected_count": len(fans),
+        "model_system_count": counts["system"],
+        "model_cpu_count": counts["cpu"],
+        "model_path": counts["path"],
+    }
+    return fans, diagnostics
+
+
 def run_hal(arguments):
     hal_path = os.path.join(HOST_ROOT, "sbin", "hal_app")
     chroot_path = shutil.which("chroot")
@@ -486,14 +566,23 @@ def build_metrics():
 
     snmp_system = scan_snmp_system(snmp_text)
     hal_cpu, hal_diag = scan_hal_cpu(len(snmp_system))
+    qnap8528_hwmon, qnap8528_diag = scan_qnap8528_hwmon()
+    selected_qnap8528 = []
+    for fan in qnap8528_hwmon:
+        if fan["type"] == "cpu" and hal_cpu:
+            continue
+        if fan["type"] == "system" and snmp_system:
+            continue
+        selected_qnap8528.append(fan)
     metadata = pcie_metadata(pcie_text)
     pcie_direct = scan_pcie_hwmon(metadata)
     direct_bdfs = {fan["bdf"] for fan in pcie_direct if fan.get("bdf")}
     pcie_fallback = scan_pcie_fallback(pcie_text, direct_bdfs)
 
-    # Source responsibilities are intentionally non-overlapping:
-    # system=SNMP, CPU=QNAP HAL, PCIe=PCIe hwmon/exporter fallback.
-    merged = snmp_system + hal_cpu + pcie_direct + pcie_fallback
+    # Prefer native QNAP sources, then fill missing CPU/system channels from
+    # the read-only qnap8528 hwmon interface. Unclassified EC channels are
+    # retained for testing instead of being guessed as CPU fans.
+    merged = snmp_system + hal_cpu + selected_qnap8528 + pcie_direct + pcie_fallback
     unique = {}
     for fan in merged:
         unique[fan["uid"]] = fan
@@ -532,13 +621,13 @@ def build_metrics():
         "# HELP qnap_fan_source_detected_count Number of final fans selected from each source.",
         "# TYPE qnap_fan_source_detected_count gauge",
     ])
-    for source in ("snmp", "qnap_hal", "pcie_hwmon", "pcie_exporter"):
+    for source in ("snmp", "qnap_hal", "qnap8528_hwmon", "pcie_hwmon", "pcie_exporter"):
         lines.append(f'qnap_fan_source_detected_count{{host="{prom_escape(HOSTNAME)}",source="{source}"}} {source_counts.get(source, 0)}')
     lines.extend([
         "# HELP qnap_fan_type_detected_count Number of final fans by detected type.",
         "# TYPE qnap_fan_type_detected_count gauge",
     ])
-    for fan_type in ("cpu", "system", "pcie"):
+    for fan_type in ("cpu", "system", "qnap_ec", "pcie"):
         lines.append(f'qnap_fan_type_detected_count{{host="{prom_escape(HOSTNAME)}",fan_type="{fan_type}"}} {type_counts.get(fan_type, 0)}')
     lines.extend([
         "# HELP qnap_fan_hal_available Whether the host QNAP hal_app command could be accessed read-only.",
@@ -547,6 +636,9 @@ def build_metrics():
         "# HELP qnap_fan_hal_probe_info HAL and model configuration fan counts used for CPU fan discovery.",
         "# TYPE qnap_fan_hal_probe_info gauge",
         f'qnap_fan_hal_probe_info{{host="{prom_escape(HOSTNAME)}",count_source="{prom_escape(hal_diag["count_source"])}",model_path="{prom_escape(hal_diag["model_path"])}",system_count="{hal_diag["system_count"]}",cpu_count="{hal_diag["cpu_count"]}",hal_system_count="{hal_diag["hal_system_count"]}",hal_cpu_count="{hal_diag["hal_cpu_count"]}",model_system_count="{hal_diag["model_system_count"]}",model_cpu_count="{hal_diag["model_cpu_count"]}",probed_count="{hal_diag["probed_count"]}",cpu_detected="{hal_diag["cpu_detected"]}"}} 1',
+        "# HELP qnap_fan_qnap8528_hwmon_info Passive qnap8528 hwmon discovery information.",
+        "# TYPE qnap_fan_qnap8528_hwmon_info gauge",
+        f'qnap_fan_qnap8528_hwmon_info{{host="{prom_escape(HOSTNAME)}",model_path="{prom_escape(qnap8528_diag["model_path"])}",model_system_count="{qnap8528_diag["model_system_count"]}",model_cpu_count="{qnap8528_diag["model_cpu_count"]}",detected_count="{qnap8528_diag["detected_count"]}"}} 1',
         "# HELP qnap_fan_last_refresh_timestamp_seconds Unix timestamp of the latest completed refresh.",
         "# TYPE qnap_fan_last_refresh_timestamp_seconds gauge",
         f'qnap_fan_last_refresh_timestamp_seconds{{host="{prom_escape(HOSTNAME)}"}} {now:.3f}',
@@ -606,7 +698,7 @@ def main():
     thread.start()
     print(
         f"QNAP fan exporter listening on :{PORT}; refresh={REFRESH_SECONDS}s; "
-        f"system=SNMP; cpu=QNAP-HAL; pcie=PCIe-hwmon; host_root={HOST_ROOT}",
+        f"system=SNMP; cpu=QNAP-HAL/qnap8528-hwmon; pcie=PCIe-hwmon; host_root={HOST_ROOT}",
         flush=True,
     )
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 import base64
 import glob
+import hashlib
 import hmac
 import http.client
 import json
 import os
 import re
+import secrets
 import subprocess
 import threading
 import time
@@ -16,8 +18,17 @@ VERSION = os.environ.get("QNAP_MONITORING_VERSION", "8.18-test")
 HOSTNAME = os.environ.get("QNAP_HOSTNAME", "QNAP-NAS")
 NAS_IP = os.environ.get("NAS_IP", "192.168.50.1")
 SNMP_COMMUNITY = os.environ.get("SNMP_COMMUNITY", "public")
-CONTROL_USER = os.environ.get("QNAP_CONTROL_USER", "qnap")
-CONTROL_PASSWORD = os.environ.get("QNAP_CONTROL_PASSWORD", "qnap1234")
+INITIAL_AUTH_USER = (
+    os.environ.get("GF_SECURITY_ADMIN_USER")
+    or os.environ.get("QNAP_CONTROL_USER")
+    or "qnap"
+)
+INITIAL_AUTH_PASSWORD = (
+    os.environ.get("GF_SECURITY_ADMIN_PASSWORD")
+    or os.environ.get("QNAP_CONTROL_PASSWORD")
+    or "qnap1234"
+)
+AUTH_FILE = os.environ.get("QNAP_AUTH_FILE", "/data/state/auth.json")
 PORT = int(os.environ.get("QNAP_CONTROL_PORT", "3000"))
 GRAFANA_HOST = os.environ.get("QNAP_GRAFANA_HOST", "127.0.0.1")
 GRAFANA_PORT = int(os.environ.get("QNAP_GRAFANA_PORT", "3001"))
@@ -88,6 +99,7 @@ class SharedState:
             "storage": {},
             "temperatures": {},
             "fans": [],
+            "fan_diagnostics": {},
             "processes": [],
             "collectors": {},
             "services": {},
@@ -111,6 +123,136 @@ class SharedState:
 
 STATE = SharedState()
 SWITCH_LOCK = threading.Lock()
+
+
+class AuthStore:
+    ROUNDS = 310000
+
+    def __init__(self, filename, initial_username, initial_password):
+        self.filename = filename
+        self.lock = threading.RLock()
+        self.data = None
+        self._load_or_create(initial_username, initial_password)
+
+    @staticmethod
+    def _validate_username(value):
+        value = (value or "").strip()
+        if not 3 <= len(value) <= 64:
+            raise ValueError("用户名长度必须为 3 至 64 个字符")
+        if ":" in value or any(ord(ch) < 32 for ch in value):
+            raise ValueError("用户名不能包含冒号或控制字符")
+        return value
+
+    @staticmethod
+    def _validate_password(value):
+        if not isinstance(value, str) or not 8 <= len(value) <= 128:
+            raise ValueError("密码长度必须为 8 至 128 个字符")
+        return value
+
+    @staticmethod
+    def _derive(password, salt_hex, rounds):
+        return hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            bytes.fromhex(salt_hex),
+            int(rounds),
+        ).hex()
+
+    def _new_data(self, username, password):
+        username = self._validate_username(username)
+        password = self._validate_password(password)
+        salt = secrets.token_hex(24)
+        return {
+            "version": 1,
+            "username": username,
+            "salt": salt,
+            "password_hash": self._derive(password, salt, self.ROUNDS),
+            "iterations": self.ROUNDS,
+            "revision": secrets.token_hex(8),
+            "updated_at": int(time.time()),
+        }
+
+    def _valid_data(self, data):
+        return (
+            isinstance(data, dict)
+            and isinstance(data.get("username"), str)
+            and isinstance(data.get("salt"), str)
+            and isinstance(data.get("password_hash"), str)
+            and int(data.get("iterations", 0)) >= 100000
+            and isinstance(data.get("revision"), str)
+        )
+
+    def _persist_locked(self):
+        directory = os.path.dirname(self.filename) or "."
+        os.makedirs(directory, exist_ok=True)
+        temporary = "%s.%s.%s.tmp" % (
+            self.filename,
+            os.getpid(),
+            secrets.token_hex(4),
+        )
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(self.data, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, self.filename)
+
+    def _load_or_create(self, username, password):
+        with self.lock:
+            try:
+                with open(self.filename, "r", encoding="utf-8") as handle:
+                    loaded = json.load(handle)
+                if not self._valid_data(loaded):
+                    raise ValueError("invalid auth file")
+                self.data = loaded
+                return
+            except FileNotFoundError:
+                pass
+            except Exception:
+                try:
+                    os.replace(
+                        self.filename,
+                        self.filename + ".invalid-" + str(int(time.time())),
+                    )
+                except OSError:
+                    pass
+            self.data = self._new_data(username, password)
+            self._persist_locked()
+
+    def _verify_locked(self, username, password):
+        if not hmac.compare_digest(str(username), self.data["username"]):
+            return False
+        candidate = self._derive(
+            str(password),
+            self.data["salt"],
+            self.data["iterations"],
+        )
+        return hmac.compare_digest(candidate, self.data["password_hash"])
+
+    def verify(self, username, password):
+        with self.lock:
+            return self._verify_locked(username, password)
+
+    def username(self):
+        with self.lock:
+            return self.data["username"]
+
+    def realm(self):
+        with self.lock:
+            return "QNAP Monitoring " + self.data["revision"]
+
+    def update(self, authenticated_username, current_password, new_username, new_password):
+        with self.lock:
+            if not self._verify_locked(authenticated_username, current_password):
+                raise PermissionError("当前密码不正确")
+            self.data = self._new_data(new_username, new_password)
+            self._persist_locked()
+            return self.data["username"]
+
+
+AUTH = AuthStore(AUTH_FILE, INITIAL_AUTH_USER, INITIAL_AUTH_PASSWORD)
+
 
 
 def read_text(path, binary=False):
@@ -457,26 +599,179 @@ def snmp_walk(oid):
     return values
 
 
+def model_declared_fan_counts():
+    counts = {"system": 0, "cpu": 0, "path": ""}
+    candidates = (
+        os.path.join(PROC_ROOT, "1/root/etc/model.conf"),
+        os.path.join(PROC_ROOT, "1/root/etc/config/model.conf"),
+        os.path.join(PROC_ROOT, "1/root/etc/default_config/model.conf"),
+        os.path.join(PROC_ROOT, "1/root/etc/platform.conf"),
+        os.path.join(PROC_ROOT, "1/root/etc/config/platform.conf"),
+    )
+    for filename in candidates:
+        text = read_text(filename)
+        if not text:
+            continue
+        section = ""
+        local = {"system": 0, "cpu": 0}
+        found = False
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line or line.startswith(("#", ";")):
+                continue
+            if line.startswith("[") and "]" in line:
+                section = re.sub(r"\s+", " ", line[1:line.index("]")].strip().lower())
+                continue
+            if section not in ("system fan", "cpu fan") or "=" not in line:
+                continue
+            key = line.split("=", 1)[0].strip()
+            match = re.fullmatch(r"(?i)fan[_-]?(\d+)", key)
+            if not match:
+                continue
+            role = "cpu" if section == "cpu fan" else "system"
+            local[role] = max(local[role], int(match.group(1)))
+            found = True
+        if found:
+            counts.update(local)
+            counts["path"] = filename
+            break
+    return counts
+
+
+def scan_hwmon_fans():
+    counts = model_declared_fan_counts()
+    rows = []
+    qnap8528_count = 0
+    pattern = os.path.join(SYS_ROOT, "class", "hwmon", "hwmon*")
+    for directory in sorted(glob.glob(pattern)):
+        chip = read_text(os.path.join(directory, "name")).strip() or "hwmon"
+        chip_key = re.sub(r"[^a-z0-9]+", "", chip.lower())
+        is_qnap8528 = "qnap8528" in chip_key
+        inputs = []
+        for input_path in sorted(glob.glob(os.path.join(directory, "fan*_input"))):
+            match = re.fullmatch(r"fan(\d+)_input", os.path.basename(input_path))
+            if not match:
+                continue
+            rpm = parse_number(read_text(input_path))
+            if rpm is None or rpm < 0 or rpm > 200000:
+                continue
+            channel_number = int(match.group(1))
+            channel = "fan" + str(channel_number)
+            label = read_text(os.path.join(directory, channel + "_label")).strip()
+            inputs.append(
+                {
+                    "rpm": rpm,
+                    "channel": channel,
+                    "channel_number": channel_number,
+                    "label": label,
+                }
+            )
+        inputs.sort(key=lambda item: item["channel_number"])
+        if not inputs:
+            continue
+
+        cpu_positions = set()
+        system_positions = set()
+        if is_qnap8528:
+            total_declared = counts["system"] + counts["cpu"]
+            if counts["cpu"] > 0 and len(inputs) >= total_declared:
+                cpu_positions.update(range(counts["system"], total_declared))
+            if counts["system"] > 0 and len(inputs) >= counts["system"]:
+                system_positions.update(range(counts["system"]))
+
+        cpu_sequence = 0
+        for position, item in enumerate(inputs):
+            label_key = item["label"].lower()
+            if "cpu" in label_key or position in cpu_positions:
+                fan_type = "cpu"
+                cpu_sequence += 1
+                name = "CPU 风扇" if cpu_sequence == 1 else "CPU 风扇 " + str(cpu_sequence)
+                classification = "hwmon_label_cpu" if "cpu" in label_key else "qnap_model_declared_cpu"
+            elif is_qnap8528 and position in system_positions:
+                fan_type = "system"
+                name = item["label"] or "QNAP EC 系统风扇 " + str(position + 1)
+                classification = "qnap_model_declared_system"
+            elif is_qnap8528:
+                fan_type = "qnap_ec"
+                name = item["label"] or "QNAP EC 风扇 " + str(position + 1) + "（未分类）"
+                classification = "qnap8528_unclassified"
+            else:
+                fan_type = "cpu" if "cpu" in label_key else "system"
+                name = item["label"] or chip + " " + item["channel"]
+                classification = "generic_hwmon"
+
+            source = "qnap8528_hwmon" if is_qnap8528 else "sysfs"
+            if is_qnap8528:
+                qnap8528_count += 1
+            rows.append(
+                {
+                    "name": name,
+                    "rpm": item["rpm"],
+                    "source": source,
+                    "type": fan_type,
+                    "chip": chip,
+                    "channel": item["channel"],
+                    "classification": classification,
+                }
+            )
+
+    return rows, {
+        "qnap8528_hwmon_detected": qnap8528_count,
+        "hwmon_fan_detected": len(rows),
+        "model_system_fan_count": counts["system"],
+        "model_cpu_fan_count": counts["cpu"],
+        "model_config_path": counts["path"],
+        "driver_install_attempted": False,
+    }
+
+
 def temperature_and_fans():
     cpu = snmp_get("1.3.6.1.4.1.24681.1.3.5.0")
     system = snmp_get("1.3.6.1.4.1.24681.1.3.6.0")
     disks = [value for value in snmp_walk("1.3.6.1.4.1.24681.1.3.11.1.3") if 0 <= value <= 150]
     fan_values = [value for value in snmp_walk("1.3.6.1.4.1.24681.1.3.15.1.3") if 0 <= value <= 200000]
     fans = [
-        {"name": "系统风扇 " + str(index + 1), "rpm": value, "source": "snmp"}
+        {
+            "name": "系统风扇 " + str(index + 1),
+            "rpm": value,
+            "source": "snmp",
+            "type": "system",
+            "chip": "qnap-snmp",
+            "channel": "fan" + str(index + 1),
+            "classification": "qnap_snmp_system_table",
+        }
         for index, value in enumerate(fan_values)
     ]
+
+    hwmon_fans, diagnostics = scan_hwmon_fans()
+    qnap_ec_rows = [row for row in hwmon_fans if row.get("source") == "qnap8528_hwmon"]
+    generic_rows = [row for row in hwmon_fans if row.get("source") != "qnap8528_hwmon"]
+
+    # Always expose qnap8528 rows so the test UI can prove whether the host
+    # kernel actually provides EC fan channels. Keep SNMP rows too because the
+    # driver does not always label CPU versus system fans on every model.
+    fans.extend(qnap_ec_rows)
     if not fans:
-        for path in sorted(glob.glob(os.path.join(SYS_ROOT, "class/hwmon/hwmon*/fan*_input"))):
-            value = parse_number(read_text(path))
-            if value is not None and 0 <= value <= 200000:
-                fans.append(
-                    {
-                        "name": os.path.basename(path).replace("_input", ""),
-                        "rpm": value,
-                        "source": "sysfs",
-                    }
-                )
+        fans.extend(generic_rows)
+
+    unique = {}
+    for fan in fans:
+        key = (
+            fan.get("source", ""),
+            fan.get("chip", ""),
+            fan.get("channel", ""),
+            fan.get("name", ""),
+        )
+        unique[key] = fan
+    fans = sorted(
+        unique.values(),
+        key=lambda item: (
+            0 if item.get("type") == "cpu" else 1,
+            0 if item.get("source") == "qnap8528_hwmon" else 1,
+            item.get("name", ""),
+        ),
+    )
+
     return {
         "temperatures": {
             "cpu_celsius": cpu,
@@ -485,6 +780,7 @@ def temperature_and_fans():
             "disks_celsius": disks,
         },
         "fans": fans,
+        "fan_diagnostics": diagnostics,
     }
 
 
@@ -628,6 +924,7 @@ def thermal_worker():
     thermal = temperature_and_fans()
     STATE.set_key("temperatures", thermal["temperatures"])
     STATE.set_key("fans", thermal["fans"])
+    STATE.set_key("fan_diagnostics", thermal.get("fan_diagnostics", {}))
     if thermal["temperatures"].get("system_celsius") is None and not thermal["fans"]:
         raise RuntimeError("SNMP温度和风扇暂不可用")
 
@@ -684,21 +981,29 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def authenticated(self):
+        self.auth_user = ""
         header = self.headers.get("Authorization", "")
         if not header.startswith("Basic "):
             return False
         try:
-            raw = base64.b64decode(header[6:]).decode("utf-8")
+            raw = base64.b64decode(header[6:], validate=True).decode("utf-8")
+            username, password = raw.split(":", 1)
         except Exception:
             return False
-        expected = CONTROL_USER + ":" + CONTROL_PASSWORD
-        return hmac.compare_digest(raw, expected)
+        if not AUTH.verify(username, password):
+            return False
+        self.auth_user = AUTH.username()
+        return True
 
     def require_auth(self):
         if self.authenticated():
             return True
         self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="QNAP Monitoring"')
+        self.send_header(
+            "WWW-Authenticate",
+            'Basic realm="%s", charset="UTF-8"' % AUTH.realm(),
+        )
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", "0")
         self.end_headers()
         return False
@@ -712,6 +1017,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(payload)
+
+    def read_json_body(self, maximum=16384):
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            raise ValueError("无效的请求长度")
+        if length <= 0 or length > maximum:
+            raise ValueError("请求内容为空或过大")
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception:
+            raise ValueError("请求内容不是有效 JSON")
+        if not isinstance(data, dict):
+            raise ValueError("请求内容必须是对象")
+        return data
 
     def is_grafana_path(self):
         path = self.path.split("?", 1)[0]
@@ -777,6 +1097,7 @@ class Handler(BaseHTTPRequestHandler):
         forwarded["X-Forwarded-Host"] = original_host
         forwarded["X-Forwarded-Proto"] = self.headers.get("X-Forwarded-Proto", "http")
         forwarded["X-Forwarded-Prefix"] = GRAFANA_PREFIX
+        forwarded["X-WEBAUTH-USER"] = self.auth_user
         previous_for = self.headers.get("X-Forwarded-For", "").strip()
         forwarded["X-Forwarded-For"] = ", ".join(
             value for value in (previous_for, client_ip) if value
@@ -847,6 +1168,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/api/status", "/api/status/", "/api/metrics/current", "/api/metrics/current/"):
             self.send_json(200, STATE.snapshot())
             return
+        if self.path in ("/api/account", "/api/account/"):
+            self.send_json(200, {"username": AUTH.username()})
+            return
         self.send_json(404, {"error": "not found"})
 
     def do_HEAD(self):
@@ -865,6 +1189,30 @@ class Handler(BaseHTTPRequestHandler):
             self.proxy_grafana()
             return
         if not self.require_auth():
+            return
+        if self.path in ("/api/account", "/api/account/"):
+            try:
+                data = self.read_json_body()
+                username = AUTH.update(
+                    self.auth_user,
+                    str(data.get("current_password", "")),
+                    str(data.get("new_username", "")),
+                    str(data.get("new_password", "")),
+                )
+            except PermissionError as exc:
+                self.send_json(403, {"error": str(exc)})
+                return
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            self.send_json(
+                200,
+                {
+                    "ok": True,
+                    "username": username,
+                    "message": "账户已更新，请使用新账户重新登录",
+                },
+            )
             return
         if self.path not in ("/api/mode/full", "/api/mode/lite"):
             self.send_json(404, {"error": "not found"})
