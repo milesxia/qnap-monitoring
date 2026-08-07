@@ -1,0 +1,26 @@
+QNAP Monitoring V9 Alpha.2 - V8.17 Parity Overlay
+Version: 9.0.0-alpha.2
+
+Purpose:
+- generic QNAP NAS dashboard, not single-device tuning
+- keep V8.17 acquisition methods
+- restore V8.17 monitoring content in V9 FastAPI/Vue/ECharts architecture
+
+Files included:
+.env.example
+Dockerfile
+docker-compose.yml
+README.md
+CODESPACES-V9-ALPHA2.md
+MANIFEST-ALPHA2.txt
+app/api/history.py
+app/collectors/manager.py
+app/storage/metrics_db.py
+docs/ARCHITECTURE_V9.md
+docs/ENVIRONMENT.md
+exporters/qnap-host-exporter/qnap-host-disk.sh
+frontend/package.json
+frontend/src/App.vue
+frontend/src/style.css
+scripts/validate_project.py
+tests/test_metrics.py

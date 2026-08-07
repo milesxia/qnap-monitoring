@@ -14,7 +14,7 @@ RUN npm install --no-audit --no-fund \
 FROM telegraf:${TELEGRAF_VERSION} AS telegraf
 
 FROM python:${PYTHON_VERSION}
-ARG APP_VERSION=9.0.0-alpha.1
+ARG APP_VERSION=9.0.0-alpha.2
 
 RUN apk add --no-cache \
       bash \
@@ -41,8 +41,10 @@ COPY app /app/app
 COPY --from=frontend-build /src/dist /app/frontend
 
 COPY exporters/qnap-exporter/telegraf.conf /etc/qnap-monitoring/qnap-exporter.conf
-COPY exporters/qnap-host-exporter/telegraf.conf /etc/qnap-monitoring/qnap-host-exporter.conf
-COPY exporters/qnap-host-exporter/qnap-disk-once.conf /etc/qnap-monitoring/qnap-disk-once.conf
+# qnap-host-exporter keeps the exact V8.17 config locations because its
+# entrypoint and disk refresh scripts intentionally reference /etc/telegraf.
+COPY exporters/qnap-host-exporter/telegraf.conf /etc/telegraf/telegraf.conf
+COPY exporters/qnap-host-exporter/qnap-disk-once.conf /etc/telegraf/qnap-disk-once.conf
 COPY exporters/qnap-host-exporter/*.sh /usr/local/bin/
 COPY exporters/qnap-realtime-exporter/qnap-realtime-exporter.py /usr/local/bin/
 COPY exporters/qnap-process-exporter/qnap-process-exporter.py /usr/local/bin/

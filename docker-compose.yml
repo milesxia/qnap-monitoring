@@ -1,6 +1,6 @@
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:9.0.0-alpha.1
+    image: milesxia/qnap-monitoring:9.0.0-alpha.2
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true
@@ -9,7 +9,10 @@ services:
       - "3300:3000"
 
     volumes:
+      # V9 应用数据库、Full 历史数据和采集缓存统一持久化。
       - /share/Container/qnap-monitoring:/data
+
+      # 保持 V8.17 的宿主机读取方式；全部只读挂载。
       - /share:/share:ro
       - /proc:/host-proc:ro
       - /sys:/host-sys:ro
@@ -18,32 +21,36 @@ services:
     environment:
       TZ: Asia/Shanghai
 
-      # QNAP NAS 局域网 IP；只填 IP，不带协议和端口。
-      NAS_IP: 192.168.100.138
+      # 必改 1：当前这台 QNAP NAS 的局域网 IP。
+      # 仅填写 IP，不带 http/https/端口。
+      NAS_IP: 192.168.1.100
+
+      # 必改 2：与 QTS / QuTS hero 中 SNMP v2 Community 完全一致。
       SNMP_COMMUNITY: public
+
+      # 仅用于看板显示，可保持默认；登录后也可在系统设置中修改。
       QNAP_HOSTNAME: QNAP-NAS
 
-      # 首次创建 /data/app.db 时生成管理员；数据库已有用户后不会再次覆盖。
+      # 首次创建 /data/app.db 时建立管理员；已有数据库不会被环境变量覆盖。
       QNAP_ADMIN_USER: qnap
       QNAP_ADMIN_PASSWORD: qnap1234
 
-      # lite = 实时监控，不新增监控历史；full = 同时写入 SQLite 历史库。
+      # lite：全部实时数据可看，但不新增历史。
+      # full：同一套实时数据，同时写入 SQLite 历史数据库。
       QNAP_DEFAULT_MODE: lite
       QNAP_HISTORY_RETENTION_DAYS: "30"
       QNAP_RAW_RETENTION_HOURS: "24"
       QNAP_SESSION_HOURS: "12"
-
-      # 局域网 HTTP 默认 false；如果通过 HTTPS 反代且只使用 HTTPS，可改为 true。
       QNAP_COOKIE_SECURE: "false"
 
-      # 现有采集器参数。
+      # 以下保持 V8.17 的通用采集策略，不按具体 NAS 型号写死。
       QNAP_SHARE_SCAN_INTERVAL: "21600"
       QNAP_DISK_SCAN_INTERVAL: "86400"
       QNAP_DISK_STARTUP_RETRY_SECONDS: "60"
       QNAP_SHARE_STARTUP_RETRY_SECONDS: "30"
       QNAP_PROCESS_SAMPLE_INTERVAL: "60"
-      QNAP_PROCESS_TOP_N: "8"
-      QNAP_PROCESS_COMMAND_LIMIT: "100"
+      QNAP_PROCESS_TOP_N: "15"
+      QNAP_PROCESS_COMMAND_LIMIT: "220"
       QNAP_PCIE_INCLUDE_BDFS: ""
       QNAP_PCIE_EXCLUDE_BDFS: ""
       QNAP_FAN_REFRESH_SECONDS: "10"

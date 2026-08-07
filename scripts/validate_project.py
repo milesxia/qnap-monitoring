@@ -21,6 +21,9 @@ REQUIRED = [
     "config/supervisord.conf",
     "exporters/qnap-exporter/telegraf.conf",
     "exporters/qnap-host-exporter/telegraf.conf",
+    "exporters/qnap-host-exporter/qnap-host-entrypoint.sh",
+    "exporters/qnap-host-exporter/qnap-disk-once.conf",
+    "exporters/qnap-host-exporter/qnap-refresh-shared-folders.sh",
     "exporters/qnap-realtime-exporter/qnap-realtime-exporter.py",
     "exporters/qnap-process-exporter/qnap-process-exporter.py",
     "exporters/qnap-pcie-exporter/qnap-pcie-collect.sh",
@@ -55,6 +58,11 @@ if compose_path.exists():
     forbidden_env = [key for key in env if key.startswith("GF_") or key.startswith("GRAFANA_") or "PROMETHEUS" in key]
     if forbidden_env:
         errors.append(f"legacy environment variables found: {forbidden_env}")
+    required_mounts = {"/share:/share:ro", "/proc:/host-proc:ro", "/sys:/host-sys:ro", "/etc/config:/host-etc-config:ro"}
+    mounts = set(service.get("volumes", []))
+    missing_mounts = sorted(required_mounts - mounts)
+    if missing_mounts:
+        errors.append(f"generic QNAP host mounts missing: {missing_mounts}")
 
 for rel in ["Dockerfile", "config/supervisord.conf", "docker-compose.yml"]:
     path = ROOT / rel
@@ -62,6 +70,40 @@ for rel in ["Dockerfile", "config/supervisord.conf", "docker-compose.yml"]:
         text = path.read_text(encoding="utf-8").lower()
         if "grafana" in text or "prometheus" in text:
             errors.append(f"legacy runtime reference found in {rel}")
+
+# Regression guard: V8.17 host acquisition scripts use these exact Telegraf
+# paths. Changing the COPY destination silently removes memory, volume/share,
+# and disk-inventory metrics on real QNAP NAS devices.
+dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8") if (ROOT / "Dockerfile").exists() else ""
+for required in (
+    "COPY exporters/qnap-host-exporter/telegraf.conf /etc/telegraf/telegraf.conf",
+    "COPY exporters/qnap-host-exporter/qnap-disk-once.conf /etc/telegraf/qnap-disk-once.conf",
+):
+    if required not in dockerfile:
+        errors.append(f"V8.17 host-exporter config path regression: missing `{required}`")
+
+host_entrypoint = ROOT / "exporters/qnap-host-exporter/qnap-host-entrypoint.sh"
+if host_entrypoint.exists() and "/etc/telegraf/telegraf.conf" not in host_entrypoint.read_text(encoding="utf-8"):
+    errors.append("qnap-host-entrypoint.sh no longer uses the V8.17 Telegraf config path")
+
+manager_path = ROOT / "app/collectors/manager.py"
+if manager_path.exists():
+    manager_text = manager_path.read_text(encoding="utf-8")
+    for metric in (
+        "qnap_host_memory_used_percent",
+        "qnap_shared_folder_summary_total_bytes",
+        "qnap_shared_folder_summary_used_percent",
+        "qnap_shared_folder_usage_size_bytes",
+        "qnap_disk_inventory_capacity_bytes",
+    ):
+        if metric not in manager_text:
+            errors.append(f"V8.17 dashboard metric mapping missing from V9 collector manager: {metric}")
+
+history_path = ROOT / "app/api/history.py"
+if history_path.exists():
+    history_text = history_path.read_text(encoding="utf-8")
+    if "qnap_shared_folder_summary_used_percent" not in history_text:
+        errors.append("V9 history storage metric must retain V8.17 shared-folder summary semantics")
 
 if not compileall.compile_dir(ROOT / "app", quiet=1):
     errors.append("Python compile check failed under app/")

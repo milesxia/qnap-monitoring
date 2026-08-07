@@ -142,17 +142,70 @@ class MetricsDB:
             conn.commit()
         self._last_cleanup = now
 
-    def _series_ids(self, conn: sqlite3.Connection, metric_name: str, required_labels: dict[str, str] | None) -> list[int]:
+    @staticmethod
+    def _labels_match(labels: dict[str, str], required_labels: dict[str, str] | None) -> bool:
+        return not required_labels or all(labels.get(key) == value for key, value in required_labels.items())
+
+    def _series_rows(
+        self,
+        conn: sqlite3.Connection,
+        metric_name: str,
+        required_labels: dict[str, str] | None,
+    ) -> list[tuple[int, dict[str, str]]]:
         rows = conn.execute(
-            "SELECT id,labels_json FROM metric_series WHERE metric_name=?",
+            "SELECT id,labels_json FROM metric_series WHERE metric_name=? ORDER BY id",
             (metric_name,),
         ).fetchall()
-        ids: list[int] = []
+        result: list[tuple[int, dict[str, str]]] = []
         for row in rows:
             labels = json.loads(row["labels_json"] or "{}")
-            if not required_labels or all(labels.get(k) == v for k, v in required_labels.items()):
-                ids.append(int(row["id"]))
-        return ids
+            if self._labels_match(labels, required_labels):
+                result.append((int(row["id"]), labels))
+        return result
+
+    def _query_ids(
+        self,
+        conn: sqlite3.Connection,
+        ids: list[int],
+        start_ts: int,
+        end_ts: int,
+        max_points: int,
+    ) -> list[dict[str, float | int]]:
+        if not ids:
+            return []
+        duration = max(1, end_ts - start_ts)
+        use_rollup = duration > 12 * 3600
+        base_step = 60 if use_rollup else 5
+        step = max(base_step, math.ceil(duration / max(50, max_points)))
+        if use_rollup:
+            step = max(60, math.ceil(step / 60) * 60)
+        placeholders = ",".join("?" for _ in ids)
+        if use_rollup:
+            sql = f"""
+                SELECT (bucket_ts / ?) * ? AS point_ts,
+                       MIN(min_value) AS min_value,
+                       MAX(max_value) AS max_value,
+                       SUM(sum_value) / SUM(count_value) AS avg_value,
+                       MAX(last_value) AS last_value
+                FROM samples_1m
+                WHERE series_id IN ({placeholders}) AND bucket_ts BETWEEN ? AND ?
+                GROUP BY point_ts ORDER BY point_ts
+            """
+            params = [step, step, *ids, start_ts, end_ts]
+        else:
+            sql = f"""
+                SELECT (ts / ?) * ? AS point_ts,
+                       MIN(value) AS min_value,
+                       MAX(value) AS max_value,
+                       AVG(value) AS avg_value,
+                       AVG(value) AS last_value
+                FROM samples_raw
+                WHERE series_id IN ({placeholders}) AND ts BETWEEN ? AND ?
+                GROUP BY point_ts ORDER BY point_ts
+            """
+            params = [step, step, *ids, start_ts, end_ts]
+        rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
 
     def query(
         self,
@@ -165,43 +218,32 @@ class MetricsDB:
         if not self.exists():
             return []
         self.ensure_initialized()
-        duration = max(1, end_ts - start_ts)
-        use_rollup = duration > 12 * 3600
-        base_step = 60 if use_rollup else 5
-        step = max(base_step, math.ceil(duration / max(50, max_points)))
-        if use_rollup:
-            step = max(60, math.ceil(step / 60) * 60)
         with self._lock, self._connect() as conn:
-            ids = self._series_ids(conn, metric_name, required_labels)
-            if not ids:
-                return []
-            placeholders = ",".join("?" for _ in ids)
-            if use_rollup:
-                sql = f"""
-                    SELECT (bucket_ts / ?) * ? AS point_ts,
-                           MIN(min_value) AS min_value,
-                           MAX(max_value) AS max_value,
-                           SUM(sum_value) / SUM(count_value) AS avg_value,
-                           MAX(last_value) AS last_value
-                    FROM samples_1m
-                    WHERE series_id IN ({placeholders}) AND bucket_ts BETWEEN ? AND ?
-                    GROUP BY point_ts ORDER BY point_ts
-                """
-                params = [step, step, *ids, start_ts, end_ts]
-            else:
-                sql = f"""
-                    SELECT (ts / ?) * ? AS point_ts,
-                           MIN(value) AS min_value,
-                           MAX(value) AS max_value,
-                           AVG(value) AS avg_value,
-                           AVG(value) AS last_value
-                    FROM samples_raw
-                    WHERE series_id IN ({placeholders}) AND ts BETWEEN ? AND ?
-                    GROUP BY point_ts ORDER BY point_ts
-                """
-                params = [step, step, *ids, start_ts, end_ts]
-            rows = conn.execute(sql, params).fetchall()
-            return [dict(row) for row in rows]
+            series = self._series_rows(conn, metric_name, required_labels)
+            return self._query_ids(conn, [series_id for series_id, _ in series], start_ts, end_ts, max_points)
+
+    def query_series(
+        self,
+        metric_name: str,
+        start_ts: int,
+        end_ts: int,
+        required_labels: dict[str, str] | None = None,
+        max_points: int = 600,
+        max_series: int = 32,
+    ) -> list[dict]:
+        """Return separate labelled series for disks, fans and expansion hardware."""
+        if not self.exists():
+            return []
+        self.ensure_initialized()
+        with self._lock, self._connect() as conn:
+            series = self._series_rows(conn, metric_name, required_labels)[:max_series]
+            return [
+                {
+                    "labels": labels,
+                    "points": self._query_ids(conn, [series_id], start_ts, end_ts, max_points),
+                }
+                for series_id, labels in series
+            ]
 
     def stats(self) -> dict[str, int | bool]:
         if not self.exists():

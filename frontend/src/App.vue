@@ -11,23 +11,45 @@ const summary = ref(null)
 const systemStatus = ref(null)
 const users = ref([])
 const historyRange = ref('24h')
-const historyMetric = ref('cpu')
-const historyData = ref([])
-const historyChartEl = ref(null)
-const realtimeChartEl = ref(null)
-const realtimePoints = reactive([])
+const historyDashboard = ref({ groups: {} })
 const toast = ref('')
 const newUser = reactive({ username: '', password: '', role: 'viewer' })
 const settingsForm = reactive({ device_name: '' })
 const passwordForm = reactive({ current_password: '', new_password: '' })
+const realtimePoints = reactive([])
+
+const realtimeCpuMemoryEl = ref(null)
+const realtimeTemperatureEl = ref(null)
+const realtimeFanEl = ref(null)
+const realtimeNetworkEl = ref(null)
+const realtimePcieGpuEl = ref(null)
+const realtimePcieTemperatureEl = ref(null)
+const realtimePcieFanEl = ref(null)
+const realtimePciePowerEl = ref(null)
+const realtimePcieNicEl = ref(null)
+const realtimePcieStorageEl = ref(null)
+const historyCpuMemoryEl = ref(null)
+const historyTemperatureEl = ref(null)
+const historyFanEl = ref(null)
+const historyNetworkEl = ref(null)
+const historyStorageEl = ref(null)
+const historyPcieGpuEl = ref(null)
+const historyPcieTemperatureEl = ref(null)
+const historyPcieFanEl = ref(null)
+const historyPciePowerEl = ref(null)
+const historyPcieNicEl = ref(null)
+const historyPcieStorageEl = ref(null)
+
+const charts = {}
 let timer = null
-let historyChart = null
-let realtimeChart = null
 
 const canOperate = computed(() => ['operator', 'admin'].includes(user.value?.role))
 const isAdmin = computed(() => user.value?.role === 'admin')
 const mode = computed(() => summary.value?.mode || systemStatus.value?.mode || 'lite')
 const recording = computed(() => mode.value === 'full')
+const storageReady = computed(() => Boolean(summary.value?.storage?.ready))
+const maxDiskTemp = computed(() => Math.max(0, ...(summary.value?.disks || []).map(row => Number(row.temperature) || 0)))
+const maxFanRpm = computed(() => Math.max(0, ...(summary.value?.fans || []).map(row => Number(row.rpm) || 0)))
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -95,7 +117,68 @@ async function changePassword() {
 async function refreshAll() {
   await Promise.all([refreshSummary(), refreshSystem()])
   if (isAdmin.value) await loadUsers()
-  if (page.value === 'history') await loadHistory()
+  if (page.value === 'history') await loadHistoryDashboard()
+}
+
+function diskKey(row, index) {
+  return String(row.disk_id || row.disk_model || row.disk_description || index)
+}
+function diskName(row, index) {
+  const id = row.disk_id || index + 1
+  return `硬盘 ${id}${row.disk_model ? ` · ${row.disk_model}` : ''}`
+}
+function fanKey(row, index) {
+  return String(row.fan_uid || `${row.fan_type || row.source || 'fan'}-${row.channel || index}`)
+}
+function fanName(row, index) {
+  return row.fan_name || `风扇 ${index + 1}`
+}
+
+const PCIE_CHART_METRICS = new Set([
+  'qnap_pcie_gpu_utilization_percent',
+  'qnap_pcie_gpu_memory_usage_percent',
+  'qnap_pcie_gpu_encoder_percent',
+  'qnap_pcie_gpu_decoder_percent',
+  'qnap_pcie_gpu_temperature_celsius',
+  'qnap_pcie_sensor_temperature_celsius',
+  'qnap_pcie_gpu_fan_percent',
+  'qnap_pcie_gpu_power_watts',
+  'qnap_pcie_sensor_power_watts',
+  'qnap_pcie_nic_receive_bits_per_second',
+  'qnap_pcie_nic_transmit_bits_per_second',
+  'qnap_pcie_storage_read_bytes_per_second',
+  'qnap_pcie_storage_write_bytes_per_second',
+])
+
+function pcieMetricTitle(item, index = 0) {
+  const labels = item.labels || {}
+  const prefix = [labels.slot, labels.model || labels.interface || labels.device].filter(Boolean).join(' · ')
+  const suffix = ({
+    qnap_pcie_gpu_utilization_percent: 'GPU',
+    qnap_pcie_gpu_memory_usage_percent: '显存',
+    qnap_pcie_gpu_encoder_percent: '编码器',
+    qnap_pcie_gpu_decoder_percent: '解码器',
+    qnap_pcie_gpu_temperature_celsius: '温度',
+    qnap_pcie_sensor_temperature_celsius: '温度',
+    qnap_pcie_gpu_fan_percent: '风扇',
+    qnap_pcie_gpu_power_watts: '功耗',
+    qnap_pcie_sensor_power_watts: '功耗',
+    qnap_pcie_nic_receive_bits_per_second: '下载',
+    qnap_pcie_nic_transmit_bits_per_second: '上传',
+    qnap_pcie_storage_read_bytes_per_second: '读取',
+    qnap_pcie_storage_write_bytes_per_second: '写入',
+  })[item.metric] || item.metric || `指标 ${index + 1}`
+  return prefix ? `${prefix} · ${suffix}` : suffix
+}
+
+function pcieMetricKey(item, index = 0) {
+  const labels = item.labels || {}
+  return [item.metric, labels.bdf, labels.slot, labels.model, labels.interface, labels.device, labels.channel, index].filter(value => value !== '' && value != null).join('|')
+}
+
+function hasHardwareMetric(names) {
+  const wanted = new Set(Array.isArray(names) ? names : [names])
+  return (summary.value?.hardware || []).some(item => wanted.has(item.metric))
 }
 
 async function refreshSummary() {
@@ -104,13 +187,39 @@ async function refreshSummary() {
     const data = await api('/api/dashboard/summary')
     summary.value = data
     settingsForm.device_name = data.device_name || ''
+
+    const diskTemps = {}
+    ;(data.disks || []).forEach((row, index) => {
+      diskTemps[diskKey(row, index)] = { name: diskName(row, index), value: Number(row.temperature) }
+    })
+    const fanSpeeds = {}
+    ;(data.fans || []).forEach((row, index) => {
+      fanSpeeds[fanKey(row, index)] = { name: fanName(row, index), value: Number(row.rpm) }
+    })
+    const pcieMetrics = {}
+    ;(data.hardware || []).forEach((item, index) => {
+      if (!PCIE_CHART_METRICS.has(item.metric)) return
+      pcieMetrics[pcieMetricKey(item, index)] = {
+        name: pcieMetricTitle(item, index),
+        metric: item.metric,
+        value: Number(item.value),
+      }
+    })
     realtimePoints.push({
       ts: data.server_time * 1000,
       cpu: data.cpu_percent,
       memory: data.memory_percent,
+      networkRx: data.network_rx_bps,
+      networkTx: data.network_tx_bps,
+      cpuTemp: data.cpu_temperature,
+      systemTemp: data.system_temperature,
+      diskTemps,
+      fanSpeeds,
+      pcieMetrics,
     })
     while (realtimePoints.length > 120) realtimePoints.shift()
-    renderRealtimeChart()
+    await nextTick()
+    renderRealtimeCharts()
   } catch (error) { console.warn(error) }
 }
 
@@ -176,59 +285,162 @@ async function deleteUser(item) {
   } catch (error) { flash(error.message) }
 }
 
-async function loadHistory() {
+async function loadHistoryDashboard() {
   try {
-    const data = await api(`/api/history/standard/${historyMetric.value}?range=${historyRange.value}`)
-    historyData.value = data.points || []
+    historyDashboard.value = await api(`/api/history/dashboard?range=${historyRange.value}`)
     await nextTick()
-    renderHistoryChart(data.unit)
+    renderHistoryCharts()
   } catch (error) {
-    historyData.value = []
+    historyDashboard.value = { groups: {} }
     flash(error.message)
   }
 }
 
-function renderRealtimeChart() {
-  if (!realtimeChartEl.value || !user.value) return
-  if (!realtimeChart) realtimeChart = echarts.init(realtimeChartEl.value)
-  realtimeChart.setOption({
-    animation: false,
-    tooltip: { trigger: 'axis' },
-    legend: { data: ['CPU', '内存'], textStyle: { color: '#94a3b8' } },
-    grid: { left: 48, right: 20, top: 42, bottom: 32 },
-    xAxis: { type: 'time', axisLabel: { color: '#94a3b8' }, splitLine: { show: false } },
-    yAxis: { type: 'value', min: 0, max: 100, axisLabel: { color: '#94a3b8', formatter: '{value}%' }, splitLine: { lineStyle: { color: '#1e293b' } } },
-    series: [
-      { name: 'CPU', type: 'line', showSymbol: false, data: realtimePoints.filter(p => p.cpu != null).map(p => [p.ts, p.cpu]) },
-      { name: '内存', type: 'line', showSymbol: false, data: realtimePoints.filter(p => p.memory != null).map(p => [p.ts, p.memory]) },
-    ],
-  })
+function ensureChart(key, el) {
+  if (!el) return null
+  if (!charts[key]) charts[key] = echarts.init(el)
+  return charts[key]
 }
 
-function renderHistoryChart(unit = '') {
-  if (!historyChartEl.value) return
-  if (!historyChart) historyChart = echarts.init(historyChartEl.value)
-  historyChart.setOption({
-    animation: false,
-    tooltip: { trigger: 'axis' },
-    grid: { left: 54, right: 22, top: 28, bottom: 36 },
-    xAxis: { type: 'time', axisLabel: { color: '#94a3b8' }, splitLine: { show: false } },
-    yAxis: { type: 'value', axisLabel: { color: '#94a3b8', formatter: value => `${formatNumber(value)}${unit}` }, splitLine: { lineStyle: { color: '#1e293b' } } },
-    series: [{ name: '平均值', type: 'line', showSymbol: false, data: historyData.value.map(p => [p.point_ts * 1000, p.avg_value]), areaStyle: { opacity: 0.08 } }],
-  })
+function formatAxis(value, unit) {
+  if (unit === '%') return `${formatNumber(value, 0)}%`
+  if (unit === '°C') return `${formatNumber(value, 0)}°`
+  if (unit === 'RPM') return formatCompact(value)
+  if (unit === 'B/s') return `${formatBytes(value)}/s`
+  if (unit === 'bit/s') return `${formatCompact(value)} b/s`
+  if (unit === 'W') return `${formatNumber(value, 0)} W`
+  return formatCompact(value)
 }
 
-function resizeCharts() {
-  realtimeChart?.resize()
-  historyChart?.resize()
+function lineOption(series, unit, { min = null, max = null } = {}) {
+  const yAxis = {
+    type: 'value',
+    axisLabel: { color: '#94a3b8', formatter: value => formatAxis(value, unit) },
+    splitLine: { lineStyle: { color: '#1e293b' } },
+  }
+  if (min != null) yAxis.min = min
+  if (max != null) yAxis.max = max
+  return {
+    animation: false,
+    tooltip: { trigger: 'axis' },
+    legend: { type: 'scroll', textStyle: { color: '#94a3b8' }, top: 3 },
+    grid: { left: 58, right: 22, top: 48, bottom: 36 },
+    xAxis: { type: 'time', axisLabel: { color: '#94a3b8' }, splitLine: { show: false } },
+    yAxis,
+    series: series.map(item => ({
+      name: item.name,
+      type: 'line',
+      showSymbol: false,
+      connectNulls: true,
+      data: item.data,
+      areaStyle: item.area ? { opacity: 0.05 } : undefined,
+    })),
+  }
 }
+
+function nestedRealtimeSeries(field) {
+  const labels = {}
+  realtimePoints.forEach(point => {
+    Object.entries(point[field] || {}).forEach(([key, item]) => { labels[key] = item.name })
+  })
+  return Object.entries(labels).map(([key, name]) => ({
+    name,
+    data: realtimePoints
+      .filter(point => point[field]?.[key]?.value != null)
+      .map(point => [point.ts, point[field][key].value]),
+  }))
+}
+
+function pcieRealtimeSeries(metricNames) {
+  const wanted = new Set(metricNames)
+  const labels = {}
+  realtimePoints.forEach(point => {
+    Object.entries(point.pcieMetrics || {}).forEach(([key, item]) => {
+      if (wanted.has(item.metric)) labels[key] = item.name
+    })
+  })
+  return Object.entries(labels).map(([key, name]) => ({
+    name,
+    data: realtimePoints
+      .filter(point => point.pcieMetrics?.[key]?.value != null)
+      .map(point => [point.ts, point.pcieMetrics[key].value]),
+  }))
+}
+
+function renderRealtimeCharts() {
+  const cpuMemory = ensureChart('rt-cpu-memory', realtimeCpuMemoryEl.value)
+  cpuMemory?.setOption(lineOption([
+    { name: 'CPU 使用率', data: realtimePoints.filter(p => p.cpu != null).map(p => [p.ts, p.cpu]), area: true },
+    { name: '内存使用率', data: realtimePoints.filter(p => p.memory != null).map(p => [p.ts, p.memory]), area: true },
+  ], '%', { min: 0, max: 100 }), true)
+
+  const temperatures = [
+    { name: 'CPU 温度', data: realtimePoints.filter(p => p.cpuTemp != null).map(p => [p.ts, p.cpuTemp]) },
+    { name: '系统温度', data: realtimePoints.filter(p => p.systemTemp != null).map(p => [p.ts, p.systemTemp]) },
+    ...nestedRealtimeSeries('diskTemps'),
+  ].filter(row => row.data.length)
+  ensureChart('rt-temperature', realtimeTemperatureEl.value)?.setOption(lineOption(temperatures, '°C'), true)
+
+  const fans = nestedRealtimeSeries('fanSpeeds')
+  ensureChart('rt-fan', realtimeFanEl.value)?.setOption(lineOption(fans, 'RPM', { min: 0 }), true)
+
+  ensureChart('rt-network', realtimeNetworkEl.value)?.setOption(lineOption([
+    { name: '下载', data: realtimePoints.filter(p => p.networkRx != null).map(p => [p.ts, p.networkRx]), area: true },
+    { name: '上传', data: realtimePoints.filter(p => p.networkTx != null).map(p => [p.ts, p.networkTx]), area: true },
+  ], 'B/s', { min: 0 }), true)
+
+  ensureChart('rt-pcie-gpu', realtimePcieGpuEl.value)?.setOption(lineOption(pcieRealtimeSeries([
+    'qnap_pcie_gpu_utilization_percent', 'qnap_pcie_gpu_memory_usage_percent', 'qnap_pcie_gpu_encoder_percent', 'qnap_pcie_gpu_decoder_percent',
+  ]), '%', { min: 0, max: 100 }), true)
+  ensureChart('rt-pcie-temperature', realtimePcieTemperatureEl.value)?.setOption(lineOption(pcieRealtimeSeries([
+    'qnap_pcie_gpu_temperature_celsius', 'qnap_pcie_sensor_temperature_celsius',
+  ]), '°C'), true)
+  ensureChart('rt-pcie-fan', realtimePcieFanEl.value)?.setOption(lineOption(pcieRealtimeSeries(['qnap_pcie_gpu_fan_percent']), '%', { min: 0, max: 100 }), true)
+  ensureChart('rt-pcie-power', realtimePciePowerEl.value)?.setOption(lineOption(pcieRealtimeSeries([
+    'qnap_pcie_gpu_power_watts', 'qnap_pcie_sensor_power_watts',
+  ]), 'W', { min: 0 }), true)
+  ensureChart('rt-pcie-nic', realtimePcieNicEl.value)?.setOption(lineOption(pcieRealtimeSeries([
+    'qnap_pcie_nic_receive_bits_per_second', 'qnap_pcie_nic_transmit_bits_per_second',
+  ]), 'bit/s', { min: 0 }), true)
+  ensureChart('rt-pcie-storage', realtimePcieStorageEl.value)?.setOption(lineOption(pcieRealtimeSeries([
+    'qnap_pcie_storage_read_bytes_per_second', 'qnap_pcie_storage_write_bytes_per_second',
+  ]), 'B/s', { min: 0 }), true)
+}
+
+function historySeries(group) {
+  return (group || []).filter(row => row.points?.length).map(row => ({
+    name: row.title,
+    data: row.points.map(point => [point.point_ts * 1000, point.avg_value]),
+  }))
+}
+
+function renderHistoryCharts() {
+  const groups = historyDashboard.value?.groups || {}
+  ensureChart('history-cpu-memory', historyCpuMemoryEl.value)?.setOption(lineOption(historySeries(groups.cpu_memory), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-temperature', historyTemperatureEl.value)?.setOption(lineOption(historySeries(groups.temperatures), '°C'), true)
+  ensureChart('history-fan', historyFanEl.value)?.setOption(lineOption(historySeries(groups.fans), 'RPM', { min: 0 }), true)
+  ensureChart('history-network', historyNetworkEl.value)?.setOption(lineOption(historySeries(groups.network), 'B/s', { min: 0 }), true)
+  ensureChart('history-storage', historyStorageEl.value)?.setOption(lineOption(historySeries(groups.storage), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-pcie-gpu', historyPcieGpuEl.value)?.setOption(lineOption(historySeries(groups.pcie_gpu), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-pcie-temperature', historyPcieTemperatureEl.value)?.setOption(lineOption(historySeries(groups.pcie_temperature), '°C'), true)
+  ensureChart('history-pcie-fan', historyPcieFanEl.value)?.setOption(lineOption(historySeries(groups.pcie_fan_percent), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-pcie-power', historyPciePowerEl.value)?.setOption(lineOption(historySeries(groups.pcie_power), 'W', { min: 0 }), true)
+  ensureChart('history-pcie-nic', historyPcieNicEl.value)?.setOption(lineOption(historySeries(groups.pcie_nic), 'bit/s', { min: 0 }), true)
+  ensureChart('history-pcie-storage', historyPcieStorageEl.value)?.setOption(lineOption(historySeries(groups.pcie_storage), 'B/s', { min: 0 }), true)
+}
+
+function resizeCharts() { Object.values(charts).forEach(chart => chart?.resize()) }
 
 function formatNumber(value, digits = 1) {
   if (value == null || Number.isNaN(Number(value))) return '—'
   return Number(value).toFixed(digits)
 }
+function formatCompact(value) {
+  if (value == null || Number.isNaN(Number(value))) return '—'
+  return new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(value))
+}
 function formatBytes(value) {
-  if (value == null) return '—'
+  if (value == null || Number.isNaN(Number(value))) return '—'
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
   let v = Number(value), i = 0
   while (Math.abs(v) >= 1024 && i < units.length - 1) { v /= 1024; i++ }
@@ -239,18 +451,36 @@ function formatUptime(seconds) {
   if (seconds == null) return '—'
   const days = Math.floor(seconds / 86400)
   const hours = Math.floor((seconds % 86400) / 3600)
-  return `${days}天 ${hours}小时`
+  const minutes = Math.floor((seconds % 3600) / 60)
+  return `${days}天 ${hours}小时 ${minutes}分`
+}
+function formatTime(timestamp) {
+  if (!timestamp) return '—'
+  return new Date(Number(timestamp) * 1000).toLocaleString()
 }
 function roleName(role) { return ({ viewer: '查看者', operator: '运维', admin: '管理员' })[role] || role }
+function collectorName(name) { return ({ qnap: 'QNAP SNMP', host: '宿主机', realtime: '实时资源', process: '进程', pcie: 'PCIe', fan: '风扇' })[name] || name }
+function diskHealth(status) {
+  const raw = String(status ?? '').trim()
+  if (!raw) return '无数据'
+  if (/^(0|good|normal|ready|ok|healthy|正常|良好)$/i.test(raw)) return '健康'
+  if (/warning|degraded|rebuild|caution|警告|降级|重建/i.test(raw)) return '警告'
+  if (/error|failed|failure|bad|critical|异常|错误|失败|-6|-9/i.test(raw)) return '异常'
+  if (raw === '-5') return '未安装'
+  if (raw === '-4') return '状态未知'
+  return raw
+}
 function metricLabel(item) {
-  const label = item.labels?.model || item.labels?.slot || item.labels?.bdf || item.labels?.device || ''
+  const label = item.labels?.model || item.labels?.slot || item.labels?.device || item.labels?.bdf || ''
   return label ? `${item.metric} · ${label}` : item.metric
 }
+function historyHasData(group) { return (group || []).some(row => row.points?.length) }
 
-watch([historyMetric, historyRange], () => { if (page.value === 'history') loadHistory() })
+watch(historyRange, () => { if (page.value === 'history') loadHistoryDashboard() })
 watch(page, async value => {
-  if (value === 'history') await loadHistory()
+  if (value === 'history') await loadHistoryDashboard()
   if (value === 'users') await loadUsers()
+  if (value === 'dashboard') { await nextTick(); renderRealtimeCharts() }
 })
 
 onMounted(async () => {
@@ -261,8 +491,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
   window.removeEventListener('resize', resizeCharts)
-  realtimeChart?.dispose()
-  historyChart?.dispose()
+  Object.values(charts).forEach(chart => chart?.dispose())
 })
 </script>
 
@@ -273,7 +502,7 @@ onBeforeUnmount(() => {
     <form class="login-card" @submit.prevent="login">
       <div class="brand-mark">QM</div>
       <h1>QNAP Monitoring</h1>
-      <p>统一 NAS 监控看板</p>
+      <p>QNAP NAS 通用系统资源看板</p>
       <label>用户名<input v-model.trim="loginForm.username" autocomplete="username" /></label>
       <label>密码<input v-model="loginForm.password" type="password" autocomplete="current-password" autofocus /></label>
       <div v-if="loginError" class="error-box">{{ loginError }}</div>
@@ -296,7 +525,7 @@ onBeforeUnmount(() => {
 
     <main class="main">
       <header class="topbar">
-        <div><h1>{{ summary?.device_name || 'QNAP NAS' }}</h1><p>单入口 · 单看板 · Lite / Full</p></div>
+        <div><h1>{{ summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p>{{ summary?.device?.model || 'QNAP NAS' }} · 通用资源监控</p></div>
         <div class="mode-switch" v-if="canOperate">
           <button :class="{selected: mode==='lite'}" @click="setMode('lite')">Lite</button>
           <button :class="{selected: mode==='full'}" @click="setMode('full')">Full</button>
@@ -312,50 +541,112 @@ onBeforeUnmount(() => {
       <section v-if="page==='dashboard'" class="content">
         <div class="mode-info">
           <span class="status-dot" :class="recording ? 'recording' : 'lite'"></span>
-          <strong>{{ recording ? 'Full：正在记录历史数据' : 'Lite：只显示实时数据，不新增监控历史' }}</strong>
-          <span v-if="!recording && systemStatus?.metrics_db?.exists">已有历史数据会继续保留，可随时查看。</span>
+          <strong>{{ recording ? 'Full：实时监控 + SQLite 历史记录' : 'Lite：完整实时监控，不新增历史数据' }}</strong>
+          <span v-if="!recording && systemStatus?.metrics_db?.exists">已有历史数据继续保留。</span>
         </div>
 
-        <div class="cards four">
-          <article class="metric-card"><span>CPU</span><strong>{{ formatNumber(summary?.cpu_percent) }}%</strong><small>Load {{ formatNumber(summary?.load1, 2) }}</small></article>
-          <article class="metric-card"><span>内存</span><strong>{{ formatNumber(summary?.memory_percent) }}%</strong><small>{{ formatBytes(summary?.memory_used_bytes) }} / {{ formatBytes(summary?.memory_total_bytes) }}</small></article>
-          <article class="metric-card"><span>网络</span><strong>↓ {{ formatRate(summary?.network_rx_bps) }}</strong><small>↑ {{ formatRate(summary?.network_tx_bps) }}</small></article>
-          <article class="metric-card"><span>数据卷</span><strong>{{ formatNumber(summary?.storage_used_percent) }}%</strong><small>{{ formatBytes(summary?.storage_used_bytes) }} / {{ formatBytes(summary?.storage_total_bytes) }}</small></article>
+        <div class="overview-grid">
+          <article class="overview-card">
+            <div class="overview-title"><span>设备与采集</span><i class="status-dot" :class="summary?.core_collectors_ok ? 'recording':'error'"></i></div>
+            <strong>{{ summary?.device?.model || 'QNAP NAS' }}</strong>
+            <div class="kv-list"><div><span>核心采集</span><b>{{ summary?.core_collectors_ok ? '正常' : '异常/启动中' }}</b></div><div><span>运行时间</span><b>{{ formatUptime(summary?.uptime_seconds) }}</b></div><div><span>实时指标</span><b>{{ summary?.sample_metric_count || 0 }}</b></div></div>
+          </article>
+
+          <article class="overview-card">
+            <div class="overview-title"><span>CPU 与内存</span></div>
+            <strong>CPU {{ formatNumber(summary?.cpu_percent) }}%</strong>
+            <div class="kv-list"><div><span>内存使用率</span><b>{{ formatNumber(summary?.memory?.percent) }}%</b></div><div><span>已用 / 总内存</span><b>{{ formatBytes(summary?.memory?.used_bytes) }} / {{ formatBytes(summary?.memory?.total_bytes) }}</b></div><div><span>可用内存</span><b>{{ formatBytes(summary?.memory?.available_bytes) }}</b></div></div>
+          </article>
+
+          <article class="overview-card">
+            <div class="overview-title"><span>温度与风扇</span></div>
+            <strong>CPU {{ formatNumber(summary?.cpu_temperature) }}°C</strong>
+            <div class="kv-list"><div><span>系统温度</span><b>{{ formatNumber(summary?.system_temperature) }}°C</b></div><div><span>硬盘最高温度</span><b>{{ maxDiskTemp ? `${formatNumber(maxDiskTemp)}°C` : '—' }}</b></div><div><span>最高风扇转速</span><b>{{ maxFanRpm ? `${Math.round(maxFanRpm)} RPM` : '—' }}</b></div></div>
+          </article>
+
+          <article class="overview-card">
+            <div class="overview-title"><span>存储概览</span><small v-if="!storageReady">首次扫描中</small></div>
+            <strong>{{ storageReady ? `${formatNumber(summary?.storage?.used_percent)}%` : '检测中' }}</strong>
+            <div class="kv-list"><div><span>总容量</span><b>{{ formatBytes(summary?.storage?.total_bytes) }}</b></div><div><span>已用 / 剩余</span><b>{{ formatBytes(summary?.storage?.used_bytes) }} / {{ formatBytes(summary?.storage?.free_bytes) }}</b></div><div><span>共享文件夹</span><b>{{ summary?.storage?.share_count ?? '—' }}</b></div></div>
+          </article>
+
+          <article class="overview-card">
+            <div class="overview-title"><span>网络流量</span></div>
+            <strong>↓ {{ formatRate(summary?.network?.rx_bps) }}</strong>
+            <div class="kv-list"><div><span>当前上传</span><b>↑ {{ formatRate(summary?.network?.tx_bps) }}</b></div><div><span>主接口</span><b>{{ summary?.network?.alias || summary?.network?.interface || '—' }}</b></div><div><span>链路速率</span><b>{{ summary?.network?.speed_mbps ? `${formatNumber(summary.network.speed_mbps,0)} Mbps` : '—' }}</b></div></div>
+          </article>
         </div>
 
-        <div class="panel"><div class="panel-title"><h2>实时趋势</h2><span>浏览器内保留最近约 10 分钟</span></div><div ref="realtimeChartEl" class="chart"></div></div>
-
-        <div class="cards three">
-          <article class="metric-card"><span>CPU 温度</span><strong>{{ formatNumber(summary?.cpu_temperature) }}°C</strong></article>
-          <article class="metric-card"><span>系统温度</span><strong>{{ formatNumber(summary?.system_temperature) }}°C</strong></article>
-          <article class="metric-card"><span>运行时间</span><strong class="smaller">{{ formatUptime(summary?.uptime_seconds) }}</strong></article>
-        </div>
+        <section class="panel"><div class="panel-title"><h2>CPU 与内存使用率趋势</h2><span>Lite 浏览器缓存最近约 10 分钟</span></div><div ref="realtimeCpuMemoryEl" class="chart"></div></section>
 
         <div class="grid-2">
-          <section class="panel"><div class="panel-title"><h2>硬盘温度</h2><span>{{ summary?.disks?.length || 0 }} 块</span></div>
-            <div class="list" v-if="summary?.disks?.length"><div class="list-row" v-for="(disk, i) in summary.disks" :key="i"><div><strong>{{ disk.disk_description || `硬盘 ${disk.disk_id || i+1}` }}</strong><small>{{ disk.disk_model || '' }}</small></div><b>{{ formatNumber(disk.temperature) }}°C</b></div></div><div v-else class="empty">暂无硬盘温度数据</div>
-          </section>
-          <section class="panel"><div class="panel-title"><h2>风扇</h2><span>{{ summary?.fans?.length || 0 }} 个</span></div>
-            <div class="list" v-if="summary?.fans?.length"><div class="list-row" v-for="(fan, i) in summary.fans" :key="i"><div><strong>{{ fan.fan_name || `风扇 ${i+1}` }}</strong><small>{{ fan.fan_type || fan.source }}</small></div><b>{{ Math.round(fan.rpm) }} RPM</b></div></div><div v-else class="empty">暂无有效风扇数据</div>
-          </section>
+          <section class="panel"><div class="panel-title"><h2>温度趋势</h2><span>CPU / 系统 / 实际硬盘</span></div><div ref="realtimeTemperatureEl" class="chart"></div></section>
+          <section class="panel"><div class="panel-title"><h2>风扇转速趋势</h2><span>按实际检测结果动态显示</span></div><div ref="realtimeFanEl" class="chart"></div><div v-if="!summary?.fans?.length" class="empty overlay-empty">当前 NAS 未返回有效风扇 RPM</div></section>
         </div>
 
-        <section class="panel"><div class="panel-title"><h2>高负载进程</h2><span>Top {{ summary?.processes?.length || 0 }}</span></div>
-          <div class="table-wrap"><table><thead><tr><th>进程</th><th>PID</th><th>用户</th><th>CPU</th><th>内存</th><th>状态</th></tr></thead><tbody><tr v-for="row in summary?.processes || []" :key="`${row.pid}-${row.process}`"><td :title="row.command">{{ row.process }}</td><td>{{ row.pid }}</td><td>{{ row.user }}</td><td>{{ formatNumber(row.cpu_percent) }}%</td><td>{{ formatNumber(row.memory_percent) }}%</td><td>{{ row.state }}</td></tr></tbody></table></div>
+        <section class="panel"><div class="panel-title"><h2>网络上传与下载趋势</h2><span>默认路由实际接口，不重复汇总 Bridge/Bond 层级</span></div><div ref="realtimeNetworkEl" class="chart"></div></section>
+
+        <div class="section-label"><h2>硬盘与存储</h2><span>保持 V8.17 的宿主机、SNMP 与共享目录扫描来源</span></div>
+        <section class="panel"><div class="panel-title"><h2>硬盘信息与数据卷</h2><span>{{ summary?.disk_inventory?.length || 0 }} 块物理硬盘</span></div>
+          <div class="table-wrap"><table><thead><tr><th>槽位</th><th>型号</th><th>容量</th><th>健康度</th><th>当前温度</th></tr></thead><tbody>
+            <tr v-for="(disk, i) in summary?.disk_inventory || []" :key="`${disk.disk_id}-${i}`"><td>{{ disk.disk_id || i+1 }}</td><td>{{ disk.disk_model || '—' }}</td><td>{{ formatBytes(disk.capacity_bytes) }}</td><td>{{ diskHealth(disk.status) }}</td><td>{{ formatNumber((summary?.disks || []).find(t => String(t.disk_id)===String(disk.disk_id))?.temperature) }}°C</td></tr>
+          </tbody></table></div><div v-if="!summary?.disk_inventory?.length" class="empty">硬盘清单正在通过原有 SNMP 任务识别，首次启动可能需要等待重试。</div>
         </section>
 
-        <section class="panel"><div class="panel-title"><h2>PCIe / GPU / NVMe</h2><span>实时探测</span></div>
-          <div class="hardware-grid" v-if="summary?.hardware?.length"><div class="hardware-item" v-for="(item, i) in summary.hardware" :key="i"><span>{{ metricLabel(item) }}</span><strong>{{ formatNumber(item.value, 2) }}</strong></div></div><div v-else class="empty">当前没有可展示的扩展硬件指标</div>
+        <section class="panel"><div class="panel-title"><h2>共享文件夹存储使用情况</h2><span>上次扫描：{{ formatTime(summary?.storage?.scan_timestamp) }}</span></div>
+          <div class="table-wrap"><table class="wide-table"><thead><tr><th>共享文件夹</th><th>占用空间</th><th>占总容量</th><th>计入已用</th><th>统计状态</th><th>实际路径</th></tr></thead><tbody>
+            <tr v-for="(row, i) in summary?.shared_folders || []" :key="`${row.share}-${i}`"><td>{{ row.share }}</td><td>{{ formatBytes(row.size_bytes) }}</td><td>{{ formatNumber(row.percent_of_total,2) }}%</td><td>{{ row.included==='yes' ? '是' : '否' }}</td><td>{{ row.scan_state==='normal' ? '正常' : '异常' }}</td><td class="path-cell" :title="row.path">{{ row.path }}</td></tr>
+          </tbody></table></div><div v-if="!summary?.shared_folders?.length" class="empty">共享文件夹首次扫描中；大容量 NAS 的首次 du 统计可能需要较长时间。</div>
+        </section>
+
+        <section class="panel"><div class="panel-title"><h2>当前高负载进程（按 CPU 排序）</h2><span>Top {{ summary?.processes?.length || 0 }}</span></div>
+          <div class="table-wrap"><table class="wide-table"><thead><tr><th>进程</th><th>PID</th><th>用户</th><th>CPU</th><th>内存占比</th><th>常驻内存</th><th>线程</th><th>状态</th><th>命令摘要</th></tr></thead><tbody>
+            <tr v-for="row in summary?.processes || []" :key="`${row.pid}-${row.process}`"><td>{{ row.process }}</td><td>{{ row.pid }}</td><td>{{ row.user }}</td><td>{{ formatNumber(row.cpu_percent) }}%</td><td>{{ formatNumber(row.memory_percent) }}%</td><td>{{ formatBytes(row.rss_bytes) }}</td><td>{{ formatNumber(row.thread_count,0) }}</td><td>{{ row.state }}</td><td class="command-cell" :title="row.command">{{ row.command }}</td></tr>
+          </tbody></table></div>
+        </section>
+
+        <section class="panel"><div class="panel-title"><h2>PCIe / GPU / NVMe</h2><span>只展示当前 NAS 实际检测到的能力</span></div>
+          <div class="table-wrap" v-if="summary?.pcie_devices?.length"><table><thead><tr><th>槽位</th><th>类型</th><th>设备</th><th>驱动</th><th>状态</th></tr></thead><tbody><tr v-for="(row, i) in summary.pcie_devices" :key="`${row.bdf}-${i}`"><td>{{ row.slot || '—' }}</td><td>{{ row.category || '—' }}</td><td>{{ row.model || '—' }}</td><td>{{ row.driver || '—' }}</td><td>{{ row.status || '—' }}</td></tr></tbody></table></div>
+          <div v-else class="empty">当前 NAS 未识别到需要展示的 PCIe 扩展设备；该区域不会预设不存在的 GPU/NVMe。</div>
+
+          <div class="grid-2 pcie-chart-grid" v-if="summary?.pcie_devices?.length">
+            <section v-if="hasHardwareMetric(['qnap_pcie_gpu_utilization_percent','qnap_pcie_gpu_memory_usage_percent','qnap_pcie_gpu_encoder_percent','qnap_pcie_gpu_decoder_percent'])" class="subpanel"><div class="panel-title"><h3>显卡／加速器负载与显存</h3></div><div ref="realtimePcieGpuEl" class="chart compact-chart"></div></section>
+            <section v-if="hasHardwareMetric(['qnap_pcie_gpu_temperature_celsius','qnap_pcie_sensor_temperature_celsius'])" class="subpanel"><div class="panel-title"><h3>PCIe 设备温度</h3></div><div ref="realtimePcieTemperatureEl" class="chart compact-chart"></div></section>
+            <section v-if="hasHardwareMetric('qnap_pcie_gpu_fan_percent')" class="subpanel"><div class="panel-title"><h3>GPU 风扇百分比</h3></div><div ref="realtimePcieFanEl" class="chart compact-chart"></div></section>
+            <section v-if="hasHardwareMetric(['qnap_pcie_gpu_power_watts','qnap_pcie_sensor_power_watts'])" class="subpanel"><div class="panel-title"><h3>PCIe 设备功耗</h3></div><div ref="realtimePciePowerEl" class="chart compact-chart"></div></section>
+            <section v-if="hasHardwareMetric(['qnap_pcie_nic_receive_bits_per_second','qnap_pcie_nic_transmit_bits_per_second'])" class="subpanel"><div class="panel-title"><h3>PCIe 网卡上传与下载</h3></div><div ref="realtimePcieNicEl" class="chart compact-chart"></div></section>
+            <section v-if="hasHardwareMetric(['qnap_pcie_storage_read_bytes_per_second','qnap_pcie_storage_write_bytes_per_second'])" class="subpanel"><div class="panel-title"><h3>PCIe NVMe／存储设备读写</h3></div><div ref="realtimePcieStorageEl" class="chart compact-chart"></div></section>
+          </div>
+
+          <details v-if="summary?.hardware?.length" class="hardware-details"><summary>展开扩展硬件实时指标（{{ summary.hardware.length }}）</summary><div class="hardware-grid"><div class="hardware-item" v-for="(item, i) in summary.hardware" :key="i"><span>{{ metricLabel(item) }}</span><strong>{{ formatNumber(item.value, 2) }}</strong></div></div></details>
         </section>
 
         <section class="panel"><div class="panel-title"><h2>采集器状态</h2><span>{{ summary?.sample_metric_count || 0 }} 个实时指标</span></div>
-          <div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ name }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div>
+          <div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div>
         </section>
       </section>
 
       <section v-else-if="page==='history'" class="content">
-        <div class="panel history-head"><div><h2>历史分析</h2><p>{{ recording ? 'Full 正在持续写入历史数据。' : '当前为 Lite，已有历史仍可查看，但不会新增记录。' }}</p></div><div class="filters"><select v-model="historyMetric"><option value="cpu">CPU</option><option value="memory">内存</option><option value="network_rx">网络下载</option><option value="network_tx">网络上传</option><option value="storage">存储使用率</option><option value="cpu_temp">CPU 温度</option><option value="system_temp">系统温度</option></select><select v-model="historyRange"><option value="1h">1 小时</option><option value="6h">6 小时</option><option value="24h">24 小时</option><option value="7d">7 天</option><option value="30d">30 天</option></select></div></div>
-        <div class="panel"><div ref="historyChartEl" class="chart history-chart"></div><div v-if="!historyData.length" class="empty overlay-empty">当前时间范围暂无历史数据</div></div>
+        <div class="panel history-head"><div><h2>历史分析</h2><p>{{ recording ? 'Full 正在持续写入历史数据。' : '当前为 Lite，已有历史仍可查看，但不会新增记录。' }}</p></div><div class="filters"><select v-model="historyRange"><option value="1h">1 小时</option><option value="6h">6 小时</option><option value="24h">24 小时</option><option value="7d">7 天</option><option value="30d">30 天</option></select></div></div>
+
+        <section class="panel"><div class="panel-title"><h2>CPU 与内存使用率趋势</h2></div><div ref="historyCpuMemoryEl" class="chart history-chart"></div><div v-if="!historyHasData(historyDashboard?.groups?.cpu_memory)" class="empty overlay-empty">当前范围暂无历史数据</div></section>
+        <div class="grid-2">
+          <section class="panel"><div class="panel-title"><h2>温度趋势</h2></div><div ref="historyTemperatureEl" class="chart history-chart compact"></div><div v-if="!historyHasData(historyDashboard?.groups?.temperatures)" class="empty overlay-empty">暂无温度历史</div></section>
+          <section class="panel"><div class="panel-title"><h2>风扇转速趋势</h2></div><div ref="historyFanEl" class="chart history-chart compact"></div><div v-if="!historyHasData(historyDashboard?.groups?.fans)" class="empty overlay-empty">暂无风扇历史</div></section>
+        </div>
+        <section class="panel"><div class="panel-title"><h2>网络上传与下载趋势</h2></div><div ref="historyNetworkEl" class="chart history-chart"></div><div v-if="!historyHasData(historyDashboard?.groups?.network)" class="empty overlay-empty">暂无网络历史</div></section>
+        <section class="panel"><div class="panel-title"><h2>数据卷使用率趋势</h2><span>沿用 V8.17 shared-folder summary 口径</span></div><div ref="historyStorageEl" class="chart history-chart compact"></div><div v-if="!historyHasData(historyDashboard?.groups?.storage)" class="empty overlay-empty">暂无存储历史</div></section>
+
+        <div v-if="historyHasData(historyDashboard?.groups?.pcie_gpu) || historyHasData(historyDashboard?.groups?.pcie_temperature) || historyHasData(historyDashboard?.groups?.pcie_fan_percent) || historyHasData(historyDashboard?.groups?.pcie_power) || historyHasData(historyDashboard?.groups?.pcie_nic) || historyHasData(historyDashboard?.groups?.pcie_storage)" class="section-label"><h2>PCIe 扩展设备历史</h2><span>仅显示当前 Full 历史中实际存在的能力</span></div>
+        <div class="grid-2">
+          <section v-if="historyHasData(historyDashboard?.groups?.pcie_gpu)" class="panel"><div class="panel-title"><h2>显卡／加速器负载与显存</h2></div><div ref="historyPcieGpuEl" class="chart history-chart compact"></div></section>
+          <section v-if="historyHasData(historyDashboard?.groups?.pcie_temperature)" class="panel"><div class="panel-title"><h2>PCIe 设备温度</h2></div><div ref="historyPcieTemperatureEl" class="chart history-chart compact"></div></section>
+          <section v-if="historyHasData(historyDashboard?.groups?.pcie_fan_percent)" class="panel"><div class="panel-title"><h2>GPU 风扇百分比</h2></div><div ref="historyPcieFanEl" class="chart history-chart compact"></div></section>
+          <section v-if="historyHasData(historyDashboard?.groups?.pcie_power)" class="panel"><div class="panel-title"><h2>PCIe 设备功耗</h2></div><div ref="historyPciePowerEl" class="chart history-chart compact"></div></section>
+          <section v-if="historyHasData(historyDashboard?.groups?.pcie_nic)" class="panel"><div class="panel-title"><h2>PCIe 网卡上传与下载</h2></div><div ref="historyPcieNicEl" class="chart history-chart compact"></div></section>
+          <section v-if="historyHasData(historyDashboard?.groups?.pcie_storage)" class="panel"><div class="panel-title"><h2>PCIe NVMe／存储设备读写</h2></div><div ref="historyPcieStorageEl" class="chart history-chart compact"></div></section>
+        </div>
+
         <div class="cards three"><article class="metric-card"><span>数据库</span><strong class="smaller">{{ systemStatus?.metrics_db?.exists ? '已创建' : '尚未创建' }}</strong></article><article class="metric-card"><span>Raw 样本</span><strong class="smaller">{{ systemStatus?.metrics_db?.raw_samples || 0 }}</strong></article><article class="metric-card"><span>数据库大小</span><strong class="smaller">{{ formatBytes(systemStatus?.metrics_db?.size_bytes || 0) }}</strong></article></div>
       </section>
 
@@ -365,7 +656,8 @@ onBeforeUnmount(() => {
       </section>
 
       <section v-else-if="page==='settings' && canOperate" class="content">
-        <div class="grid-2"><div class="panel"><div class="panel-title"><h2>设备设置</h2></div><label>看板设备名称<input v-model.trim="settingsForm.device_name" /></label><button class="primary inline" @click="saveSettings">保存</button></div><div class="panel"><div class="panel-title"><h2>运行模式</h2></div><p class="muted">Lite：实时只读，不新增监控历史。Full：同一套实时监控，同时写入 SQLite 历史库。</p><div class="mode-switch large"><button :class="{selected: mode==='lite'}" @click="setMode('lite')">Lite</button><button :class="{selected: mode==='full'}" @click="setMode('full')">Full</button></div></div></div>
+        <div class="grid-2"><div class="panel"><div class="panel-title"><h2>设备设置</h2></div><label>看板设备名称<input v-model.trim="settingsForm.device_name" /></label><button class="primary inline" @click="saveSettings">保存</button></div><div class="panel"><div class="panel-title"><h2>运行模式</h2></div><p class="muted">Lite 与 Full 使用完全相同的 QNAP 采集器。Lite 只是不写历史；Full 才把同一批指标写入 SQLite。</p><div class="mode-switch large"><button :class="{selected: mode==='lite'}" @click="setMode('lite')">Lite</button><button :class="{selected: mode==='full'}" @click="setMode('full')">Full</button></div></div></div>
+        <div class="panel"><div class="panel-title"><h2>兼容原则</h2></div><p class="muted">不绑定具体 QNAP 型号，不写死硬盘、风扇、数据卷、PCIe 或 GPU 数量。QTS / QuTS hero 继续由原有脚本自动识别；设备不支持的指标自动留空或隐藏。</p></div>
         <div class="panel"><div class="panel-title"><h2>旧版数据</h2></div><p class="muted">V9 不再使用 Grafana / Prometheus，但升级不会自动删除旧数据，便于回滚。</p><div class="legacy"><span>/data/grafana：{{ systemStatus?.legacy_data?.grafana_exists ? '存在' : '不存在' }}</span><span>/data/prometheus：{{ systemStatus?.legacy_data?.prometheus_exists ? '存在' : '不存在' }}</span></div></div>
       </section>
 

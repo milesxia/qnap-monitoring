@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable
 
 from app.metrics import MetricSample, first_matching, parse_prometheus_text
@@ -27,6 +27,9 @@ class CollectorStatus:
     latency_ms: int = 0
 
 
+# Keep the V8.17 exporter responsibilities and collection cadence. V9 only
+# consumes the exporter output differently; it does not replace the QNAP data
+# acquisition paths with model-specific logic.
 DEFAULT_TARGETS = [
     CollectorTarget("qnap", "http://127.0.0.1:9273/metrics", 10, 6.0),
     CollectorTarget("host", "http://127.0.0.1:9274/metrics", 30, 10.0),
@@ -38,9 +41,12 @@ DEFAULT_TARGETS = [
 
 
 def should_persist(sample: MetricSample) -> bool:
+    """Select Full-mode history metrics without changing exporter acquisition."""
     name = sample.name
     if name.endswith(("_build_info", "_last_success_timestamp_seconds", "_sample_timestamp_seconds")):
         return False
+    # These are useful as current-state detail but create high-cardinality or
+    # counter-heavy history with little value in the V9 dashboard.
     if name in {
         "qnap_process_rss_bytes",
         "qnap_process_thread_count",
@@ -62,6 +68,7 @@ class CollectorManager:
         self._lock = asyncio.Lock()
         self._tasks: list[asyncio.Task] = []
         self.started_at = int(time.time())
+        self._counter_state: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[float, float]] = {}
 
     async def start(self) -> None:
         if self._tasks:
@@ -80,6 +87,37 @@ class CollectorManager:
         with urllib.request.urlopen(request, timeout=target.timeout) as response:
             return response.read().decode("utf-8", errors="replace")
 
+    def _derive_pcie_rates(self, samples: list[MetricSample], monotonic_now: float) -> list[MetricSample]:
+        """Convert V8.17 PCIe cumulative counters to display rates without changing acquisition.
+
+        The PCIe exporter still reads the same host sysfs counters. V8.17 used
+        Prometheus rate() in Grafana; V9 performs the equivalent delta/time
+        transform after scraping so realtime and Full history can use it.
+        """
+        rate_map = {
+            "qnap_pcie_nic_receive_bytes_total": ("qnap_pcie_nic_receive_bits_per_second", 8.0),
+            "qnap_pcie_nic_transmit_bytes_total": ("qnap_pcie_nic_transmit_bits_per_second", 8.0),
+            "qnap_pcie_storage_read_bytes_total": ("qnap_pcie_storage_read_bytes_per_second", 1.0),
+            "qnap_pcie_storage_write_bytes_total": ("qnap_pcie_storage_write_bytes_per_second", 1.0),
+        }
+        derived: list[MetricSample] = []
+        for item in samples:
+            spec = rate_map.get(item.name)
+            if not spec:
+                continue
+            key = (item.name, tuple(sorted(item.labels.items())))
+            previous = self._counter_state.get(key)
+            self._counter_state[key] = (item.value, monotonic_now)
+            if not previous:
+                continue
+            previous_value, previous_time = previous
+            elapsed = monotonic_now - previous_time
+            if elapsed <= 0 or item.value < previous_value:
+                continue
+            derived_name, multiplier = spec
+            derived.append(MetricSample(derived_name, dict(item.labels), (item.value - previous_value) * multiplier / elapsed))
+        return derived
+
     async def _loop(self, target: CollectorTarget) -> None:
         await asyncio.sleep(min(1.0, target.interval / 10))
         while True:
@@ -87,6 +125,8 @@ class CollectorManager:
             try:
                 text = await asyncio.to_thread(self._fetch_sync, target)
                 samples = parse_prometheus_text(text)
+                if target.name == "pcie":
+                    samples.extend(self._derive_pcie_rates(samples, time.monotonic()))
                 now = int(time.time())
                 async with self._lock:
                     for sample in samples:
@@ -120,73 +160,191 @@ class CollectorManager:
     async def summary(self) -> dict:
         samples = await self.snapshot()
 
+        def sample(name: str, labels: dict[str, str] | None = None) -> MetricSample | None:
+            return first_matching(samples, name, labels)
+
         def value(name: str, labels: dict[str, str] | None = None):
-            item = first_matching(samples, name, labels)
+            item = sample(name, labels)
             return item.value if item else None
 
+        def named_samples(name: str) -> list[MetricSample]:
+            return [item for item in samples if item.name == name]
+
+        # V8.17 memory source and semantics: qnap-host-memory.sh through the
+        # host Telegraf exporter. Labels identify QTS / QuTS hero mode.
+        memory_probe = sample("qnap_host_memory_total")
+        memory = {
+            "percent": value("qnap_host_memory_used_percent"),
+            "used_bytes": value("qnap_host_memory_used"),
+            "available_bytes": value("qnap_host_memory_available"),
+            "total_bytes": value("qnap_host_memory_total"),
+            "mode": memory_probe.labels.get("mode", "") if memory_probe else "",
+            "platform": memory_probe.labels.get("platform", "") if memory_probe else "",
+        }
+
+        # V8.17 storage overview source. Do not substitute qnap_host_disk_* for
+        # these values: shared-folder summary intentionally deduplicates pools
+        # and nested shares using the legacy QNAP-compatible scanner.
+        storage_total = sample("qnap_shared_folder_summary_total_bytes", {"volume": "all"})
+        storage_detecting = sample("qnap_shared_folder_summary_total_bytes", {"volume": "detecting"})
+        storage_probe = storage_total or storage_detecting
+        storage_ready = bool(storage_total and storage_total.value > 0)
+        storage = {
+            "ready": storage_ready,
+            "state": "ready" if storage_ready else "detecting",
+            "total_bytes": value("qnap_shared_folder_summary_total_bytes", {"volume": "all"}),
+            "used_bytes": value("qnap_shared_folder_summary_used_bytes", {"volume": "all"}),
+            "free_bytes": value("qnap_shared_folder_summary_free_bytes", {"volume": "all"}),
+            "used_percent": value("qnap_shared_folder_summary_used_percent", {"volume": "all"}),
+            "share_count": value("qnap_shared_folder_summary_share_count", {"volume": "all"}),
+            "failed_count": value("qnap_shared_folder_summary_failed_count", {"volume": "all"}),
+            "scan_success": value("qnap_shared_folder_summary_scan_success", {"volume": "all"}),
+            "scan_timestamp": value("qnap_shared_folder_summary_scan_timestamp_seconds", {"volume": "all"}),
+            "volume": storage_probe.labels.get("volume", "") if storage_probe else "",
+        }
+
+        shared_folders = []
+        total_for_ratio = float(storage.get("total_bytes") or 0)
+        for item in named_samples("qnap_shared_folder_usage_size_bytes"):
+            row = dict(item.labels)
+            row["size_bytes"] = item.value
+            row["percent_of_total"] = (item.value * 100.0 / total_for_ratio) if total_for_ratio > 0 else None
+            shared_folders.append(row)
+        shared_folders.sort(key=lambda row: float(row.get("size_bytes") or 0), reverse=True)
+
+        disk_inventory = []
+        for item in named_samples("qnap_disk_inventory_capacity_bytes"):
+            row = dict(item.labels)
+            row["capacity_bytes"] = item.value
+            disk_inventory.append(row)
+        disk_inventory.sort(key=lambda row: str(row.get("disk_id", "")))
+
         disks = [
-            {"temperature": sample.value, **sample.labels}
-            for sample in samples
-            if sample.name == "qnap_disk_temperature_celsius" and sample.value > 0
+            {"temperature": item.value, **item.labels}
+            for item in named_samples("qnap_disk_temperature_celsius")
+            if item.value > 0
         ]
+        disks.sort(key=lambda row: str(row.get("disk_id", "")))
+
         fans = [
-            {"rpm": sample.value, **sample.labels}
-            for sample in samples
-            if sample.name == "qnap_fan_speed_rpm" and sample.value > 0
+            {"rpm": item.value, **item.labels}
+            for item in named_samples("qnap_fan_speed_rpm")
+            if item.value > 0
         ]
+        fans.sort(key=lambda row: (row.get("fan_type", ""), row.get("fan_name", ""), row.get("fan_uid", "")))
+
+        # Restore V8.17 process columns: CPU, memory %, RSS, thread count and
+        # the exporter-provided user/state/command labels.
+        process_metric_fields = {
+            "qnap_process_cpu_percent": "cpu_percent",
+            "qnap_process_memory_percent": "memory_percent",
+            "qnap_process_rss_bytes": "rss_bytes",
+            "qnap_process_thread_count": "thread_count",
+        }
         processes: dict[tuple[str, str], dict] = {}
-        for sample in samples:
-            if sample.name not in {"qnap_process_cpu_percent", "qnap_process_memory_percent"}:
+        for item in samples:
+            field = process_metric_fields.get(item.name)
+            if not field:
                 continue
-            key = (sample.labels.get("pid", ""), sample.labels.get("process", ""))
-            row = processes.setdefault(key, dict(sample.labels))
-            if sample.name.endswith("cpu_percent"):
-                row["cpu_percent"] = sample.value
-            else:
-                row["memory_percent"] = sample.value
+            key = (item.labels.get("pid", ""), item.labels.get("process", ""))
+            row = processes.setdefault(key, dict(item.labels))
+            row[field] = item.value
         process_rows = sorted(processes.values(), key=lambda row: float(row.get("cpu_percent", 0)), reverse=True)
 
+        system_info = sample("qnap_host_system_info")
+        network_info = sample("qnap_host_network_primary_info")
+        network = {
+            "rx_bps": value("qnap_host_network_primary_receive_bytes_per_second"),
+            "tx_bps": value("qnap_host_network_primary_transmit_bytes_per_second"),
+            "speed_mbps": value("qnap_host_network_primary_speed_mbps"),
+            "counter_available": value("qnap_host_network_primary_counter_available"),
+            "interface": "",
+            "alias": "",
+            "interface_type": "",
+            "link_state": "",
+        }
+        if network_info:
+            for key in ("interface", "alias", "interface_type", "link_state"):
+                network[key] = network_info.labels.get(key, "")
+
+        pcie_devices = []
+        for item in named_samples("qnap_pcie_device_snapshot_present"):
+            if item.value <= 0 or item.labels.get("is_expansion") != "1":
+                continue
+            pcie_devices.append(dict(item.labels))
+        pcie_devices.sort(key=lambda row: (row.get("slot", ""), row.get("category", ""), row.get("model", "")))
+
         hardware = []
-        for sample in samples:
-            lowered = sample.name.lower()
+        for item in samples:
+            lowered = item.name.lower()
             if not any(token in lowered for token in ("pcie", "gpu", "nvme")):
                 continue
             if any(token in lowered for token in ("collector_up", "build_info", "last_success")):
                 continue
-            if sample.value == 0 and sample.name.endswith(("_present", "_up")):
+            if item.value == 0 and item.name.endswith(("_present", "_up")):
                 continue
-            hardware.append({"metric": sample.name, "value": sample.value, "labels": sample.labels})
-        hardware = hardware[:40]
+            hardware.append({"metric": item.name, "value": item.value, "labels": item.labels})
+        hardware.sort(key=lambda row: (row["metric"], row["labels"].get("slot", ""), row["labels"].get("model", "")))
+
+        collector_payload = {
+            name: {
+                "ok": state.ok,
+                "last_success": state.last_success,
+                "last_error": state.last_error,
+                "sample_count": state.sample_count,
+                "latency_ms": state.latency_ms,
+            }
+            for name, state in self.status.items()
+        }
+        core_collectors_ok = all(self.status[name].ok for name in ("qnap", "host", "realtime"))
+
+        cpu_percent = value("qnap_host_cpu_usage_percent", {"cpu": "total"})
+        system_temperature = value("qnap_system_system_temperature_celsius")
+        cpu_temperature = value("qnap_system_cpu_temperature_celsius")
+        uptime_seconds = value("qnap_host_system_uptime_seconds")
 
         return {
-            "cpu_percent": value("qnap_host_cpu_usage_percent", {"cpu": "total"}),
-            "memory_percent": value("qnap_host_memory_used_percent"),
-            "memory_used_bytes": value("qnap_host_memory_used"),
-            "memory_total_bytes": value("qnap_host_memory_total"),
-            "network_rx_bps": value("qnap_host_network_primary_receive_bytes_per_second"),
-            "network_tx_bps": value("qnap_host_network_primary_transmit_bytes_per_second"),
-            "network_interface_mbps": value("qnap_host_network_primary_speed_mbps"),
-            "storage_used_percent": value("qnap_host_disk_used_percent"),
-            "storage_used_bytes": value("qnap_host_disk_used"),
-            "storage_total_bytes": value("qnap_host_disk_total"),
-            "system_temperature": value("qnap_system_system_temperature_celsius"),
-            "cpu_temperature": value("qnap_system_cpu_temperature_celsius"),
-            "uptime_seconds": value("qnap_host_system_uptime_seconds"),
+            "cpu_percent": cpu_percent,
             "load1": value("qnap_host_system_load1"),
+            "load5": value("qnap_host_system_load5"),
+            "load15": value("qnap_host_system_load15"),
+            "memory": memory,
+            # Compatibility keys used by the first V9 frontend/API clients.
+            "memory_percent": memory["percent"],
+            "memory_used_bytes": memory["used_bytes"],
+            "memory_available_bytes": memory["available_bytes"],
+            "memory_total_bytes": memory["total_bytes"],
+            "network": network,
+            "network_rx_bps": network["rx_bps"],
+            "network_tx_bps": network["tx_bps"],
+            "network_interface_mbps": network["speed_mbps"],
+            "storage": storage,
+            "storage_used_percent": storage["used_percent"],
+            "storage_used_bytes": storage["used_bytes"],
+            "storage_free_bytes": storage["free_bytes"],
+            "storage_total_bytes": storage["total_bytes"],
+            "storage_share_count": storage["share_count"],
+            "system_temperature": system_temperature,
+            "cpu_temperature": cpu_temperature,
+            "uptime_seconds": uptime_seconds,
+            "device": {
+                "hostname": system_info.labels.get("hostname", "") if system_info else "",
+                "model": system_info.labels.get("model", "") if system_info else "",
+            },
             "disks": disks,
+            "disk_inventory": disk_inventory,
+            "shared_folders": shared_folders,
             "fans": fans,
             "processes": process_rows[:15],
-            "hardware": hardware,
-            "collectors": {
-                name: {
-                    "ok": state.ok,
-                    "last_success": state.last_success,
-                    "last_error": state.last_error,
-                    "sample_count": state.sample_count,
-                    "latency_ms": state.latency_ms,
-                }
-                for name, state in self.status.items()
+            "pcie_devices": pcie_devices,
+            "hardware": hardware[:120],
+            "capabilities": {
+                "pcie": bool(pcie_devices),
+                "gpu": any("gpu" in item["metric"].lower() for item in hardware),
+                "nvme": any("nvme" in item["metric"].lower() or item["labels"].get("category", "").lower() == "storage" for item in hardware),
             },
+            "collectors": collector_payload,
+            "core_collectors_ok": core_collectors_ok,
             "sample_metric_count": len(samples),
             "server_time": int(time.time()),
         }
