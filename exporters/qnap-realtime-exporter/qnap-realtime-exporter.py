@@ -260,7 +260,7 @@ def _physical_interfaces(network):
         if ignored_interface(interface) or interface_type(interface) != "physical":
             continue
         state = interface_state(interface)
-        rows.append((0 if state == "up" else 1, _interface_sort_key(interface), interface))
+        rows.append((0 if _interface_connected(interface) else 1, _interface_sort_key(interface), interface))
     return [item[2] for item in sorted(rows)]
 
 
@@ -269,9 +269,89 @@ def _aggregate_interfaces(network):
     for interface in network:
         if ignored_interface(interface) or interface_type(interface) != "bond":
             continue
-        state = interface_state(interface)
-        rows.append((0 if state == "up" else 1, _interface_sort_key(interface), interface))
+        rows.append((0 if _interface_connected(interface) else 1, _interface_sort_key(interface), interface))
     return [item[2] for item in sorted(rows)]
+
+
+def _interface_connected(interface):
+    state = interface_state(interface)
+    carrier = read_text(os.path.join(interface_path(interface), "carrier")).strip()
+    if carrier == "1":
+        return True
+    if carrier == "0":
+        return False
+    return state in ("up", "unknown")
+
+
+def _bond_members(interface):
+    raw = read_text(os.path.join(interface_path(interface), "bonding", "slaves")).strip()
+    members = [item for item in raw.split() if item]
+    if members:
+        return members
+
+    proc_bond = os.path.join(PROC_ROOT, "net", "bonding", interface)
+    for line in read_text(proc_bond).splitlines():
+        if line.lower().startswith("slave interface:"):
+            member = line.split(":", 1)[1].strip()
+            if member:
+                members.append(member)
+    return members
+
+
+def _bond_mode(interface):
+    raw = read_text(os.path.join(interface_path(interface), "bonding", "mode")).strip()
+    if raw:
+        return raw
+    proc_bond = os.path.join(PROC_ROOT, "net", "bonding", interface)
+    for line in read_text(proc_bond).splitlines():
+        if line.lower().startswith("bonding mode:"):
+            return line.split(":", 1)[1].strip()
+    return ""
+
+
+def _lower_interfaces(interface):
+    path = interface_path(interface)
+    found = []
+    brif = os.path.join(path, "brif")
+    if os.path.isdir(brif):
+        try:
+            found.extend(os.listdir(brif))
+        except OSError:
+            pass
+    try:
+        entries = os.listdir(path)
+    except OSError:
+        entries = []
+    for entry in entries:
+        if entry.startswith("lower_") and len(entry) > 6:
+            found.append(entry[6:])
+    unique = []
+    for item in found:
+        if item and item not in unique:
+            unique.append(item)
+    return unique
+
+
+def _route_backing_candidates(interface, network, seen=None):
+    if not interface or interface not in network:
+        return []
+    seen = set() if seen is None else set(seen)
+    if interface in seen:
+        return []
+    seen.add(interface)
+
+    kind = interface_type(interface)
+    if kind in ("bond", "physical"):
+        return [interface] if _interface_connected(interface) else []
+
+    candidates = []
+    for child in _lower_interfaces(interface):
+        if child not in network:
+            continue
+        for candidate in _route_backing_candidates(child, network, seen):
+            if candidate not in candidates:
+                candidates.append(candidate)
+    return candidates
 
 
 def _network_rate(old, current, interface, interval):
@@ -283,18 +363,73 @@ def _network_rate(old, current, interface, interval):
     return rx, tx, max(0, rx - old_rx) / interval, max(0, tx - old_tx) / interval
 
 
+def _traffic_score(old, current, interface, interval):
+    _, _, rx_rate, tx_rate = _network_rate(old, current, interface, interval)
+    return rx_rate + tx_rate
+
+
+def _select_main_network_interface(old, current, interval):
+    network = current["network"]
+    route_interface = current.get("primary", "")
+    route_candidates = _route_backing_candidates(route_interface, network)
+
+    route_bonds = [
+        interface for interface in route_candidates
+        if interface_type(interface) == "bond" and _interface_connected(interface)
+    ]
+    if route_bonds:
+        selected = max(route_bonds, key=lambda name: _traffic_score(old, current, name, interval))
+        return selected, "link_aggregation"
+
+    route_physical = [
+        interface for interface in route_candidates
+        if interface_type(interface) == "physical" and _interface_connected(interface)
+    ]
+    if route_physical:
+        selected = max(route_physical, key=lambda name: _traffic_score(old, current, name, interval))
+        return selected, "physical_adapter"
+
+    if route_interface in network and _interface_connected(route_interface):
+        kind = interface_type(route_interface)
+        if kind == "bond":
+            return route_interface, "link_aggregation"
+        if kind == "physical":
+            return route_interface, "physical_adapter"
+
+    connected_bonds = [
+        interface for interface in _aggregate_interfaces(network)
+        if _interface_connected(interface)
+    ]
+    if connected_bonds:
+        selected = max(connected_bonds, key=lambda name: _traffic_score(old, current, name, interval))
+        return selected, "link_aggregation"
+
+    connected_physical = [
+        interface for interface in _physical_interfaces(network)
+        if _interface_connected(interface)
+    ]
+    if connected_physical:
+        selected = max(connected_physical, key=lambda name: _traffic_score(old, current, name, interval))
+        return selected, "physical_adapter"
+
+    if route_interface in network and not ignored_interface(route_interface):
+        return route_interface, "route_fallback"
+    return "", "no_connection"
+
+
 def network_lines(old, current, interval):
     namespace = current["namespace_source"]
     route_interface = current.get("primary", "")
+    route_kind = interface_type(route_interface) if route_interface else "none"
     physical = _physical_interfaces(current["network"])
     aggregates = _aggregate_interfaces(current["network"])
+    primary, selection = _select_main_network_interface(old, current, interval)
     lines = []
 
-    # QTS Resource Monitor exposes physical Adapters separately. qvs*, docker*,
-    # lxcbr* and veth* therefore do not become the main network metric anymore.
-    # Keep one compatibility primary metric for the V9 overview/history and emit
-    # all physical adapters as first-class series for the detail table.
-    primary = route_interface if route_interface in physical else (physical[0] if physical else route_interface)
+    membership = {}
+    for aggregate in aggregates:
+        for member in _bond_members(aggregate):
+            membership[member] = aggregate
 
     for index, interface in enumerate(physical, start=1):
         rx, tx, rx_rate, tx_rate = _network_rate(old, current, interface, interval)
@@ -302,13 +437,15 @@ def network_lines(old, current, interval):
         alias = interface_alias(interface)
         speed = interface_speed(interface)
         adapter = f"Adapter {index}"
+        aggregate = membership.get(interface, "")
         labels = (
             f'{{adapter="{adapter}",interface="{prom_escape(interface)}",source="proc",'
             f'namespace_source="{prom_escape(namespace)}"}}'
         )
         info = (
             f'{{adapter="{adapter}",interface="{prom_escape(interface)}",alias="{prom_escape(alias)}",'
-            f'interface_type="physical",link_state="{prom_escape(state)}"}}'
+            f'interface_type="physical",link_state="{prom_escape(state)}",'
+            f'aggregate="{prom_escape(aggregate)}"}}'
         )
         lines.extend([
             f"qnap_host_network_adapter_receive_bytes_per_second{labels} {rx_rate:.6f}",
@@ -316,7 +453,7 @@ def network_lines(old, current, interval):
             f"qnap_host_network_adapter_receive_bytes_total{labels} {rx}",
             f"qnap_host_network_adapter_transmit_bytes_total{labels} {tx}",
             f"qnap_host_network_adapter_speed_mbps{labels} {speed}",
-            f"qnap_host_network_adapter_link_up{labels} {1 if state == 'up' else 0}",
+            f"qnap_host_network_adapter_link_up{labels} {1 if _interface_connected(interface) else 0}",
             f"qnap_host_network_adapter_info{info} 1",
         ])
 
@@ -325,13 +462,19 @@ def network_lines(old, current, interval):
         state = interface_state(interface)
         alias = interface_alias(interface)
         speed = interface_speed(interface)
+        members = _bond_members(interface)
+        active_members = [member for member in members if _interface_connected(member)]
+        mode = _bond_mode(interface)
         labels = (
             f'{{interface="{prom_escape(interface)}",source="proc",aggregate_type="bond",'
             f'namespace_source="{prom_escape(namespace)}"}}'
         )
         info = (
             f'{{interface="{prom_escape(interface)}",alias="{prom_escape(alias)}",'
-            f'aggregate_type="bond",link_state="{prom_escape(state)}"}}'
+            f'aggregate_type="bond",link_state="{prom_escape(state)}",'
+            f'members="{prom_escape(",".join(members))}",active_members="{prom_escape(",".join(active_members))}",'
+            f'member_count="{len(members)}",active_member_count="{len(active_members)}",'
+            f'bond_mode="{prom_escape(mode)}"}}'
         )
         lines.extend([
             f"qnap_host_network_aggregate_receive_bytes_per_second{labels} {rx_rate:.6f}",
@@ -339,23 +482,29 @@ def network_lines(old, current, interval):
             f"qnap_host_network_aggregate_receive_bytes_total{labels} {rx}",
             f"qnap_host_network_aggregate_transmit_bytes_total{labels} {tx}",
             f"qnap_host_network_aggregate_speed_mbps{labels} {speed}",
+            f"qnap_host_network_aggregate_link_up{labels} {1 if _interface_connected(interface) else 0}",
             f"qnap_host_network_aggregate_info{info} 1",
         ])
 
-    route_kind = interface_type(route_interface) if route_interface else "none"
     lines.append(
         f'qnap_host_network_route_info{{route_interface="{prom_escape(route_interface or "none")}",'
-        f'interface_type="{prom_escape(route_kind)}"}} 1'
+        f'interface_type="{prom_escape(route_kind)}",selected_interface="{prom_escape(primary or "none")}",'
+        f'selection="{prom_escape(selection)}"}} 1'
     )
 
     if not primary or primary not in current["network"]:
+        base = (
+            f'{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",'
+            f'selection="no_connection"}}'
+        )
         return lines + [
-            f'qnap_host_network_primary_receive_bytes_per_second{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",selection="physical_adapter"}} 0',
-            f'qnap_host_network_primary_transmit_bytes_per_second{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",selection="physical_adapter"}} 0',
-            f'qnap_host_network_primary_receive_bytes_total{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",selection="physical_adapter"}} 0',
-            f'qnap_host_network_primary_transmit_bytes_total{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",selection="physical_adapter"}} 0',
-            f'qnap_host_network_primary_counter_available{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",selection="physical_adapter"}} 0',
-            f'qnap_host_network_summary_collector_up{{selection="physical_adapter",namespace_source="{prom_escape(namespace)}",primary_interface="none"}} 0',
+            f"qnap_host_network_primary_receive_bytes_per_second{base} 0",
+            f"qnap_host_network_primary_transmit_bytes_per_second{base} 0",
+            f"qnap_host_network_primary_receive_bytes_total{base} 0",
+            f"qnap_host_network_primary_transmit_bytes_total{base} 0",
+            f"qnap_host_network_primary_counter_available{base} 0",
+            f'qnap_host_network_primary_info{{interface="none",alias="none",adapter="none",interface_type="none",link_state="down",selection="no_connection",route_interface="{prom_escape(route_interface or "none")}",route_interface_type="{prom_escape(route_kind)}",members="",active_members="",member_count="0",active_member_count="0",bond_mode=""}} 1',
+            f'qnap_host_network_summary_collector_up{{selection="no_connection",namespace_source="{prom_escape(namespace)}",primary_interface="none"}} 0',
         ]
 
     rx, tx, rx_rate, tx_rate = _network_rate(old, current, primary, interval)
@@ -363,19 +512,25 @@ def network_lines(old, current, interval):
     alias = interface_alias(primary)
     kind = interface_type(primary)
     speed = interface_speed(primary)
-    link = 1 if state == "up" else 0
+    link = 1 if _interface_connected(primary) else 0
     adapter_index = physical.index(primary) + 1 if primary in physical else 0
-    adapter_name = f"Adapter {adapter_index}" if adapter_index else primary
+    adapter_name = f"Adapter {adapter_index}" if adapter_index else ("Link Aggregation" if kind == "bond" else primary)
+    members = _bond_members(primary) if kind == "bond" else []
+    active_members = [member for member in members if _interface_connected(member)]
+    mode = _bond_mode(primary) if kind == "bond" else ""
     base = (
         f'{{interface="{prom_escape(primary)}",source="proc",namespace_source="{prom_escape(namespace)}",'
-        f'selection="physical_adapter"}}'
+        f'selection="{prom_escape(selection)}"}}'
     )
     info = (
         f'{{interface="{prom_escape(primary)}",alias="{prom_escape(alias)}",adapter="{prom_escape(adapter_name)}",'
-        f'interface_type="{prom_escape(kind)}",link_state="{prom_escape(state)}"}}'
+        f'interface_type="{prom_escape(kind)}",link_state="{prom_escape(state)}",selection="{prom_escape(selection)}",'
+        f'route_interface="{prom_escape(route_interface or "none")}",route_interface_type="{prom_escape(route_kind)}",'
+        f'members="{prom_escape(",".join(members))}",active_members="{prom_escape(",".join(active_members))}",'
+        f'member_count="{len(members)}",active_member_count="{len(active_members)}",bond_mode="{prom_escape(mode)}"}}'
     )
     summary = (
-        f'{{selection="physical_adapter",namespace_source="{prom_escape(namespace)}",'
+        f'{{selection="{prom_escape(selection)}",namespace_source="{prom_escape(namespace)}",'
         f'primary_interface="{prom_escape(primary)}"}}'
     )
     lines.extend([
@@ -392,6 +547,7 @@ def network_lines(old, current, interval):
         f"qnap_host_network_summary_sample_interval_seconds{summary} {interval:.6f}",
     ])
     return lines
+
 
 def system_lines():
     uptime_fields = read_text(UPTIME_FILE).split()

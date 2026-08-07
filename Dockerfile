@@ -14,7 +14,7 @@ RUN npm install --no-audit --no-fund \
 FROM telegraf:${TELEGRAF_VERSION} AS telegraf
 
 FROM python:${PYTHON_VERSION}
-ARG APP_VERSION=9.0.0-alpha.4
+ARG APP_VERSION=9.0.0-alpha.5
 
 RUN apk add --no-cache \
       bash \

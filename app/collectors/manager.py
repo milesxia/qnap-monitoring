@@ -144,8 +144,25 @@ class CollectorManager:
         )
         return self._parse_memory_output(completed.stdout)
 
-    async def _merge_samples(self, samples: list[MetricSample]) -> None:
+    @staticmethod
+    def _is_dynamic_network_metric(name: str) -> bool:
+        return name.startswith((
+            "qnap_host_network_primary_",
+            "qnap_host_network_summary_",
+            "qnap_host_network_route_",
+            "qnap_host_network_adapter_",
+            "qnap_host_network_aggregate_",
+        ))
+
+    async def _merge_samples(self, samples: list[MetricSample], replace_network: bool = False) -> None:
         async with self._lock:
+            if replace_network:
+                stale_keys = [
+                    key for key, current in self.latest.items()
+                    if self._is_dynamic_network_metric(current.name)
+                ]
+                for key in stale_keys:
+                    del self.latest[key]
             for sample in samples:
                 key = (sample.name, tuple(sorted(sample.labels.items())))
                 self.latest[key] = sample
@@ -183,7 +200,7 @@ class CollectorManager:
             try:
                 realtime_text = await asyncio.to_thread(self._fetch_sync, realtime)
                 realtime_samples = parse_prometheus_text(realtime_text)
-                await self._merge_samples(realtime_samples)
+                await self._merge_samples(realtime_samples, replace_network=True)
                 now = int(time.time())
                 state = self.status["realtime"]
                 state.ok = True
@@ -263,10 +280,7 @@ class CollectorManager:
                 if target.name == "pcie":
                     samples.extend(self._derive_pcie_rates(samples, time.monotonic()))
                 now = int(time.time())
-                async with self._lock:
-                    for sample in samples:
-                        key = (sample.name, tuple(sorted(sample.labels.items())))
-                        self.latest[key] = sample
+                await self._merge_samples(samples, replace_network=(target.name == "realtime"))
                 elapsed = int((time.monotonic() - started) * 1000)
                 state = self.status[target.name]
                 state.ok = True
@@ -389,21 +403,49 @@ class CollectorManager:
         system_info = sample("qnap_host_system_info")
         network_info = sample("qnap_host_network_primary_info")
         network = {
-            "rx_bps": value("qnap_host_network_primary_receive_bytes_per_second"),
-            "tx_bps": value("qnap_host_network_primary_transmit_bytes_per_second"),
-            "speed_mbps": value("qnap_host_network_primary_speed_mbps"),
-            "counter_available": value("qnap_host_network_primary_counter_available"),
+            "rx_bps": None,
+            "tx_bps": None,
+            "speed_mbps": None,
+            "counter_available": None,
             "interface": "",
             "alias": "",
             "adapter_name": "",
             "interface_type": "",
             "link_state": "",
-            "selection": "physical_adapter",
+            "selection": "",
+            "route_interface": "",
+            "route_interface_type": "",
+            "members": "",
+            "active_members": "",
+            "member_count": 0,
+            "active_member_count": 0,
+            "bond_mode": "",
         }
         if network_info:
-            for key in ("interface", "alias", "interface_type", "link_state"):
+            primary_interface = network_info.labels.get("interface", "")
+            primary_filter = {"interface": primary_interface} if primary_interface else None
+            network["rx_bps"] = value("qnap_host_network_primary_receive_bytes_per_second", primary_filter)
+            network["tx_bps"] = value("qnap_host_network_primary_transmit_bytes_per_second", primary_filter)
+            network["speed_mbps"] = value("qnap_host_network_primary_speed_mbps", primary_filter)
+            network["counter_available"] = value("qnap_host_network_primary_counter_available", primary_filter)
+            for key in (
+                "interface", "alias", "interface_type", "link_state", "selection",
+                "route_interface", "route_interface_type", "members", "active_members", "bond_mode",
+            ):
                 network[key] = network_info.labels.get(key, "")
             network["adapter_name"] = network_info.labels.get("adapter", "")
+            for key in ("member_count", "active_member_count"):
+                try:
+                    network[key] = int(network_info.labels.get(key, "0") or 0)
+                except ValueError:
+                    network[key] = 0
+        else:
+            network["rx_bps"] = value("qnap_host_network_primary_receive_bytes_per_second")
+            network["tx_bps"] = value("qnap_host_network_primary_transmit_bytes_per_second")
+            network["speed_mbps"] = value("qnap_host_network_primary_speed_mbps")
+            network["counter_available"] = value("qnap_host_network_primary_counter_available")
+
+        network["is_aggregated"] = network.get("selection") == "link_aggregation" or network.get("interface_type") == "bond"
 
         network_adapters = []
         for item in named_samples("qnap_host_network_adapter_receive_bytes_per_second"):
@@ -416,6 +458,7 @@ class CollectorManager:
             info = sample("qnap_host_network_adapter_info", {"interface": interface})
             if info:
                 row.update(info.labels)
+            row["is_primary"] = interface == network.get("interface")
             network_adapters.append(row)
         network_adapters.sort(key=lambda row: (int(str(row.get("adapter", "0")).split()[-1]) if str(row.get("adapter", "")).split()[-1].isdigit() else 999, str(row.get("interface", ""))))
 
@@ -426,11 +469,13 @@ class CollectorManager:
             row["rx_bps"] = item.value
             row["tx_bps"] = value("qnap_host_network_aggregate_transmit_bytes_per_second", {"interface": interface})
             row["speed_mbps"] = value("qnap_host_network_aggregate_speed_mbps", {"interface": interface})
+            row["link_up"] = value("qnap_host_network_aggregate_link_up", {"interface": interface})
             info = sample("qnap_host_network_aggregate_info", {"interface": interface})
             if info:
                 row.update(info.labels)
+            row["is_primary"] = interface == network.get("interface")
             network_aggregates.append(row)
-        network_aggregates.sort(key=lambda row: str(row.get("interface", "")))
+        network_aggregates.sort(key=lambda row: (0 if row.get("is_primary") else 1, str(row.get("interface", ""))))
 
         pcie_devices = []
         for item in named_samples("qnap_pcie_device_snapshot_present"):

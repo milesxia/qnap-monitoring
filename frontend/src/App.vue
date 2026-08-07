@@ -472,6 +472,42 @@ function formatBytes(value) {
   return `${v.toFixed(i > 2 ? 2 : 1)} ${units[i]}`
 }
 function formatRate(value) { return value == null ? '—' : `${formatBytes(value)}/s` }
+function splitNetworkMembers(value) {
+  return String(value || '').split(',').map(item => item.trim()).filter(Boolean)
+}
+function networkPathLabel(network) {
+  if (!network?.interface || network.interface === 'none') return '未连通'
+  if (network.is_aggregated || network.selection === 'link_aggregation' || network.interface_type === 'bond') return '链路聚合'
+  if (network.interface_type === 'physical') return '物理 Adapter'
+  return '自动识别'
+}
+function networkMainLabel(network) {
+  if (!network?.interface || network.interface === 'none') return '未识别到连通通路'
+  if (network.is_aggregated || network.selection === 'link_aggregation' || network.interface_type === 'bond') {
+    return `链路聚合 · ${network.interface}`
+  }
+  const label = network.adapter_name || network.alias || network.interface
+  return label === network.interface ? network.interface : `${label} · ${network.interface}`
+}
+function networkLinkInfo(network) {
+  if (!network?.interface || network.interface === 'none') return '—'
+  const members = splitNetworkMembers(network.members)
+  if (network.is_aggregated || network.selection === 'link_aggregation' || network.interface_type === 'bond') {
+    const parts = []
+    if (members.length) parts.push(members.join(' + '))
+    if (network.bond_mode) parts.push(network.bond_mode)
+    parts.push(network.link_state || 'unknown')
+    return parts.join(' · ')
+  }
+  const parts = []
+  if (network.speed_mbps) parts.push(`${formatNumber(network.speed_mbps,0)} Mbps`)
+  parts.push(network.link_state || 'unknown')
+  return parts.join(' · ')
+}
+function networkAggregateMembers(row) {
+  const members = splitNetworkMembers(row?.members)
+  return members.length ? members.join(' + ') : '—'
+}
 function formatUptime(seconds) {
   if (seconds == null) return '—'
   const days = Math.floor(seconds / 86400)
@@ -601,9 +637,9 @@ onBeforeUnmount(() => {
           </article>
 
           <article class="overview-card">
-            <div class="overview-title"><span>网络流量</span><small>物理 Adapter</small></div>
+            <div class="overview-title"><span>网络流量</span><small>{{ networkPathLabel(summary?.network) }}</small></div>
             <strong>↓ {{ formatRate(summary?.network?.rx_bps) }}</strong>
-            <div class="kv-list"><div><span>当前上传</span><b>↑ {{ formatRate(summary?.network?.tx_bps) }}</b></div><div><span>主接口</span><b>{{ summary?.network?.adapter_name || summary?.network?.alias || summary?.network?.interface || '—' }} · {{ summary?.network?.interface || '—' }}</b></div><div><span>链路速率</span><b>{{ summary?.network?.speed_mbps ? `${formatNumber(summary.network.speed_mbps,0)} Mbps` : '—' }}</b></div></div>
+            <div class="kv-list"><div><span>当前上传</span><b>↑ {{ formatRate(summary?.network?.tx_bps) }}</b></div><div><span>当前通路</span><b>{{ networkMainLabel(summary?.network) }}</b></div><div><span>链路信息</span><b>{{ networkLinkInfo(summary?.network) }}</b></div></div>
           </article>
         </div>
 
@@ -614,11 +650,13 @@ onBeforeUnmount(() => {
           <section class="panel"><div class="panel-title"><h2>风扇转速趋势</h2><span>按实际检测结果动态显示</span></div><div ref="realtimeFanEl" class="chart"></div><div v-if="!summary?.fans?.length" class="empty overlay-empty">当前 NAS 未返回有效风扇 RPM</div></section>
         </div>
 
-        <section class="panel"><div class="panel-title"><h2>网络上传与下载趋势</h2><span>主物理 Adapter · 1 秒速率采样；qvs/docker/veth 不作为主网络</span></div><div ref="realtimeNetworkEl" class="chart"></div>
-          <div class="table-wrap"><table><thead><tr><th>QTS 对应</th><th>接口</th><th>状态</th><th>链路</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody>
-            <tr v-for="(row, i) in summary?.network_adapters || []" :key="`${row.interface}-${i}`"><td>{{ row.adapter || `Adapter ${i+1}` }}</td><td>{{ row.interface }}</td><td>{{ row.link_state || (row.link_up ? 'up' : 'down') }}</td><td>{{ row.speed_mbps ? `${formatNumber(row.speed_mbps,0)} Mbps` : '—' }}</td><td>↓ {{ formatRate(row.rx_bps) }}</td><td>↑ {{ formatRate(row.tx_bps) }}</td></tr>
-          </tbody></table></div><div v-if="!summary?.network_adapters?.length" class="empty">当前未识别到物理网络 Adapter，主网络将回退到可用接口。</div>
-          <details v-if="summary?.network_aggregates?.length" class="hardware-details"><summary>查看 Bond / Trunk 聚合接口</summary><div class="table-wrap"><table><thead><tr><th>聚合接口</th><th>状态</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody><tr v-for="(row, i) in summary.network_aggregates" :key="`${row.interface}-${i}`"><td>{{ row.interface }}</td><td>{{ row.link_state || '—' }}</td><td>↓ {{ formatRate(row.rx_bps) }}</td><td>↑ {{ formatRate(row.tx_bps) }}</td></tr></tbody></table></div></details>
+        <section class="panel"><div class="panel-title"><h2>网络上传与下载趋势</h2><span>{{ networkMainLabel(summary?.network) }} · 自动识别当前连通通路</span></div><div ref="realtimeNetworkEl" class="chart"></div>
+          <div v-if="summary?.network_aggregates?.length" class="table-wrap"><table><thead><tr><th>角色</th><th>聚合接口</th><th>状态</th><th>聚合模式</th><th>成员</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody>
+            <tr v-for="(row, i) in summary.network_aggregates" :key="`${row.interface}-${i}`"><td>{{ row.is_primary ? '主通路' : '聚合接口' }}</td><td>{{ row.interface }}</td><td>{{ row.link_state || (row.link_up ? 'up' : 'down') }}</td><td>{{ row.bond_mode || '—' }}</td><td>{{ networkAggregateMembers(row) }}</td><td>↓ {{ formatRate(row.rx_bps) }}</td><td>↑ {{ formatRate(row.tx_bps) }}</td></tr>
+          </tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th>QTS 对应</th><th>物理接口</th><th>状态</th><th>所属聚合</th><th>链路</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody>
+            <tr v-for="(row, i) in summary?.network_adapters || []" :key="`${row.interface}-${i}`"><td>{{ row.adapter || `Adapter ${i+1}` }}</td><td>{{ row.interface }}</td><td>{{ row.link_state || (row.link_up ? 'up' : 'down') }}</td><td>{{ row.aggregate || '—' }}</td><td>{{ row.speed_mbps ? `${formatNumber(row.speed_mbps,0)} Mbps` : '—' }}</td><td>↓ {{ formatRate(row.rx_bps) }}</td><td>↑ {{ formatRate(row.tx_bps) }}</td></tr>
+          </tbody></table></div><div v-if="!summary?.network_adapters?.length && !summary?.network_aggregates?.length" class="empty">当前未识别到可用网络通路。</div>
         </section>
 
         <div class="section-label"><h2>硬盘与存储</h2><span>保持 V8.17 的宿主机、SNMP 与共享目录扫描来源</span></div>
