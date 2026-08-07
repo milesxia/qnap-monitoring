@@ -469,12 +469,18 @@ function formatAxis(value, unit) {
   return formatCompact(value)
 }
 
+function isMobileChartViewport() {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
+}
+
 function lineOption(series, unit, { min = null, max = null } = {}) {
   const chartText = chartCssVar('--chart-text', '#94a3b8')
   const chartGrid = chartCssVar('--chart-grid', '#1e293b')
+  const mobile = isMobileChartViewport()
+  const chartFontSize = mobile ? 13 : 12
   const yAxis = {
     type: 'value',
-    axisLabel: { color: chartText, formatter: value => formatAxis(value, unit) },
+    axisLabel: { color: chartText, fontSize: chartFontSize, formatter: value => formatAxis(value, unit) },
     splitLine: { lineStyle: { color: chartGrid } },
   }
   if (min != null) yAxis.min = min
@@ -482,9 +488,9 @@ function lineOption(series, unit, { min = null, max = null } = {}) {
   return {
     animation: false,
     tooltip: { trigger: 'axis' },
-    legend: { type: 'scroll', textStyle: { color: chartText }, top: 3 },
-    grid: { left: 58, right: 22, top: 48, bottom: 36 },
-    xAxis: { type: 'time', axisLabel: { color: chartText }, splitLine: { show: false } },
+    legend: { type: 'scroll', textStyle: { color: chartText, fontSize: chartFontSize }, top: mobile ? 5 : 3 },
+    grid: { left: mobile ? 62 : 58, right: mobile ? 12 : 22, top: mobile ? 54 : 48, bottom: mobile ? 42 : 36 },
+    xAxis: { type: 'time', axisLabel: { color: chartText, fontSize: chartFontSize, hideOverlap: true }, splitLine: { show: false } },
     yAxis,
     series: series.map(item => ({
       name: item.name,

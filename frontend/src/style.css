@@ -720,3 +720,306 @@ td { color: #cbd5e1; max-width: 360px; overflow: hidden; text-overflow: ellipsis
   .form-grid, .form-grid.password { grid-template-columns: 1fr; }
 }
 
+/* V9 alpha.7 mobile single-column optimization */
+@media (max-width: 640px) {
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { font-size: 15px; line-height: 1.5; }
+
+  /* Mobile is a dedicated single-column view, not a compressed desktop grid. */
+  .content,
+  :root[data-density="compact"] .content,
+  :root[data-density="spacious"] .content {
+    width: 100%;
+    padding: 14px 12px 34px;
+    gap: 14px;
+  }
+
+  .overview-grid,
+  :root[data-density="compact"] .overview-grid,
+  :root[data-density="spacious"] .overview-grid,
+  .grid-2,
+  :root[data-density="compact"] .grid-2,
+  :root[data-density="spacious"] .grid-2,
+  .cards.four,
+  .cards.three,
+  .collector-grid,
+  .hardware-grid,
+  .pcie-chart-grid,
+  .settings-tabs,
+  .settings-responsive-grid,
+  .settings-choice-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .overview-grid,
+  .grid-2,
+  .cards,
+  .collector-grid,
+  .hardware-grid,
+  .pcie-chart-grid,
+  .settings-tabs,
+  .settings-responsive-grid,
+  .settings-choice-grid { gap: 12px; }
+
+  .overview-card,
+  :root[data-density="compact"] .overview-card,
+  :root[data-density="spacious"] .overview-card {
+    width: 100%;
+    min-height: 0;
+    padding: 18px 16px;
+  }
+  .overview-title {
+    min-height: 0;
+    margin-bottom: 14px;
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  .overview-title small { font-size: 12px; }
+  .overview-card > strong,
+  :root[data-skin="wallboard"] .overview-card > strong {
+    display: block;
+    font-size: 29px;
+    line-height: 1.15;
+    letter-spacing: -.02em;
+    margin-bottom: 15px;
+  }
+  .kv-list { gap: 11px; }
+  .kv-list > div {
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 3px;
+  }
+  .kv-list span {
+    font-size: 13px;
+    line-height: 1.35;
+    white-space: normal;
+  }
+  .kv-list strong {
+    width: 100%;
+    font-size: 15px;
+    line-height: 1.45;
+    text-align: left;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .panel,
+  :root[data-density="compact"] .panel,
+  :root[data-density="spacious"] .panel {
+    width: 100%;
+    padding: 16px 14px;
+  }
+  .panel-title {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 5px 10px;
+    margin-bottom: 14px;
+  }
+  .panel-title h2 { font-size: 16px; line-height: 1.4; }
+  .panel-title span {
+    width: 100%;
+    margin-left: 0;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .subpanel { padding: 14px 12px; }
+  .subpanel .panel-title h3 { font-size: 15px; }
+
+  :root,
+  :root[data-density="compact"],
+  :root[data-density="spacious"] {
+    --alpha7-overview-min: 100%;
+    --alpha7-split-min: 100%;
+    --alpha7-chart-min: 320px;
+    --alpha7-chart-fluid: 92vw;
+    --alpha7-chart-max: 390px;
+    --alpha7-history-min: 350px;
+    --alpha7-history-fluid: 100vw;
+    --alpha7-history-max: 430px;
+  }
+  .chart,
+  :root[data-density] .chart,
+  .compact-chart,
+  :root[data-density] .compact-chart {
+    min-height: 320px;
+    height: clamp(320px, 92vw, 390px);
+  }
+  .history-chart,
+  :root[data-density] .history-chart,
+  :root[data-density] .history-chart.compact {
+    min-height: 350px;
+    height: clamp(350px, 100vw, 430px);
+  }
+
+  .mode-info {
+    align-items: flex-start;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .mode-info strong { font-size: 14px; }
+  .sample-stamp {
+    width: 100%;
+    margin-left: 0;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .section-label {
+    margin: 12px 0 0;
+    font-size: 14px;
+    line-height: 1.4;
+    letter-spacing: .04em;
+  }
+  .section-label h2 { font-size: 18px; line-height: 1.35; }
+  .section-label span { font-size: 12px; line-height: 1.45; }
+
+  .topbar {
+    min-height: 0;
+    padding: 11px 12px;
+    gap: 10px;
+  }
+  .topbar-brand { width: 100%; }
+  .brand-mark.small { width: 42px; height: 42px; flex: 0 0 42px; }
+  .topbar-brand h1 { max-width: none; font-size: 18px; line-height: 1.25; }
+  .topbar-brand p { display: none; }
+  .top-actions {
+    width: 100%;
+    gap: 7px;
+    overflow-x: auto;
+    justify-content: flex-start;
+    padding-bottom: 1px;
+    scrollbar-width: none;
+  }
+  .top-actions::-webkit-scrollbar { display: none; }
+  .top-nav-button,
+  .settings-button,
+  .core-refresh-button {
+    min-height: 44px;
+    flex: 0 0 auto;
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+  .settings-icon, .refresh-icon { font-size: 18px; }
+
+  .warning-banner {
+    margin: 12px 12px 0;
+    padding: 13px 14px;
+    align-items: stretch;
+    flex-direction: column;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .warning-banner button { width: 100%; min-height: 44px; }
+
+  .history-head {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .history-head h2 { font-size: 18px; }
+  .history-head p { font-size: 13px; line-height: 1.5; }
+  .history-head .filters {
+    width: 100%;
+    min-width: 0;
+    margin-left: 0;
+    flex-direction: column;
+  }
+
+  .settings-center-head { gap: 10px; }
+  .settings-heading h2 { font-size: 22px; }
+  .settings-heading p { font-size: 13px; line-height: 1.5; }
+  .settings-user strong { font-size: 14px; }
+  .settings-user small { font-size: 12px; }
+  .settings-tabs > button {
+    min-height: 62px;
+    padding: 13px 14px;
+  }
+  .settings-tabs strong { font-size: 14px; }
+  .settings-tabs small { font-size: 12px; line-height: 1.45; }
+  .settings-choice-card {
+    grid-template-columns: 64px minmax(0, 1fr) 20px;
+    min-height: 72px;
+    padding: 12px;
+  }
+  .settings-choice-card strong { font-size: 14px; }
+  .settings-choice-card small { font-size: 12px; line-height: 1.45; }
+  .skin-preview.large { width: 64px; height: 46px; }
+  .settings-segmented { grid-template-columns: 1fr; }
+  .settings-segmented button { min-height: 44px; font-size: 14px; }
+  .layout-choice-list button { min-height: 56px; padding: 12px 13px; }
+  .layout-choice-list button strong { font-size: 14px; }
+  .layout-choice-list button small { font-size: 12px; line-height: 1.45; }
+  .settings-reset-panel { align-items: stretch; flex-direction: column; }
+  .settings-reset-panel > button { width: 100%; min-height: 44px; }
+
+  label { font-size: 14px; }
+  input, select {
+    min-height: 46px;
+    padding: 11px 12px;
+    font-size: 16px;
+  }
+  .primary, .ghost, .danger { min-height: 44px; font-size: 14px; }
+  .form-grid, .form-grid.password { grid-template-columns: 1fr; }
+
+  .hardware-item {
+    min-height: 54px;
+    padding: 12px 13px;
+    align-items: flex-start;
+  }
+  .hardware-item span {
+    font-size: 13px;
+    line-height: 1.4;
+    white-space: normal;
+  }
+  .hardware-item strong { font-size: 15px; line-height: 1.4; }
+  .collector {
+    min-height: 58px;
+    padding: 12px 13px;
+    align-items: flex-start;
+  }
+  .collector strong { font-size: 14px; }
+  .collector small {
+    max-width: none;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: normal;
+  }
+  .list-row { padding: 13px 0; align-items: flex-start; }
+  .list-row strong { font-size: 14px; }
+  .list-row small { font-size: 12px; line-height: 1.4; white-space: normal; }
+  .list-row b { font-size: 16px; }
+  .muted, .legacy, .account-summary { font-size: 14px; }
+
+  /* Data tables keep readable type and scroll instead of being squeezed. */
+  .table-wrap {
+    width: calc(100% + 28px);
+    margin-inline: -14px;
+    padding-inline: 14px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  table { min-width: 680px; }
+  .wide-table { min-width: 920px; }
+  th, td,
+  :root[data-density="compact"] th,
+  :root[data-density="compact"] td,
+  :root[data-density="spacious"] th,
+  :root[data-density="spacious"] td {
+    padding: 12px 10px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .path-cell, .command-cell { max-width: 300px; }
+
+  .toast {
+    left: 12px;
+    right: 12px;
+    bottom: 14px;
+    padding: 13px 14px;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+}
+
