@@ -36,7 +36,7 @@ class Alpha4RealtimeTests(unittest.TestCase):
         self.assertAlmostEqual(values["qnap_host_cpu_iowait_percent"], 10.0, places=4)
         self.assertAlmostEqual(values["qnap_host_cpu_usage_including_iowait_percent"], 40.0, places=4)
 
-    def test_network_prefers_physical_adapters_and_keeps_bond_separate(self):
+    def test_network_prefers_link_aggregation_behind_qnap_switch(self):
         module = load_exporter()
         original_type = module.interface_type
         original_state = module.interface_state
@@ -79,7 +79,20 @@ class Alpha4RealtimeTests(unittest.TestCase):
             lines = module.network_lines(old, current, 1.0)
             text = "\n".join(lines)
 
-            self.assertIn('qnap_host_network_primary_receive_bytes_per_second{interface="eth0"', text)
+            # Alpha.5: qvs0 routes through the active Bond/Trunk, so the
+            # aggregate interface becomes the primary network path.
+            self.assertIn(
+                'qnap_host_network_primary_receive_bytes_per_second{interface="bond0",source="proc",namespace_source="host_pid1",selection="link_aggregation"} 4655.000000',
+                text,
+            )
+            self.assertIn(
+                'qnap_host_network_primary_transmit_bytes_per_second{interface="bond0",source="proc",namespace_source="host_pid1",selection="link_aggregation"} 40277.000000',
+                text,
+            )
+            self.assertIn(
+                'qnap_host_network_route_info{route_interface="qvs0",interface_type="qnap_switch",selected_interface="bond0",selection="link_aggregation"} 1',
+                text,
+            )
             self.assertIn('qnap_host_network_adapter_receive_bytes_per_second{adapter="Adapter 1",interface="eth0"', text)
             self.assertIn('qnap_host_network_adapter_receive_bytes_per_second{adapter="Adapter 2",interface="eth1"', text)
             self.assertIn('qnap_host_network_aggregate_receive_bytes_per_second{interface="bond0"', text)
