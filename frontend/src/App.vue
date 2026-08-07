@@ -1,6 +1,9 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import * as echarts from 'echarts'
+import MetricVisual from './components/MetricVisual.vue'
+import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS } from './dashboardTemplates.js'
+import './dashboardTemplates.css'
 
 const user = ref(null)
 const page = ref('dashboard')
@@ -43,6 +46,29 @@ const LAYOUTS = [
   { id: 'wide', name: '\u5bbd\u5c4f\u591a\u5217', description: '\u5927\u5c4f\u4e0a\u663e\u793a\u66f4\u591a\u5361\u7247\uff0c\u51cf\u5c11\u7eb5\u5411\u6eda\u52a8' },
   { id: 'focus', name: '\u9605\u8bfb\u4f18\u5148', description: '\u5361\u7247\u66f4\u5bbd\uff0c\u9002\u5408\u957f\u6587\u672c\u3001\u8868\u683c\u548c\u8fd1\u8ddd\u79bb\u67e5\u770b' },
 ]
+const OVERVIEW_CUSTOM_FIELDS = [
+  { key: 'cpu', label: 'CPU \u663e\u793a' },
+  { key: 'memory', label: '\u5185\u5b58\u663e\u793a' },
+  { key: 'temperature', label: '\u6e29\u5ea6\u663e\u793a' },
+  { key: 'fan', label: '\u98ce\u6247\u663e\u793a' },
+  { key: 'storage', label: '\u5b58\u50a8\u663e\u793a' },
+  { key: 'network', label: '\u7f51\u7edc\u663e\u793a' },
+]
+const CHART_CUSTOM_FIELDS = [
+  { key: 'cpuMemory', label: 'CPU / \u5185\u5b58\u8d8b\u52bf' },
+  { key: 'temperature', label: '\u6e29\u5ea6\u8d8b\u52bf' },
+  { key: 'fan', label: '\u98ce\u6247\u8d8b\u52bf' },
+  { key: 'network', label: '\u7f51\u7edc\u8d8b\u52bf' },
+  { key: 'storage', label: '\u5386\u53f2\u5b58\u50a8\u8d8b\u52bf' },
+  { key: 'pcie', label: 'PCIe \u8d8b\u52bf' },
+]
+const dashboardTemplate = ref(DEFAULT_TEMPLATE_ID)
+const templatePreview = ref('')
+const widgetOverrides = ref({})
+const chartOverrides = ref({})
+const customTemplates = ref([])
+let templatePreviewSnapshot = null
+
 const skin = ref('classic')
 const density = ref('standard')
 const layout = ref('auto')
@@ -89,6 +115,18 @@ const maxFanRpm = computed(() => Math.max(0, ...(summary.value?.fans || []).map(
 const currentSkin = computed(() => SKINS.find(item => item.id === skin.value) || SKINS[0])
 const currentDensity = computed(() => DENSITIES.find(item => item.id === density.value) || DENSITIES[1])
 const currentLayout = computed(() => LAYOUTS.find(item => item.id === layout.value) || LAYOUTS[0])
+const allDashboardTemplates = computed(() => [...DASHBOARD_TEMPLATES, ...customTemplates.value])
+const currentDashboardTemplate = computed(() => allDashboardTemplates.value.find(item => item.id === dashboardTemplate.value) || DASHBOARD_TEMPLATES.find(item => item.id === DEFAULT_TEMPLATE_ID) || DASHBOARD_TEMPLATES[0])
+const displayDashboardTemplate = computed(() => allDashboardTemplates.value.find(item => item.id === (templatePreview.value || dashboardTemplate.value)) || currentDashboardTemplate.value)
+const dashboardTemplateDirty = computed(() => {
+  const base = currentDashboardTemplate.value
+  if (!base) return false
+  return Object.keys(widgetOverrides.value || {}).length > 0
+    || Object.keys(chartOverrides.value || {}).length > 0
+    || skin.value !== base.skin
+    || density.value !== base.density
+    || layout.value !== base.layout
+})
 
 function appearanceStorageKey() {
   const identity = user.value?.id ?? user.value?.username ?? 'guest'
@@ -100,6 +138,7 @@ function applyAppearanceToDom() {
   root.dataset.skin = skin.value
   root.dataset.density = density.value
   root.dataset.layout = layout.value
+  root.dataset.dashboardTemplate = templatePreview.value || dashboardTemplate.value
 }
 
 function loadAppearance() {
@@ -107,6 +146,16 @@ function loadAppearance() {
   try {
     saved = JSON.parse(localStorage.getItem(appearanceStorageKey()) || 'null')
   } catch {}
+  customTemplates.value = Array.isArray(saved?.customTemplates)
+    ? saved.customTemplates.filter(item => item && item.id && item.visuals && item.charts)
+    : []
+  const availableTemplateIds = new Set([...DASHBOARD_TEMPLATES, ...customTemplates.value].map(item => item.id))
+  const savedTemplate = saved?.dashboardTemplate || saved?.template
+  dashboardTemplate.value = availableTemplateIds.has(savedTemplate) ? savedTemplate : DEFAULT_TEMPLATE_ID
+  templatePreview.value = ''
+  templatePreviewSnapshot = null
+  widgetOverrides.value = saved?.widgetOverrides && typeof saved.widgetOverrides === 'object' ? saved.widgetOverrides : {}
+  chartOverrides.value = saved?.chartOverrides && typeof saved.chartOverrides === 'object' ? saved.chartOverrides : {}
   const savedSkin = saved?.skin
   const savedDensity = saved?.density
   const savedLayout = saved?.layout
@@ -118,7 +167,15 @@ function loadAppearance() {
 
 function saveAppearance() {
   try {
-    localStorage.setItem(appearanceStorageKey(), JSON.stringify({ skin: skin.value, density: density.value, layout: layout.value }))
+    localStorage.setItem(appearanceStorageKey(), JSON.stringify({
+      skin: skin.value,
+      density: density.value,
+      layout: layout.value,
+      dashboardTemplate: dashboardTemplate.value,
+      widgetOverrides: widgetOverrides.value,
+      chartOverrides: chartOverrides.value,
+      customTemplates: customTemplates.value,
+    }))
   } catch {}
 }
 
@@ -156,13 +213,155 @@ async function setLayout(nextLayout) {
 }
 
 async function resetAppearance() {
-  skin.value = 'classic'
-  density.value = 'standard'
-  layout.value = 'auto'
+  await applyDashboardTemplate(DEFAULT_TEMPLATE_ID, false)
+  flash('\u5df2\u6062\u590d\u9ed8\u8ba4\u770b\u677f\u6a21\u677f')
+}
+
+function findDashboardTemplate(id) {
+  return allDashboardTemplates.value.find(item => item.id === id) || DASHBOARD_TEMPLATES.find(item => item.id === DEFAULT_TEMPLATE_ID) || DASHBOARD_TEMPLATES[0]
+}
+
+function effectiveOverviewMode(key) {
+  return widgetOverrides.value?.[key] || displayDashboardTemplate.value?.visuals?.[key] || 'number'
+}
+
+function effectiveChartMode(key) {
+  return chartOverrides.value?.[key] || displayDashboardTemplate.value?.charts?.[key] || 'line'
+}
+
+function overviewOptionsFor(key) {
+  if (key === 'network') return OVERVIEW_VISUAL_OPTIONS.filter(item => ['number', 'lcd'].includes(item.id))
+  return OVERVIEW_VISUAL_OPTIONS
+}
+
+async function setWidgetOverride(key, mode) {
+  if (!overviewOptionsFor(key).some(item => item.id === mode)) return
+  widgetOverrides.value = { ...widgetOverrides.value, [key]: mode }
+  templatePreview.value = ''
+  templatePreviewSnapshot = null
+  applyAppearanceToDom()
+  saveAppearance()
+  await refreshChartsForAppearance()
+}
+
+async function setChartOverride(key, mode) {
+  if (!CHART_VISUAL_OPTIONS.some(item => item.id === mode)) return
+  chartOverrides.value = { ...chartOverrides.value, [key]: mode }
+  templatePreview.value = ''
+  templatePreviewSnapshot = null
+  applyAppearanceToDom()
+  saveAppearance()
+  await refreshChartsForAppearance()
+}
+
+function resolvedVisuals() {
+  return Object.fromEntries(OVERVIEW_CUSTOM_FIELDS.map(item => [item.key, effectiveOverviewMode(item.key)]))
+}
+
+function resolvedCharts() {
+  return Object.fromEntries(CHART_CUSTOM_FIELDS.map(item => [item.key, effectiveChartMode(item.key)]))
+}
+
+async function previewDashboardTemplate(id) {
+  const template = findDashboardTemplate(id)
+  if (!template) return
+  if (!templatePreviewSnapshot) {
+    templatePreviewSnapshot = {
+      skin: skin.value,
+      density: density.value,
+      layout: layout.value,
+      dashboardTemplate: dashboardTemplate.value,
+      widgetOverrides: { ...(widgetOverrides.value || {}) },
+      chartOverrides: { ...(chartOverrides.value || {}) },
+    }
+  }
+  templatePreview.value = template.id
+  skin.value = template.skin
+  density.value = template.density
+  layout.value = template.layout
+  applyAppearanceToDom()
+  await refreshChartsForAppearance()
+}
+
+async function cancelDashboardTemplatePreview() {
+  if (!templatePreviewSnapshot) {
+    templatePreview.value = ''
+    applyAppearanceToDom()
+    return
+  }
+  skin.value = templatePreviewSnapshot.skin
+  density.value = templatePreviewSnapshot.density
+  layout.value = templatePreviewSnapshot.layout
+  dashboardTemplate.value = templatePreviewSnapshot.dashboardTemplate
+  widgetOverrides.value = { ...templatePreviewSnapshot.widgetOverrides }
+  chartOverrides.value = { ...templatePreviewSnapshot.chartOverrides }
+  templatePreview.value = ''
+  templatePreviewSnapshot = null
+  applyAppearanceToDom()
+  await refreshChartsForAppearance()
+}
+
+async function applyDashboardTemplate(id, announce = true) {
+  const template = findDashboardTemplate(id)
+  if (!template) return
+  dashboardTemplate.value = template.id
+  templatePreview.value = ''
+  templatePreviewSnapshot = null
+  widgetOverrides.value = {}
+  chartOverrides.value = {}
+  skin.value = template.skin
+  density.value = template.density
+  layout.value = template.layout
   applyAppearanceToDom()
   saveAppearance()
   skinMenuOpen.value = false
   await refreshChartsForAppearance()
+  if (announce) flash(`\u5df2\u5e94\u7528\u6a21\u677f\uff1a${template.name}`)
+}
+
+async function restoreDashboardTemplateDefaults() {
+  await applyDashboardTemplate(dashboardTemplate.value, false)
+  flash('\u5df2\u6062\u590d\u5f53\u524d\u6a21\u677f\u9ed8\u8ba4')
+}
+
+function saveCurrentAsCustomTemplate() {
+  const name = window.prompt('\u8bf7\u8f93\u5165\u81ea\u5b9a\u4e49\u6a21\u677f\u540d\u79f0')
+  if (!name?.trim()) return
+  const item = {
+    id: `custom-${Date.now()}`,
+    code: 'MY',
+    name: name.trim(),
+    description: '\u4ece\u5f53\u524d\u770b\u677f\u663e\u793a\u65b9\u5f0f\u4fdd\u5b58',
+    inspiration: '\u6211\u7684\u6a21\u677f',
+    preview: 'custom',
+    custom: true,
+    skin: skin.value,
+    density: density.value,
+    layout: layout.value,
+    visuals: resolvedVisuals(),
+    charts: resolvedCharts(),
+  }
+  customTemplates.value = [...customTemplates.value, item]
+  dashboardTemplate.value = item.id
+  widgetOverrides.value = {}
+  chartOverrides.value = {}
+  templatePreview.value = ''
+  templatePreviewSnapshot = null
+  applyAppearanceToDom()
+  saveAppearance()
+  flash(`\u5df2\u4fdd\u5b58\u6211\u7684\u6a21\u677f\uff1a${item.name}`)
+}
+
+async function deleteCustomTemplate(item) {
+  if (!item?.custom) return
+  if (!window.confirm(`\u786e\u8ba4\u5220\u9664\u81ea\u5b9a\u4e49\u6a21\u677f ${item.name}\uff1f`)) return
+  customTemplates.value = customTemplates.value.filter(template => template.id !== item.id)
+  if (dashboardTemplate.value === item.id) {
+    await applyDashboardTemplate(DEFAULT_TEMPLATE_ID, false)
+  } else {
+    saveAppearance()
+  }
+  flash('\u81ea\u5b9a\u4e49\u6a21\u677f\u5df2\u5220\u9664')
 }
 
 function chartCssVar(name, fallback) {
@@ -473,11 +672,16 @@ function isMobileChartViewport() {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 }
 
-function lineOption(series, unit, { min = null, max = null } = {}) {
+function lineOption(series, unit, { min = null, max = null, style = 'line' } = {}) {
   const chartText = chartCssVar('--chart-text', '#94a3b8')
   const chartGrid = chartCssVar('--chart-grid', '#1e293b')
   const mobile = isMobileChartViewport()
   const chartFontSize = mobile ? 13 : 12
+  const chartMode = CHART_VISUAL_OPTIONS.some(item => item.id === style) ? style : 'line'
+  const barMode = chartMode === 'bar'
+  const areaMode = chartMode === 'area'
+  const smoothMode = chartMode === 'smooth'
+  const stepMode = chartMode === 'step'
   const yAxis = {
     type: 'value',
     axisLabel: { color: chartText, fontSize: chartFontSize, formatter: value => formatAxis(value, unit) },
@@ -494,13 +698,21 @@ function lineOption(series, unit, { min = null, max = null } = {}) {
     yAxis,
     series: series.map(item => ({
       name: item.name,
-      type: 'line',
+      type: barMode ? 'bar' : 'line',
       showSymbol: false,
       connectNulls: true,
+      smooth: smoothMode,
+      step: stepMode ? 'middle' : false,
+      barMaxWidth: barMode ? (mobile ? 12 : 18) : undefined,
       data: item.data,
-      areaStyle: item.area ? { opacity: 0.05 } : undefined,
+      areaStyle: areaMode || (smoothMode && item.area) ? { opacity: areaMode ? 0.12 : 0.07 } : undefined,
+      lineStyle: barMode ? undefined : { width: smoothMode ? 2.5 : 2 },
     })),
   }
+}
+
+function styledLineOption(key, series, unit, options = {}) {
+  return lineOption(series, unit, { ...options, style: effectiveChartMode(key) })
 }
 
 function nestedRealtimeSeries(field) {
@@ -534,7 +746,7 @@ function pcieRealtimeSeries(metricNames) {
 
 function renderRealtimeCharts() {
   const cpuMemory = ensureChart('rt-cpu-memory', realtimeCpuMemoryEl.value)
-  cpuMemory?.setOption(lineOption([
+  cpuMemory?.setOption(styledLineOption('cpuMemory', [
     { name: 'CPU 使用率', data: realtimePoints.filter(p => p.cpu != null).map(p => [p.ts, p.cpu]), area: true },
     { name: '内存使用率', data: realtimePoints.filter(p => p.memory != null).map(p => [p.ts, p.memory]), area: true },
   ], '%', { min: 0, max: 100 }), true)
@@ -544,30 +756,30 @@ function renderRealtimeCharts() {
     { name: '系统温度', data: realtimePoints.filter(p => p.systemTemp != null).map(p => [p.ts, p.systemTemp]) },
     ...nestedRealtimeSeries('diskTemps'),
   ].filter(row => row.data.length)
-  ensureChart('rt-temperature', realtimeTemperatureEl.value)?.setOption(lineOption(temperatures, '°C'), true)
+  ensureChart('rt-temperature', realtimeTemperatureEl.value)?.setOption(styledLineOption('temperature', temperatures, '°C'), true)
 
   const fans = nestedRealtimeSeries('fanSpeeds')
-  ensureChart('rt-fan', realtimeFanEl.value)?.setOption(lineOption(fans, 'RPM', { min: 0 }), true)
+  ensureChart('rt-fan', realtimeFanEl.value)?.setOption(styledLineOption('fan', fans, 'RPM', { min: 0 }), true)
 
-  ensureChart('rt-network', realtimeNetworkEl.value)?.setOption(lineOption([
+  ensureChart('rt-network', realtimeNetworkEl.value)?.setOption(styledLineOption('network', [
     { name: '下载', data: realtimePoints.filter(p => p.networkRx != null).map(p => [p.ts, p.networkRx]), area: true },
     { name: '上传', data: realtimePoints.filter(p => p.networkTx != null).map(p => [p.ts, p.networkTx]), area: true },
   ], 'B/s', { min: 0 }), true)
 
-  ensureChart('rt-pcie-gpu', realtimePcieGpuEl.value)?.setOption(lineOption(pcieRealtimeSeries([
+  ensureChart('rt-pcie-gpu', realtimePcieGpuEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries([
     'qnap_pcie_gpu_utilization_percent', 'qnap_pcie_gpu_memory_usage_percent', 'qnap_pcie_gpu_encoder_percent', 'qnap_pcie_gpu_decoder_percent',
   ]), '%', { min: 0, max: 100 }), true)
-  ensureChart('rt-pcie-temperature', realtimePcieTemperatureEl.value)?.setOption(lineOption(pcieRealtimeSeries([
+  ensureChart('rt-pcie-temperature', realtimePcieTemperatureEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries([
     'qnap_pcie_gpu_temperature_celsius', 'qnap_pcie_sensor_temperature_celsius',
   ]), '°C'), true)
-  ensureChart('rt-pcie-fan', realtimePcieFanEl.value)?.setOption(lineOption(pcieRealtimeSeries(['qnap_pcie_gpu_fan_percent']), '%', { min: 0, max: 100 }), true)
-  ensureChart('rt-pcie-power', realtimePciePowerEl.value)?.setOption(lineOption(pcieRealtimeSeries([
+  ensureChart('rt-pcie-fan', realtimePcieFanEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries(['qnap_pcie_gpu_fan_percent']), '%', { min: 0, max: 100 }), true)
+  ensureChart('rt-pcie-power', realtimePciePowerEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries([
     'qnap_pcie_gpu_power_watts', 'qnap_pcie_sensor_power_watts',
   ]), 'W', { min: 0 }), true)
-  ensureChart('rt-pcie-nic', realtimePcieNicEl.value)?.setOption(lineOption(pcieRealtimeSeries([
+  ensureChart('rt-pcie-nic', realtimePcieNicEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries([
     'qnap_pcie_nic_receive_bits_per_second', 'qnap_pcie_nic_transmit_bits_per_second',
   ]), 'bit/s', { min: 0 }), true)
-  ensureChart('rt-pcie-storage', realtimePcieStorageEl.value)?.setOption(lineOption(pcieRealtimeSeries([
+  ensureChart('rt-pcie-storage', realtimePcieStorageEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries([
     'qnap_pcie_storage_read_bytes_per_second', 'qnap_pcie_storage_write_bytes_per_second',
   ]), 'B/s', { min: 0 }), true)
 }
@@ -581,17 +793,17 @@ function historySeries(group) {
 
 function renderHistoryCharts() {
   const groups = historyDashboard.value?.groups || {}
-  ensureChart('history-cpu-memory', historyCpuMemoryEl.value)?.setOption(lineOption(historySeries(groups.cpu_memory), '%', { min: 0, max: 100 }), true)
-  ensureChart('history-temperature', historyTemperatureEl.value)?.setOption(lineOption(historySeries(groups.temperatures), '°C'), true)
-  ensureChart('history-fan', historyFanEl.value)?.setOption(lineOption(historySeries(groups.fans), 'RPM', { min: 0 }), true)
-  ensureChart('history-network', historyNetworkEl.value)?.setOption(lineOption(historySeries(groups.network), 'B/s', { min: 0 }), true)
-  ensureChart('history-storage', historyStorageEl.value)?.setOption(lineOption(historySeries(groups.storage), '%', { min: 0, max: 100 }), true)
-  ensureChart('history-pcie-gpu', historyPcieGpuEl.value)?.setOption(lineOption(historySeries(groups.pcie_gpu), '%', { min: 0, max: 100 }), true)
-  ensureChart('history-pcie-temperature', historyPcieTemperatureEl.value)?.setOption(lineOption(historySeries(groups.pcie_temperature), '°C'), true)
-  ensureChart('history-pcie-fan', historyPcieFanEl.value)?.setOption(lineOption(historySeries(groups.pcie_fan_percent), '%', { min: 0, max: 100 }), true)
-  ensureChart('history-pcie-power', historyPciePowerEl.value)?.setOption(lineOption(historySeries(groups.pcie_power), 'W', { min: 0 }), true)
-  ensureChart('history-pcie-nic', historyPcieNicEl.value)?.setOption(lineOption(historySeries(groups.pcie_nic), 'bit/s', { min: 0 }), true)
-  ensureChart('history-pcie-storage', historyPcieStorageEl.value)?.setOption(lineOption(historySeries(groups.pcie_storage), 'B/s', { min: 0 }), true)
+  ensureChart('history-cpu-memory', historyCpuMemoryEl.value)?.setOption(styledLineOption('cpuMemory', historySeries(groups.cpu_memory), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-temperature', historyTemperatureEl.value)?.setOption(styledLineOption('temperature', historySeries(groups.temperatures), '°C'), true)
+  ensureChart('history-fan', historyFanEl.value)?.setOption(styledLineOption('fan', historySeries(groups.fans), 'RPM', { min: 0 }), true)
+  ensureChart('history-network', historyNetworkEl.value)?.setOption(styledLineOption('network', historySeries(groups.network), 'B/s', { min: 0 }), true)
+  ensureChart('history-storage', historyStorageEl.value)?.setOption(styledLineOption('storage', historySeries(groups.storage), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-pcie-gpu', historyPcieGpuEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_gpu), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-pcie-temperature', historyPcieTemperatureEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_temperature), '°C'), true)
+  ensureChart('history-pcie-fan', historyPcieFanEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_fan_percent), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-pcie-power', historyPciePowerEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_power), 'W', { min: 0 }), true)
+  ensureChart('history-pcie-nic', historyPcieNicEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_nic), 'bit/s', { min: 0 }), true)
+  ensureChart('history-pcie-storage', historyPcieStorageEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_storage), 'B/s', { min: 0 }), true)
 }
 
 function resizeCharts() { Object.values(charts).forEach(chart => chart?.resize()) }
@@ -763,7 +975,7 @@ onBeforeUnmount(() => {
         <button class="ghost" @click="openSettings('account')">去修改密码</button>
       </div>
 
-      <section v-if="page==='dashboard'" class="content">
+      <section v-if="page==='dashboard'" class="content dashboard-content">
         <div class="mode-info">
           <span class="status-dot" :class="recording ? 'recording' : 'lite'"></span>
           <strong>{{ recording ? 'Full：实时监控 + SQLite 历史记录' : 'Lite：完整实时监控，不新增历史数据' }}</strong>
@@ -772,45 +984,56 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="overview-grid">
-          <article class="overview-card">
+          <article class="overview-card overview-card--device">
             <div class="overview-title"><span>设备与采集</span><i class="status-dot" :class="summary?.core_collectors_ok ? 'recording':'error'"></i></div>
             <strong>{{ summary?.device?.model || 'QNAP NAS' }}</strong>
             <div class="kv-list"><div><span>核心采集</span><b>{{ summary?.core_collectors_ok ? '正常' : '异常/启动中' }}</b></div><div><span>运行时间</span><b>{{ formatUptime(summary?.uptime_seconds) }}</b></div><div><span>实时指标</span><b>{{ summary?.sample_metric_count || 0 }}</b></div></div>
           </article>
 
-          <article class="overview-card">
+          <article class="overview-card overview-card--compute">
             <div class="overview-title"><span>CPU 与内存</span></div>
-            <strong>CPU {{ formatNumber(summary?.cpu_percent) }}%</strong>
+            <div class="metric-visual-pair">
+              <MetricVisual :mode="effectiveOverviewMode('cpu')" label="CPU" :value="summary?.cpu_percent" :display="`${formatNumber(summary?.cpu_percent)}%`" />
+              <MetricVisual :mode="effectiveOverviewMode('memory')" label="MEM" :value="summary?.memory?.percent" :display="`${formatNumber(summary?.memory?.percent)}%`" />
+            </div>
             <div class="kv-list"><div><span>内存使用率</span><b>{{ formatNumber(summary?.memory?.percent) }}%</b></div><div><span>已用 / 总内存</span><b>{{ formatBytes(summary?.memory?.used_bytes) }} / {{ formatBytes(summary?.memory?.total_bytes) }}</b></div><div><span>可用内存</span><b>{{ formatBytes(summary?.memory?.available_bytes) }}</b></div></div>
           </article>
 
-          <article class="overview-card">
+          <article class="overview-card overview-card--thermal">
             <div class="overview-title"><span>温度与风扇</span></div>
-            <strong>CPU {{ formatNumber(summary?.cpu_temperature) }}°C</strong>
+            <div class="metric-visual-pair">
+              <MetricVisual :mode="effectiveOverviewMode('temperature')" label="CPU TEMP" :value="summary?.cpu_temperature" :max="100" :display="`${formatNumber(summary?.cpu_temperature)}\u00b0C`" />
+              <MetricVisual :mode="effectiveOverviewMode('fan')" label="FAN" :value="maxFanRpm" :max="Math.max(3000, maxFanRpm || 0)" :display="maxFanRpm ? `${Math.round(maxFanRpm)} RPM` : '\u2014'" />
+            </div>
             <div class="kv-list"><div><span>系统温度</span><b>{{ formatNumber(summary?.system_temperature) }}°C</b></div><div><span>硬盘最高温度</span><b>{{ maxDiskTemp ? `${formatNumber(maxDiskTemp)}°C` : '—' }}</b></div><div><span>最高风扇转速</span><b>{{ maxFanRpm ? `${Math.round(maxFanRpm)} RPM` : '—' }}</b></div></div>
           </article>
 
-          <article class="overview-card">
+          <article class="overview-card overview-card--storage">
             <div class="overview-title"><span>存储概览</span><small v-if="!storageReady">首次扫描中</small></div>
-            <strong>{{ storageReady ? `${formatNumber(summary?.storage?.used_percent)}%` : '检测中' }}</strong>
+            <div class="metric-visual-pair single">
+              <MetricVisual :mode="effectiveOverviewMode('storage')" label="STORAGE" :value="summary?.storage?.used_percent" :display="storageReady ? `${formatNumber(summary?.storage?.used_percent)}%` : '\u68c0\u6d4b\u4e2d'" />
+            </div>
             <div class="kv-list"><div><span>总容量</span><b>{{ formatBytes(summary?.storage?.total_bytes) }}</b></div><div><span>已用 / 剩余</span><b>{{ formatBytes(summary?.storage?.used_bytes) }} / {{ formatBytes(summary?.storage?.free_bytes) }}</b></div><div><span>共享文件夹</span><b>{{ summary?.storage?.share_count ?? '—' }}</b></div></div>
           </article>
 
-          <article class="overview-card">
+          <article class="overview-card overview-card--network">
             <div class="overview-title"><span>网络流量</span><small>{{ networkPathLabel(summary?.network) }}</small></div>
-            <strong>↓ {{ formatRate(summary?.network?.rx_bps) }}</strong>
+            <div class="metric-visual-pair">
+              <MetricVisual :mode="effectiveOverviewMode('network')" label="RX" :value="summary?.network?.rx_bps" :display="formatRate(summary?.network?.rx_bps)" />
+              <MetricVisual :mode="effectiveOverviewMode('network')" label="TX" :value="summary?.network?.tx_bps" :display="formatRate(summary?.network?.tx_bps)" />
+            </div>
             <div class="kv-list"><div><span>当前上传</span><b>↑ {{ formatRate(summary?.network?.tx_bps) }}</b></div><div><span>当前通路</span><b>{{ networkMainLabel(summary?.network) }}</b></div><div><span>链路信息</span><b>{{ networkLinkInfo(summary?.network) }}</b></div></div>
           </article>
         </div>
 
-        <section class="panel"><div class="panel-title"><h2>CPU 与内存使用率趋势</h2><span>Lite 浏览器缓存最近约 10 分钟</span></div><div ref="realtimeCpuMemoryEl" class="chart"></div></section>
+        <section class="panel dashboard-section dashboard-section--cpu"><div class="panel-title"><h2>CPU 与内存使用率趋势</h2><span>Lite 浏览器缓存最近约 10 分钟</span></div><div ref="realtimeCpuMemoryEl" class="chart"></div></section>
 
         <div class="grid-2">
           <section class="panel"><div class="panel-title"><h2>温度趋势</h2><span>CPU / 系统 / 实际硬盘</span></div><div ref="realtimeTemperatureEl" class="chart"></div></section>
           <section class="panel"><div class="panel-title"><h2>风扇转速趋势</h2><span>按实际检测结果动态显示</span></div><div ref="realtimeFanEl" class="chart"></div><div v-if="!summary?.fans?.length" class="empty overlay-empty">当前 NAS 未返回有效风扇 RPM</div></section>
         </div>
 
-        <section class="panel"><div class="panel-title"><h2>网络上传与下载趋势</h2><span>{{ networkMainLabel(summary?.network) }} · 自动识别当前连通通路</span></div><div ref="realtimeNetworkEl" class="chart"></div>
+        <section class="panel dashboard-section dashboard-section--network"><div class="panel-title"><h2>网络上传与下载趋势</h2><span>{{ networkMainLabel(summary?.network) }} · 自动识别当前连通通路</span></div><div ref="realtimeNetworkEl" class="chart"></div>
           <div v-if="summary?.network_aggregates?.length" class="table-wrap"><table><thead><tr><th>角色</th><th>聚合接口</th><th>状态</th><th>聚合模式</th><th>成员</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody>
             <tr v-for="(row, i) in summary.network_aggregates" :key="`${row.interface}-${i}`"><td>{{ row.is_primary ? '主通路' : '聚合接口' }}</td><td>{{ row.interface }}</td><td>{{ row.link_state || (row.link_up ? 'up' : 'down') }}</td><td>{{ row.bond_mode || '—' }}</td><td>{{ networkAggregateMembers(row) }}</td><td>↓ {{ formatRate(row.rx_bps) }}</td><td>↑ {{ formatRate(row.tx_bps) }}</td></tr>
           </tbody></table></div>
@@ -820,25 +1043,25 @@ onBeforeUnmount(() => {
         </section>
 
         <div class="section-label"><h2>硬盘与存储</h2><span>保持 V8.17 的宿主机、SNMP 与共享目录扫描来源</span></div>
-        <section class="panel"><div class="panel-title"><h2>硬盘信息与数据卷</h2><span>{{ summary?.disk_inventory?.length || 0 }} 块物理硬盘</span></div>
+        <section class="panel dashboard-section dashboard-section--storage"><div class="panel-title"><h2>硬盘信息与数据卷</h2><span>{{ summary?.disk_inventory?.length || 0 }} 块物理硬盘</span></div>
           <div class="table-wrap"><table><thead><tr><th>槽位</th><th>型号</th><th>容量</th><th>健康度</th><th>当前温度</th></tr></thead><tbody>
             <tr v-for="(disk, i) in summary?.disk_inventory || []" :key="`${disk.disk_id}-${i}`"><td>{{ disk.disk_id || i+1 }}</td><td>{{ disk.disk_model || '—' }}</td><td>{{ formatBytes(disk.capacity_bytes) }}</td><td>{{ diskHealth(disk.status) }}</td><td>{{ formatNumber((summary?.disks || []).find(t => String(t.disk_id)===String(disk.disk_id))?.temperature) }}°C</td></tr>
           </tbody></table></div><div v-if="!summary?.disk_inventory?.length" class="empty">硬盘清单正在通过原有 SNMP 任务识别，首次启动可能需要等待重试。</div>
         </section>
 
-        <section class="panel"><div class="panel-title"><h2>共享文件夹存储使用情况</h2><span>上次扫描：{{ formatTime(summary?.storage?.scan_timestamp) }}</span></div>
+        <section class="panel dashboard-section dashboard-section--shares"><div class="panel-title"><h2>共享文件夹存储使用情况</h2><span>上次扫描：{{ formatTime(summary?.storage?.scan_timestamp) }}</span></div>
           <div class="table-wrap"><table class="wide-table"><thead><tr><th>共享文件夹</th><th>占用空间</th><th>占总容量</th><th>计入已用</th><th>统计状态</th><th>实际路径</th></tr></thead><tbody>
             <tr v-for="(row, i) in summary?.shared_folders || []" :key="`${row.share}-${i}`"><td>{{ row.share }}</td><td>{{ formatBytes(row.size_bytes) }}</td><td>{{ formatNumber(row.percent_of_total,2) }}%</td><td>{{ row.included==='yes' ? '是' : '否' }}</td><td>{{ row.scan_state==='normal' ? '正常' : '异常' }}</td><td class="path-cell" :title="row.path">{{ row.path }}</td></tr>
           </tbody></table></div><div v-if="!summary?.shared_folders?.length" class="empty">共享文件夹首次扫描中；大容量 NAS 的首次 du 统计可能需要较长时间。</div>
         </section>
 
-        <section class="panel"><div class="panel-title"><h2>当前高负载进程（按 CPU 排序）</h2><span>Top {{ summary?.processes?.length || 0 }}</span></div>
+        <section class="panel dashboard-section dashboard-section--process"><div class="panel-title"><h2>当前高负载进程（按 CPU 排序）</h2><span>Top {{ summary?.processes?.length || 0 }}</span></div>
           <div class="table-wrap"><table class="wide-table"><thead><tr><th>进程</th><th>PID</th><th>用户</th><th>CPU</th><th>内存占比</th><th>常驻内存</th><th>线程</th><th>状态</th><th>命令摘要</th></tr></thead><tbody>
             <tr v-for="row in summary?.processes || []" :key="`${row.pid}-${row.process}`"><td>{{ row.process }}</td><td>{{ row.pid }}</td><td>{{ row.user }}</td><td>{{ formatNumber(row.cpu_percent) }}%</td><td>{{ formatNumber(row.memory_percent) }}%</td><td>{{ formatBytes(row.rss_bytes) }}</td><td>{{ formatNumber(row.thread_count,0) }}</td><td>{{ row.state }}</td><td class="command-cell" :title="row.command">{{ row.command }}</td></tr>
           </tbody></table></div>
         </section>
 
-        <section class="panel"><div class="panel-title"><h2>PCIe / GPU / NVMe</h2><span>只展示当前 NAS 实际检测到的能力</span></div>
+        <section class="panel dashboard-section dashboard-section--pcie"><div class="panel-title"><h2>PCIe / GPU / NVMe</h2><span>只展示当前 NAS 实际检测到的能力</span></div>
           <div class="table-wrap" v-if="summary?.pcie_devices?.length"><table><thead><tr><th>槽位</th><th>类型</th><th>设备</th><th>驱动</th><th>状态</th></tr></thead><tbody><tr v-for="(row, i) in summary.pcie_devices" :key="`${row.bdf}-${i}`"><td>{{ row.slot || '—' }}</td><td>{{ row.category || '—' }}</td><td>{{ row.model || '—' }}</td><td>{{ row.driver || '—' }}</td><td>{{ row.status || '—' }}</td></tr></tbody></table></div>
           <div v-else class="empty">当前 NAS 未识别到需要展示的 PCIe 扩展设备；该区域不会预设不存在的 GPU/NVMe。</div>
 
@@ -854,7 +1077,7 @@ onBeforeUnmount(() => {
           <details v-if="summary?.hardware?.length" class="hardware-details"><summary>展开扩展硬件实时指标（{{ summary.hardware.length }}）</summary><div class="hardware-grid"><div class="hardware-item" v-for="(item, i) in summary.hardware" :key="i"><span>{{ metricLabel(item) }}</span><strong>{{ formatNumber(item.value, 2) }}</strong></div></div></details>
         </section>
 
-        <section class="panel"><div class="panel-title"><h2>采集器状态</h2><span>{{ summary?.sample_metric_count || 0 }} 个实时指标</span></div>
+        <section class="panel dashboard-section dashboard-section--collectors"><div class="panel-title"><h2>采集器状态</h2><span>{{ summary?.sample_metric_count || 0 }} 个实时指标</span></div>
           <div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div>
         </section>
       </section>
@@ -891,7 +1114,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="settings-tabs">
-          <button type="button" :class="{ active: settingsSection==='appearance' }" @click="settingsSection='appearance'"><strong>外观与布局</strong><small>皮肤、密度、自适应布局</small></button>
+          <button type="button" :class="{ active: settingsSection==='appearance' }" @click="settingsSection='appearance'"><strong>个性化</strong><small>一键模板、组件、配色与布局</small></button>
           <button v-if="canOperate" type="button" :class="{ active: settingsSection==='system' }" @click="settingsSection='system'"><strong>设备与模式</strong><small>Lite / Full 与设备名</small></button>
           <button v-if="isAdmin" type="button" :class="{ active: settingsSection==='users' }" @click="settingsSection='users'"><strong>用户与权限</strong><small>Viewer / Operator / Admin</small></button>
           <button type="button" :class="{ active: settingsSection==='account' }" @click="settingsSection='account'"><strong>我的账号</strong><small>密码与退出登录</small></button>
@@ -900,8 +1123,42 @@ onBeforeUnmount(() => {
 
         <div v-if="settingsSection==='appearance'" class="settings-stack">
           <section class="panel">
-            <div class="panel-title"><h2>看板皮肤</h2><span>{{ currentSkin.name }}</span></div>
-            <p class="muted">皮肤只改变当前浏览器的显示效果，不改变任何采集与历史数据。</p>
+            <div class="dashboard-template-head">
+              <div>
+                <div class="panel-title"><h2>一键 Dashboard 模板</h2><span>{{ allDashboardTemplates.length }} 套</span></div>
+                <p class="muted">不想逐项设置时，直接选择整套视觉方案。会同时切换组件形态、趋势图形态、配色、密度与布局。</p>
+              </div>
+              <span class="dashboard-template-state" :class="{ dirty: dashboardTemplateDirty }">{{ displayDashboardTemplate?.code }} · {{ displayDashboardTemplate?.name }}{{ dashboardTemplateDirty ? ' · 已自定义' : '' }}</span>
+            </div>
+            <div class="dashboard-template-grid">
+              <article v-for="item in allDashboardTemplates" :key="item.id" class="dashboard-template-card" :class="{ active: dashboardTemplate===item.id && !templatePreview, previewing: templatePreview===item.id }">
+                <button type="button" class="dashboard-template-card__main" @click="previewDashboardTemplate(item.id)">
+                  <span class="dashboard-template-preview" :data-template-preview="item.preview || 'custom'"><i v-for="n in 6" :key="n"></i></span>
+                  <span class="dashboard-template-card__copy"><strong>{{ item.code }} {{ item.name }}</strong><small>{{ item.description }}</small></span>
+                  <span class="dashboard-template-card__meta"><b>{{ item.custom ? '我的模板' : '内置模板' }}</b><span>{{ item.inspiration }}</span></span>
+                </button>
+                <div class="dashboard-template-card__actions">
+                  <button type="button" class="primary" @click="applyDashboardTemplate(item.id)">一键应用</button>
+                  <button v-if="item.custom" type="button" class="danger delete-template" @click="deleteCustomTemplate(item)">删除</button>
+                </div>
+              </article>
+            </div>
+            <div v-if="templatePreview" class="template-preview-actions"><span>当前只是预览 {{ displayDashboardTemplate?.name }}，未写入浏览器偏好。</span><button type="button" class="primary" @click="applyDashboardTemplate(templatePreview)">应用预览</button><button type="button" class="ghost" @click="cancelDashboardTemplatePreview">取消预览</button></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-title"><h2>高级自定义</h2><span>基于 {{ currentDashboardTemplate.name }}</span></div>
+            <p class="muted">从整套模板开始，再单独改 CPU、内存、温度、风扇、存储、网络和趋势图的表现方式。</p>
+            <div class="dashboard-custom-grid">
+              <label v-for="field in OVERVIEW_CUSTOM_FIELDS" :key="field.key" class="dashboard-custom-field"><span>{{ field.label }}</span><select :value="effectiveOverviewMode(field.key)" @change="setWidgetOverride(field.key, $event.target.value)"><option v-for="option in overviewOptionsFor(field.key)" :key="option.id" :value="option.id">{{ option.name }}</option></select></label>
+              <label v-for="field in CHART_CUSTOM_FIELDS" :key="field.key" class="dashboard-custom-field"><span>{{ field.label }}</span><select :value="effectiveChartMode(field.key)" @change="setChartOverride(field.key, $event.target.value)"><option v-for="option in CHART_VISUAL_OPTIONS" :key="option.id" :value="option.id">{{ option.name }}</option></select></label>
+            </div>
+            <div class="dashboard-custom-actions"><button type="button" class="ghost" @click="restoreDashboardTemplateDefaults">恢复当前模板默认</button><button type="button" class="primary" @click="saveCurrentAsCustomTemplate">保存为我的模板</button></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-title"><h2>配色主题</h2><span>{{ currentSkin.name }}</span></div>
+            <p class="muted">配色主题只改变当前浏览器的显示效果，不改变任何采集与历史数据。</p>
             <div class="settings-choice-grid">
               <button v-for="item in SKINS" :key="item.id" type="button" class="settings-choice-card" :class="{ active: skin===item.id }" @click="setSkin(item.id)">
                 <span class="skin-preview large" :data-preview="item.id"></span>
