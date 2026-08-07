@@ -107,9 +107,9 @@
 .metric-gauge {
   position: relative;
   width: 128px;
-  min-height: 82px;
+  min-height: 94px;
   margin: 0 auto;
-  padding-top: 58px;
+  padding-top: 72px;
   text-align: center;
 }
 .metric-gauge__arc {
@@ -135,7 +135,7 @@
 .metric-gauge__needle {
   position: absolute;
   left: 63px;
-  top: 54px;
+  top: 63px;
   width: 47px;
   height: 2px;
   border-radius: 999px;
@@ -447,4 +447,19 @@
   .pcie-device-stat-grid span { font-size: 12px; }
   .pcie-device-stat-grid strong { font-size: 15px; }
   .pcie-device-no-metric { font-size: 13px; }
+}
+/* V9 alpha.10 - independent mobile performance visuals */
+.mobile-performance-grid { display: none; }
+@media (max-width: 640px) {
+  .desktop-performance-visuals { display: none !important; }
+  .mobile-performance-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .mobile-performance-grid.single { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 360px) {
+  .mobile-performance-grid { grid-template-columns: minmax(0, 1fr); }
 }

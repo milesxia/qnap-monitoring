@@ -17,7 +17,8 @@ const percentage = computed(() => {
   return Math.max(0, Math.min(100, (value / max) * 100))
 })
 
-const gaugeNeedle = computed(() => ({ transform: `rotate(${-90 + percentage.value * 1.8}deg)` }))
+// ALPHA10_GAUGE_ALIGNMENT: line starts at the arc center and maps 0/50/100 to left/top/right.
+const gaugeNeedle = computed(() => ({ transform: `rotate(${180 + percentage.value * 1.8}deg)` }))
 const visualStyle = computed(() => ({
   '--metric-pct': percentage.value,
   '--metric-progress': `${percentage.value * 3.6}deg`,

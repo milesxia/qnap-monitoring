@@ -13,9 +13,9 @@ TELEGRAF = (ROOT / 'exporters/qnap-pcie-exporter/telegraf.conf').read_text(encod
 
 
 class Alpha9PcieTelemetryTests(unittest.TestCase):
-    def test_version_is_alpha9_not_rc(self):
+    def test_release_line_has_advanced_to_alpha10(self):
         for text in (DOCKERFILE, COMPOSE, WORKFLOW, PACKAGE, LOCK):
-            self.assertIn('9.0.0-alpha.9', text)
+            self.assertIn('9.0.0-alpha.10', text)
         self.assertNotIn('9.0.0-rc.', PACKAGE)
 
     def test_pcie_helper_is_not_recursive(self):
@@ -57,11 +57,11 @@ class Alpha9PcieTelemetryTests(unittest.TestCase):
         self.assertNotIn('nvidia-last-error.log`', APP)
 
     def test_serial_bus_expansion_class_can_be_recognized(self):
-        self.assertIn('01|02|03|04|0c|10|12|13', PCIE)
+        self.assertIn('01|02|03|04|0c|0d|10|12|13', PCIE)
 
     def test_direct_nvme_is_auto_recognized(self):
-        self.assertIn('Direct NVMe controllers are safe to include', PCIE)
-        self.assertIn('if has_nvme_controller "$bdf"; then', PCIE)
+        self.assertIn('has_nvme_controller "$bdf"', PCIE)
+        self.assertIn('known_expansion_driver "$driver"', PCIE)
 
     def test_hba_throughput_is_not_fabricated(self):
         self.assertIn('for ctrlpath in "$SYS_ROOT"/class/nvme/nvme*', PCIE)

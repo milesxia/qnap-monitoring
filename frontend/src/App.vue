@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import * as echarts from 'echarts'
 import MetricVisual from './components/MetricVisual.vue'
+import MobilePerformanceVisual from './components/MobilePerformanceVisual.vue'
 import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS } from './dashboardTemplates.js'
 import './dashboardTemplates.css'
 
@@ -500,6 +501,8 @@ function fanName(row, index) {
 const PCIE_CHART_METRICS = new Set([
   'qnap_pcie_gpu_utilization_percent',
   'qnap_pcie_gpu_memory_usage_percent',
+  'qnap_pcie_accelerator_utilization_percent',
+  'qnap_pcie_accelerator_memory_usage_percent',
   'qnap_pcie_gpu_encoder_percent',
   'qnap_pcie_gpu_decoder_percent',
   'qnap_pcie_gpu_temperature_celsius',
@@ -523,7 +526,7 @@ const PCIE_ACCESSORY_GUIDE = [
 ]
 
 const PCIE_CHART_GROUPS = [
-  { id: 'gpu', label: 'GPU / AI', metrics: ['qnap_pcie_gpu_utilization_percent', 'qnap_pcie_gpu_memory_usage_percent', 'qnap_pcie_gpu_temperature_celsius', 'qnap_pcie_gpu_power_watts'] },
+  { id: 'gpu', label: 'GPU / AI', metrics: ['qnap_pcie_gpu_utilization_percent', 'qnap_pcie_gpu_memory_usage_percent', 'qnap_pcie_accelerator_utilization_percent', 'qnap_pcie_accelerator_memory_usage_percent', 'qnap_pcie_gpu_temperature_celsius', 'qnap_pcie_gpu_power_watts'] },
   { id: 'nic', label: '网卡吞吐', metrics: ['qnap_pcie_nic_receive_bits_per_second', 'qnap_pcie_nic_transmit_bits_per_second'] },
   { id: 'storage', label: 'NVMe 读写', metrics: ['qnap_pcie_storage_read_bytes_per_second', 'qnap_pcie_storage_write_bytes_per_second'] },
   { id: 'sensor', label: '温度 / 功耗', metrics: ['qnap_pcie_sensor_temperature_celsius', 'qnap_pcie_sensor_power_watts'] },
@@ -539,6 +542,8 @@ function pcieMetricTitle(item, index = 0) {
   const prefix = [labels.slot, labels.model || labels.interface || labels.device].filter(Boolean).join(' · ')
   const suffix = ({
     qnap_pcie_gpu_utilization_percent: 'GPU',
+    qnap_pcie_accelerator_utilization_percent: 'AI',
+    qnap_pcie_accelerator_memory_usage_percent: 'AI MEM',
     qnap_pcie_gpu_memory_usage_percent: '显存',
     qnap_pcie_gpu_encoder_percent: '编码器',
     qnap_pcie_gpu_decoder_percent: '解码器',
@@ -603,6 +608,8 @@ function pcieDeviceStats(device) {
     stats.push({ key, label, display: display(value) })
   }
   add('gpu-util', 'GPU 负载', pcieAggregate(device, 'qnap_pcie_gpu_utilization_percent'), value => `${formatNumber(value)}%`)
+  add('ai-util', 'AI', pcieAggregate(device, 'qnap_pcie_accelerator_utilization_percent'), value => `${formatNumber(value)}%`)
+  add('ai-mem', 'AI MEM', pcieAggregate(device, 'qnap_pcie_accelerator_memory_usage_percent'), value => `${formatNumber(value)}%`)
   add('vram', '显存', pcieAggregate(device, 'qnap_pcie_gpu_memory_usage_percent'), value => `${formatNumber(value)}%`)
   add('encoder', '编码器', pcieAggregate(device, 'qnap_pcie_gpu_encoder_percent'), value => `${formatNumber(value)}%`)
   add('decoder', '解码器', pcieAggregate(device, 'qnap_pcie_gpu_decoder_percent'), value => `${formatNumber(value)}%`)
@@ -914,7 +921,7 @@ function renderRealtimeCharts() {
   ], 'B/s', { min: 0 }), true)
 
   ensureChart('rt-pcie-gpu', realtimePcieGpuEl.value)?.setOption(pcieLineOption(pcieRealtimeSeries([
-    'qnap_pcie_gpu_utilization_percent', 'qnap_pcie_gpu_memory_usage_percent', 'qnap_pcie_gpu_encoder_percent', 'qnap_pcie_gpu_decoder_percent',
+    'qnap_pcie_gpu_utilization_percent', 'qnap_pcie_gpu_memory_usage_percent', 'qnap_pcie_accelerator_utilization_percent', 'qnap_pcie_accelerator_memory_usage_percent', 'qnap_pcie_gpu_encoder_percent', 'qnap_pcie_gpu_decoder_percent',
   ]), '%', { min: 0, max: 100 }), true)
   ensureChart('rt-pcie-temperature', realtimePcieTemperatureEl.value)?.setOption(pcieLineOption(pcieRealtimeSeries([
     'qnap_pcie_gpu_temperature_celsius', 'qnap_pcie_sensor_temperature_celsius',
@@ -1143,35 +1150,50 @@ onBeforeUnmount(() => {
 
           <article class="overview-card overview-card--compute">
             <div class="overview-title"><span>CPU 与内存</span></div>
-            <div class="metric-visual-pair">
+            <div class="metric-visual-pair desktop-performance-visuals">
               <MetricVisual :mode="effectiveOverviewMode('cpu')" label="CPU" :value="summary?.cpu_percent" :display="`${formatNumber(summary?.cpu_percent)}%`" />
               <MetricVisual :mode="effectiveOverviewMode('memory')" label="MEM" :value="summary?.memory?.percent" :display="`${formatNumber(summary?.memory?.percent)}%`" />
+            </div>
+            <div class="mobile-performance-grid">
+              <MobilePerformanceVisual variant="ring" label="CPU" :value="summary?.cpu_percent" :display="`${formatNumber(summary?.cpu_percent)}%`" />
+              <MobilePerformanceVisual variant="ring" label="MEM" :value="summary?.memory?.percent" :display="`${formatNumber(summary?.memory?.percent)}%`" />
             </div>
             <div class="kv-list"><div><span>内存使用率</span><b>{{ formatNumber(summary?.memory?.percent) }}%</b></div><div><span>已用 / 总内存</span><b>{{ formatBytes(summary?.memory?.used_bytes) }} / {{ formatBytes(summary?.memory?.total_bytes) }}</b></div><div><span>可用内存</span><b>{{ formatBytes(summary?.memory?.available_bytes) }}</b></div></div>
           </article>
 
           <article class="overview-card overview-card--thermal">
             <div class="overview-title"><span>温度与风扇</span></div>
-            <div class="metric-visual-pair">
+            <div class="metric-visual-pair desktop-performance-visuals">
               <MetricVisual :mode="effectiveOverviewMode('temperature')" label="CPU TEMP" :value="summary?.cpu_temperature" :max="100" :display="`${formatNumber(summary?.cpu_temperature)}\u00b0C`" />
               <MetricVisual :mode="effectiveOverviewMode('fan')" label="FAN" :value="maxFanRpm" :max="Math.max(3000, maxFanRpm || 0)" :display="maxFanRpm ? `${Math.round(maxFanRpm)} RPM` : '\u2014'" />
+            </div>
+            <div class="mobile-performance-grid">
+              <MobilePerformanceVisual variant="temperature" label="CPU TEMP" :value="summary?.cpu_temperature" :max="100" :display="`${formatNumber(summary?.cpu_temperature)}\u00b0C`" />
+              <MobilePerformanceVisual variant="fan" label="FAN" :value="maxFanRpm" :max="Math.max(3000, maxFanRpm || 0)" :display="maxFanRpm ? `${Math.round(maxFanRpm)} RPM` : '\u2014'" />
             </div>
             <div class="kv-list"><div><span>系统温度</span><b>{{ formatNumber(summary?.system_temperature) }}°C</b></div><div><span>硬盘最高温度</span><b>{{ maxDiskTemp ? `${formatNumber(maxDiskTemp)}°C` : '—' }}</b></div><div><span>最高风扇转速</span><b>{{ maxFanRpm ? `${Math.round(maxFanRpm)} RPM` : '—' }}</b></div></div>
           </article>
 
           <article class="overview-card overview-card--storage">
             <div class="overview-title"><span>存储概览</span><small v-if="!storageReady">首次扫描中</small></div>
-            <div class="metric-visual-pair single">
+            <div class="metric-visual-pair single desktop-performance-visuals">
               <MetricVisual :mode="effectiveOverviewMode('storage')" label="STORAGE" :value="summary?.storage?.used_percent" :display="storageReady ? `${formatNumber(summary?.storage?.used_percent)}%` : '\u68c0\u6d4b\u4e2d'" />
+            </div>
+            <div class="mobile-performance-grid single">
+              <MobilePerformanceVisual variant="ring" label="STORAGE" :value="summary?.storage?.used_percent" :display="storageReady ? `${formatNumber(summary?.storage?.used_percent)}%` : '\u68c0\u6d4b\u4e2d'" />
             </div>
             <div class="kv-list"><div><span>总容量</span><b>{{ formatBytes(summary?.storage?.total_bytes) }}</b></div><div><span>已用 / 剩余</span><b>{{ formatBytes(summary?.storage?.used_bytes) }} / {{ formatBytes(summary?.storage?.free_bytes) }}</b></div><div><span>共享文件夹</span><b>{{ summary?.storage?.share_count ?? '—' }}</b></div></div>
           </article>
 
           <article class="overview-card overview-card--network">
             <div class="overview-title"><span>网络流量</span><small>{{ networkPathLabel(summary?.network) }}</small></div>
-            <div class="metric-visual-pair">
+            <div class="metric-visual-pair desktop-performance-visuals">
               <MetricVisual :mode="effectiveOverviewMode('network')" label="RX" :value="summary?.network?.rx_bps" :display="formatRate(summary?.network?.rx_bps)" />
               <MetricVisual :mode="effectiveOverviewMode('network')" label="TX" :value="summary?.network?.tx_bps" :display="formatRate(summary?.network?.tx_bps)" />
+            </div>
+            <div class="mobile-performance-grid">
+              <MobilePerformanceVisual variant="network" direction="down" label="RX" :value="summary?.network?.rx_bps" :display="formatRate(summary?.network?.rx_bps)" />
+              <MobilePerformanceVisual variant="network" direction="up" label="TX" :value="summary?.network?.tx_bps" :display="formatRate(summary?.network?.tx_bps)" />
             </div>
             <div class="kv-list"><div><span>当前上传</span><b>↑ {{ formatRate(summary?.network?.tx_bps) }}</b></div><div><span>当前通路</span><b>{{ networkMainLabel(summary?.network) }}</b></div><div><span>链路信息</span><b>{{ networkLinkInfo(summary?.network) }}</b></div></div>
           </article>
@@ -1234,7 +1256,7 @@ onBeforeUnmount(() => {
           <div v-else class="empty">当前 NAS 未识别到需要展示的 PCIe 扩展设备；该区域不会预设不存在的 GPU/NVMe。</div>
 
           <div class="grid-2 pcie-chart-grid" v-if="summary?.pcie_devices?.length">
-            <section v-if="hasHardwareMetric(['qnap_pcie_gpu_utilization_percent','qnap_pcie_gpu_memory_usage_percent','qnap_pcie_gpu_encoder_percent','qnap_pcie_gpu_decoder_percent'])" class="subpanel"><div class="panel-title"><h3>显卡／加速器负载与显存</h3></div><div ref="realtimePcieGpuEl" class="chart compact-chart"></div></section>
+            <section v-if="hasHardwareMetric(['qnap_pcie_gpu_utilization_percent','qnap_pcie_gpu_memory_usage_percent','qnap_pcie_accelerator_utilization_percent','qnap_pcie_accelerator_memory_usage_percent','qnap_pcie_gpu_encoder_percent','qnap_pcie_gpu_decoder_percent'])" class="subpanel"><div class="panel-title"><h3>显卡／加速器负载与显存</h3></div><div ref="realtimePcieGpuEl" class="chart compact-chart"></div></section>
             <section v-if="hasHardwareMetric(['qnap_pcie_gpu_temperature_celsius','qnap_pcie_sensor_temperature_celsius'])" class="subpanel"><div class="panel-title"><h3>PCIe 设备温度</h3></div><div ref="realtimePcieTemperatureEl" class="chart compact-chart"></div></section>
             <section v-if="hasHardwareMetric('qnap_pcie_gpu_fan_percent')" class="subpanel"><div class="panel-title"><h3>GPU 风扇百分比</h3></div><div ref="realtimePcieFanEl" class="chart compact-chart"></div></section>
             <section v-if="hasHardwareMetric(['qnap_pcie_gpu_power_watts','qnap_pcie_sensor_power_watts'])" class="subpanel"><div class="panel-title"><h3>PCIe 设备功耗</h3></div><div ref="realtimePciePowerEl" class="chart compact-chart"></div></section>

@@ -61,25 +61,51 @@ vendor_name() {
 }
 
 category_name() {
-  case "$1" in
-    01) printf '存储控制器' ;;
-    02) printf '网卡' ;;
-    03) printf '显卡' ;;
-    04) printf '多媒体设备' ;;
-    05) printf '内存控制器' ;;
-    08) printf '系统外设' ;;
-    0c) printf '总线控制器' ;;
-    10) printf '加密设备' ;;
-    12) printf 'AI加速器' ;;
-    13) printf '仪器设备' ;;
-    *) printf '其他设备' ;;
+  case "${2:-}" in
+    0106) printf 'SATA/HBA' ;;
+    0107) printf 'SAS/HBA' ;;
+    0108) printf 'NVMe/QM2' ;;
+    0200) printf 'Ethernet_NIC' ;;
+    0280) printf 'Other_Network' ;;
+    0300|0302|0380) printf 'GPU' ;;
+    0c03) printf 'USB/Thunderbolt' ;;
+    0c04) printf 'Fibre_Channel' ;;
+    0c06) printf 'InfiniBand' ;;
+    0d00|0d10|0d20|0d80) printf 'Wi-Fi' ;;
+    1200) printf 'AI_Accelerator' ;;
+    *)
+      case "$1" in
+        01) printf 'Storage_Controller' ;;
+        02) printf 'Network_Controller' ;;
+        03) printf 'GPU' ;;
+        04) printf 'Multimedia_Device' ;;
+        0c) printf 'Serial_Bus_Controller' ;;
+        0d) printf 'Wireless_Controller' ;;
+        10) printf 'Encryption_Device' ;;
+        12) printf 'AI_Accelerator' ;;
+        13) printf 'Instrumentation_Device' ;;
+        *) printf 'Other_Device' ;;
+      esac
+      ;;
   esac
 }
 
 allowed_class() {
   # Keep device classes that can represent actual expansion hardware.
   # Chipset memory/system/bus controllers are intentionally excluded.
-  case "$1" in 01|02|03|04|0c|10|12|13) return 0 ;; *) return 1 ;; esac
+  case "$1" in 01|02|03|04|0c|0d|10|12|13) return 0 ;; *) return 1 ;; esac
+}
+
+
+# ALPHA10_PCIE_HARDENING
+# Drivers below are strongly associated with discrete HBA/FC/TB expansion hardware.
+# Ambiguous onboard-capable drivers (ahci, xhci_hcd, iwlwifi, generic NIC drivers)
+# still require physical_slot or QNAP_PCIE_INCLUDE_BDFS.
+known_expansion_driver() {
+  case "${1:-}" in
+    mpt2sas|mpt3sas|megaraid_sas|smartpqi|pm80xx|qla2xxx|lpfc|thunderbolt) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 slot_for_bdf() {
@@ -382,6 +408,7 @@ model_from_nvidia_proc() {
 
 TOTAL=0
 GPU_COUNT=0
+ACCELERATOR_COUNT=0
 NIC_COUNT=0
 STORAGE_COUNT=0
 
@@ -400,7 +427,7 @@ for devdir in "$PCI_ROOT"/*; do
   vendor_id="$(cat "$devdir/vendor" 2>/dev/null | sed 's/^0x//' | tr 'A-F' 'a-f')"
   device_id="$(cat "$devdir/device" 2>/dev/null | sed 's/^0x//' | tr 'A-F' 'a-f')"
   vendor="$(vendor_name "$vendor_id")"
-  category="$(category_name "$base_class")"
+  category="$(category_name "$base_class" "$class_group")"
   slot="$(slot_for_bdf "$bdf" "$devdir")"
   driver="$(driver_for "$devdir")"
   link="$(link_text "$devdir")"
@@ -418,25 +445,27 @@ for devdir in "$PCI_ROOT"/*; do
   else
     case "$base_class" in
       01)
-        # Direct NVMe controllers are safe to include even without physical_slot.
-        # This improves QM2/onboard-NVMe visibility without treating every SATA/SAS
-        # controller as an expansion card.
-        if has_nvme_controller "$bdf"; then
+        if has_nvme_controller "$bdf" || known_expansion_driver "$driver"; then
           is_expansion=1
-        else
-          is_expansion=0
         fi
         ;;
-      03|12)
-        # NVIDIA 使用 /proc/driver/nvidia/gpus 中的实际 PCI 地址确认；
-        # AMD 等设备仅在 DRM 明确暴露独立显存时自动确认。
+      03)
         if nvidia_proc_present "$bdf" || drm_has_dedicated_vram "$bdf"; then
           is_expansion=1
         fi
         ;;
+      12)
+        # PCI base class 0x12 is a processing accelerator. Keep it visible even
+        # when the vendor driver exposes no performance telemetry.
+        is_expansion=1
+        ;;
+      0c)
+        case "$class_group" in
+          0c04|0c06) is_expansion=1 ;;
+          *) known_expansion_driver "$driver" && is_expansion=1 ;;
+        esac
+        ;;
       *)
-        # 网卡、存储控制器、多媒体卡等在缺少 physical_slot 时无法
-        # 可靠区分板载设备与插卡，默认不展示；可通过 INCLUDE_BDFS 明确加入。
         is_expansion=0
         ;;
     esac
@@ -517,7 +546,7 @@ for devdir in "$PCI_ROOT"/*; do
     printf 'qnap_pcie_sensor,bdf=%s,slot=%s,category=%s,model=%s,is_expansion=1 %s\n' "$bdf_t" "$slot_t" "$category_t" "$model_t" "$fields"
   fi
 
-  if [ "$base_class" = '03' ] || [ "$base_class" = '12' ]; then
+  if [ "$base_class" = '03' ]; then
     fields='present=1i'
     is_number "$gpu_util" && fields="$fields,utilization_percent=$gpu_util"
     is_number "$vram_total" && fields="$fields,memory_total_bytes=$vram_total"
@@ -531,8 +560,23 @@ for devdir in "$PCI_ROOT"/*; do
     is_number "$power_watts" && fields="$fields,power_watts=$power_watts"
     is_number "$enc" && fields="$fields,encoder_percent=$enc"
     is_number "$dec" && fields="$fields,decoder_percent=$dec"
-    printf 'qnap_pcie_gpu,bdf=%s,slot=%s,model=%s,vendor=%s,is_expansion=1 %s\n' "$bdf_t" "$slot_t" "$model_t" "$vendor_t" "$fields"
+    printf 'qnap_pcie_gpu,bdf=%s,slot=%s,model=%s,vendor=%s,is_expansion=1 %s
+' "$bdf_t" "$slot_t" "$model_t" "$vendor_t" "$fields"
     GPU_COUNT=$((GPU_COUNT + 1))
+  fi
+
+  if [ "$base_class" = '12' ]; then
+    fields='present=1i'
+    is_number "$gpu_util" && fields="$fields,utilization_percent=$gpu_util"
+    is_number "$vram_total" && fields="$fields,memory_total_bytes=$vram_total"
+    is_number "$vram_used" && fields="$fields,memory_used_bytes=$vram_used"
+    if is_number "$vram_total" && is_number "$vram_used" && awk -v t="$vram_total" 'BEGIN{exit !(t>0)}'; then
+      mem_pct="$(awk -v u="$vram_used" -v t="$vram_total" 'BEGIN{printf "%.3f",100*u/t}')"
+      fields="$fields,memory_usage_percent=$mem_pct"
+    fi
+    printf 'qnap_pcie_accelerator,bdf=%s,slot=%s,model=%s,vendor=%s,is_expansion=1 %s
+' "$bdf_t" "$slot_t" "$model_t" "$vendor_t" "$fields"
+    ACCELERATOR_COUNT=$((ACCELERATOR_COUNT + 1))
   fi
 
   if [ "$base_class" = '02' ]; then
@@ -595,4 +639,4 @@ for devdir in "$PCI_ROOT"/*; do
   TOTAL=$((TOTAL + 1))
 done
 
-printf 'qnap_pcie_summary devices=%si,gpu_devices=%si,nic_devices=%si,storage_devices=%si,collector_up=1i\n' "$TOTAL" "$GPU_COUNT" "$NIC_COUNT" "$STORAGE_COUNT"
+printf 'qnap_pcie_summary devices=%si,gpu_devices=%si,accelerator_devices=%si,nic_devices=%si,storage_devices=%si,collector_up=1i\n' "$TOTAL" "$GPU_COUNT" "$ACCELERATOR_COUNT" "$NIC_COUNT" "$STORAGE_COUNT"

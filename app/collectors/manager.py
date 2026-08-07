@@ -553,7 +553,16 @@ class CollectorManager:
             "capabilities": {
                 "pcie": bool(pcie_devices),
                 "gpu": any("gpu" in item["metric"].lower() for item in hardware),
-                "nvme": any("nvme" in item["metric"].lower() or item["labels"].get("category", "").lower() == "storage" for item in hardware),
+                "accelerator": any(
+                    "accelerator" in item["metric"].lower()
+                    or "accelerator" in item["labels"].get("category", "").lower()
+                    for item in hardware
+                ),
+                "nvme": any(
+                    any(token in item["metric"].lower() for token in ("nvme", "pcie_storage"))
+                    or any(token in item["labels"].get("category", "").lower() for token in ("nvme", "qm2"))
+                    for item in hardware
+                ),
             },
             "collectors": collector_payload,
             "core_collectors_ok": core_collectors_ok,

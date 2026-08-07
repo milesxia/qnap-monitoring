@@ -175,6 +175,8 @@ def dashboard_history(
         db,
         [
             ("qnap_pcie_gpu_utilization_percent", "%", "GPU"),
+            ("qnap_pcie_accelerator_utilization_percent", "%", "AI"),
+            ("qnap_pcie_accelerator_memory_usage_percent", "%", "AI MEM"),
             ("qnap_pcie_gpu_memory_usage_percent", "%", "显存"),
             ("qnap_pcie_gpu_encoder_percent", "%", "编码器"),
             ("qnap_pcie_gpu_decoder_percent", "%", "解码器"),
