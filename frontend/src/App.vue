@@ -20,6 +20,29 @@ const settingsForm = reactive({ device_name: '' })
 const passwordForm = reactive({ current_password: '', new_password: '' })
 const realtimePoints = reactive([])
 
+const APPEARANCE_TEXT = {
+  title: '\u770b\u677f\u76ae\u80a4',
+  subtitle: '\u4ec5\u4fdd\u5b58\u5728\u5f53\u524d\u6d4f\u89c8\u5668\uff0c\u4e0d\u5f71\u54cd\u5176\u4ed6\u7528\u6237',
+  reset: '\u6062\u590d\u9ed8\u8ba4',
+  density: '\u4fe1\u606f\u5bc6\u5ea6',
+}
+const SKINS = [
+  { id: 'classic', name: '\u7ecf\u5178\u6df1\u8272', description: '\u9ed8\u8ba4\u7a33\u5b9a\u98ce\u683c\uff0c\u4fdd\u7559 V9 \u539f\u6709\u89c2\u611f' },
+  { id: 'tech', name: '\u79d1\u6280\u84dd', description: '\u84dd\u9752\u8272\u9ad8\u5bf9\u6bd4\uff0c\u9002\u5408\u8bbe\u5907\u4e0e\u7f51\u7edc\u76d1\u63a7' },
+  { id: 'light', name: '\u6781\u7b80\u4eae\u8272', description: '\u767d\u5e95\u4f4e\u9634\u5f71\uff0c\u9002\u5408\u529e\u516c\u5ba4\u4e0e\u767d\u5929\u4f7f\u7528' },
+  { id: 'glass', name: '\u73bb\u7483\u62df\u6001', description: '\u534a\u900f\u660e\u6a21\u7cca\u9762\u677f\uff0c\u5c42\u6b21\u611f\u66f4\u5f3a' },
+  { id: 'wallboard', name: '\u76d1\u63a7\u5927\u5c4f', description: '\u9ad8\u5bf9\u6bd4\u5927\u5b57\u53f7\uff0c\u9002\u5408\u6302\u5899\u6216\u8fdc\u8ddd\u79bb\u67e5\u770b' },
+]
+const DENSITIES = [
+  { id: 'compact', name: '\u7d27\u51d1' },
+  { id: 'standard', name: '\u6807\u51c6' },
+  { id: 'spacious', name: '\u5bbd\u677e' },
+]
+const skin = ref('classic')
+const density = ref('standard')
+const skinMenuOpen = ref(false)
+
+
 const realtimeCpuMemoryEl = ref(null)
 const realtimeTemperatureEl = ref(null)
 const realtimeFanEl = ref(null)
@@ -53,6 +76,77 @@ const storageReady = computed(() => Boolean(summary.value?.storage?.ready))
 const maxDiskTemp = computed(() => Math.max(0, ...(summary.value?.disks || []).map(row => Number(row.temperature) || 0)))
 const maxFanRpm = computed(() => Math.max(0, ...(summary.value?.fans || []).map(row => Number(row.rpm) || 0)))
 
+const currentSkin = computed(() => SKINS.find(item => item.id === skin.value) || SKINS[0])
+const currentDensity = computed(() => DENSITIES.find(item => item.id === density.value) || DENSITIES[1])
+
+function appearanceStorageKey() {
+  const identity = user.value?.id ?? user.value?.username ?? 'guest'
+  return `qnap-monitoring:appearance:${identity}`
+}
+
+function applyAppearanceToDom() {
+  const root = document.documentElement
+  root.dataset.skin = skin.value
+  root.dataset.density = density.value
+}
+
+function loadAppearance() {
+  let saved = null
+  try {
+    saved = JSON.parse(localStorage.getItem(appearanceStorageKey()) || 'null')
+  } catch {}
+  const savedSkin = saved?.skin
+  const savedDensity = saved?.density
+  skin.value = SKINS.some(item => item.id === savedSkin) ? savedSkin : 'classic'
+  density.value = DENSITIES.some(item => item.id === savedDensity) ? savedDensity : 'standard'
+  applyAppearanceToDom()
+}
+
+function saveAppearance() {
+  try {
+    localStorage.setItem(appearanceStorageKey(), JSON.stringify({ skin: skin.value, density: density.value }))
+  } catch {}
+}
+
+async function refreshChartsForAppearance() {
+  await nextTick()
+  renderRealtimeCharts()
+  if (page.value === 'history') renderHistoryCharts()
+  resizeCharts()
+}
+
+async function setSkin(nextSkin) {
+  if (!SKINS.some(item => item.id === nextSkin)) return
+  skin.value = nextSkin
+  applyAppearanceToDom()
+  saveAppearance()
+  skinMenuOpen.value = false
+  await refreshChartsForAppearance()
+}
+
+async function setDensity(nextDensity) {
+  if (!DENSITIES.some(item => item.id === nextDensity)) return
+  density.value = nextDensity
+  applyAppearanceToDom()
+  saveAppearance()
+  await refreshChartsForAppearance()
+}
+
+async function resetAppearance() {
+  skin.value = 'classic'
+  density.value = 'standard'
+  applyAppearanceToDom()
+  saveAppearance()
+  skinMenuOpen.value = false
+  await refreshChartsForAppearance()
+}
+
+function chartCssVar(name, fallback) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return value || fallback
+}
+
+
 async function api(path, options = {}) {
   const response = await fetch(path, {
     credentials: 'same-origin',
@@ -79,6 +173,7 @@ async function bootstrap() {
   try {
     const data = await api('/api/auth/me')
     user.value = data.user
+    loadAppearance()
     await refreshAll()
   } catch {
     user.value = null
@@ -93,6 +188,7 @@ async function login() {
     const data = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(loginForm) })
     user.value = data.user
     loginForm.password = ''
+    loadAppearance()
     await refreshAll()
   } catch (error) {
     loginError.value = error.message
@@ -338,19 +434,21 @@ function formatAxis(value, unit) {
 }
 
 function lineOption(series, unit, { min = null, max = null } = {}) {
+  const chartText = chartCssVar('--chart-text', '#94a3b8')
+  const chartGrid = chartCssVar('--chart-grid', '#1e293b')
   const yAxis = {
     type: 'value',
-    axisLabel: { color: '#94a3b8', formatter: value => formatAxis(value, unit) },
-    splitLine: { lineStyle: { color: '#1e293b' } },
+    axisLabel: { color: chartText, formatter: value => formatAxis(value, unit) },
+    splitLine: { lineStyle: { color: chartGrid } },
   }
   if (min != null) yAxis.min = min
   if (max != null) yAxis.max = max
   return {
     animation: false,
     tooltip: { trigger: 'axis' },
-    legend: { type: 'scroll', textStyle: { color: '#94a3b8' }, top: 3 },
+    legend: { type: 'scroll', textStyle: { color: chartText }, top: 3 },
     grid: { left: 58, right: 22, top: 48, bottom: 36 },
-    xAxis: { type: 'time', axisLabel: { color: '#94a3b8' }, splitLine: { show: false } },
+    xAxis: { type: 'time', axisLabel: { color: chartText }, splitLine: { show: false } },
     yAxis,
     series: series.map(item => ({
       name: item.name,
@@ -545,6 +643,7 @@ watch(page, async value => {
 })
 
 onMounted(async () => {
+  applyAppearanceToDom()
   await bootstrap()
   timer = window.setInterval(() => { if (user.value && !coreRefreshing.value) { refreshSummary(); refreshSystem() } }, 5000)
   window.addEventListener('resize', resizeCharts)
@@ -587,6 +686,32 @@ onBeforeUnmount(() => {
     <main class="main">
       <header class="topbar">
         <div><h1>{{ summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p>{{ summary?.device?.model || 'QNAP NAS' }} · 通用资源监控</p></div>
+        <div class="skin-picker">
+          <button class="appearance-button" type="button" @click="skinMenuOpen = !skinMenuOpen" :title="APPEARANCE_TEXT.title">
+            <span class="appearance-swatch" :data-preview="skin"></span>
+            <span class="appearance-button-copy"><strong>{{ currentSkin.name }}</strong><small>{{ currentDensity.name }}</small></span>
+            <span class="appearance-chevron">&#8964;</span>
+          </button>
+          <div v-if="skinMenuOpen" class="appearance-popover">
+            <div class="appearance-popover-head">
+              <div><strong>{{ APPEARANCE_TEXT.title }}</strong><small>{{ APPEARANCE_TEXT.subtitle }}</small></div>
+              <button type="button" class="appearance-reset" @click="resetAppearance">{{ APPEARANCE_TEXT.reset }}</button>
+            </div>
+            <div class="skin-options">
+              <button v-for="item in SKINS" :key="item.id" type="button" :class="{ active: skin === item.id }" @click="setSkin(item.id)">
+                <span class="skin-preview" :data-preview="item.id"></span>
+                <span class="skin-option-copy"><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span>
+                <i>{{ skin === item.id ? '\u2713' : '' }}</i>
+              </button>
+            </div>
+            <div class="density-row">
+              <span>{{ APPEARANCE_TEXT.density }}</span>
+              <div class="density-switch">
+                <button v-for="item in DENSITIES" :key="item.id" type="button" :class="{ active: density === item.id }" @click="setDensity(item.id)">{{ item.name }}</button>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="mode-switch" v-if="canOperate">
           <button :class="{selected: mode==='lite'}" @click="setMode('lite')">Lite</button>
           <button :class="{selected: mode==='full'}" @click="setMode('full')">Full</button>
