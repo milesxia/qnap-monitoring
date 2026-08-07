@@ -14,7 +14,7 @@ RUN npm install --no-audit --no-fund \
 FROM telegraf:${TELEGRAF_VERSION} AS telegraf
 
 FROM python:${PYTHON_VERSION}
-ARG APP_VERSION=9.0.0-alpha.3
+ARG APP_VERSION=9.0.0-alpha.4
 
 RUN apk add --no-cache \
       bash \
@@ -70,6 +70,7 @@ ENV PYTHONPATH=/app \
     QNAP_HOSTNAME=QNAP-NAS \
     QNAP_REALTIME_EXPORTER_VERSION=${APP_VERSION} \
     QNAP_REALTIME_EXPORTER_PORT=9277 \
+    QNAP_REALTIME_SAMPLE_SECONDS=1 \
     QNAP_REALTIME_PROC_ROOT=/host-proc \
     QNAP_REALTIME_SYS_ROOT=/host-sys \
     QNAP_REALTIME_CONFIG_ROOT=/host-etc-config \

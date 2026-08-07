@@ -11,6 +11,7 @@ CONFIG_ROOT = os.environ.get("QNAP_REALTIME_CONFIG_ROOT", "/host-etc-config")
 HOSTNAME = os.environ.get("QNAP_HOSTNAME", "QNAP-NAS")
 PORT = int(os.environ.get("QNAP_REALTIME_EXPORTER_PORT", "9277"))
 EXPORTER_VERSION = os.environ.get("QNAP_REALTIME_EXPORTER_VERSION", "8.16")
+SAMPLE_WINDOW_SECONDS = max(0.2, min(2.0, float(os.environ.get("QNAP_REALTIME_SAMPLE_SECONDS", "1"))))
 
 CPU_STAT = os.path.join(PROC_ROOT, "stat")
 UPTIME_FILE = os.path.join(PROC_ROOT, "uptime")
@@ -62,18 +63,20 @@ def parse_cpu():
             continue
         fields = line.split()
         values = []
-        for raw in fields[1:9]:
+        # SunPanel uses gopsutil cpu.Percent(). On Linux gopsutil reads the ten
+        # /proc/stat CPU counters, then removes guest/guest_nice from Total
+        # because those values are already included in user/nice.
+        for raw in fields[1:11]:
             try:
                 values.append(int(raw))
             except ValueError:
                 values.append(0)
-        while len(values) < 8:
+        while len(values) < 10:
             values.append(0)
         result[fields[0]] = values
     if "cpu" not in result:
         raise RuntimeError("host /proc/stat is unavailable")
     return result
-
 
 def parse_network():
     path = first_readable(NET_DEV_CANDIDATES)
@@ -204,78 +207,178 @@ def cpu_lines(old, current):
         previous_values = old["cpu"].get(key)
         if previous_values is None:
             continue
-        delta = [max(0, values[index] - previous_values[index]) for index in range(8)]
-        total = sum(delta)
+        delta = [max(0, values[index] - previous_values[index]) for index in range(10)]
+
+        # Match SunPanel/gopsutil v3 cpu.Percent() semantics:
+        #   total = all counters - guest - guest_nice
+        #   busy  = total - idle - iowait
+        # SunPanel samples for one second. qnap_realtime_sample_window_seconds
+        # reports the actual window used by this exporter.
+        guest = delta[8]
+        guest_nice = delta[9]
+        total = sum(delta) - guest - guest_nice
         if total <= 0:
             continue
-        user = (delta[0] + delta[1]) * 100.0 / total
-        system = delta[2] * 100.0 / total
-        idle = delta[3] * 100.0 / total
-        iowait = delta[4] * 100.0 / total
-        irq = delta[5] * 100.0 / total
-        softirq = delta[6] * 100.0 / total
-        steal = delta[7] * 100.0 / total
-        usage = (total - delta[3]) * 100.0 / total
-        active = (total - delta[3] - delta[4]) * 100.0 / total
+
+        user_ticks = delta[0] + delta[1]
+        system_ticks = delta[2]
+        idle_ticks = delta[3]
+        iowait_ticks = delta[4]
+        irq_ticks = delta[5]
+        softirq_ticks = delta[6]
+        steal_ticks = delta[7]
+        busy_ticks = max(0, total - idle_ticks - iowait_ticks)
+        legacy_busy_ticks = max(0, total - idle_ticks)
+
         cpu = "total" if key == "cpu" else key[3:]
-        labels = f'{{cpu="{prom_escape(cpu)}",source="proc"}}'
+        labels = f'{{cpu="{prom_escape(cpu)}",source="proc",method="sunpanel_gopsutil_1s"}}'
         values_map = {
-            "usage_percent": usage,
-            "active_percent": active,
-            "user_percent": user,
-            "system_percent": system,
-            "iowait_percent": iowait,
-            "irq_percent": irq,
-            "softirq_percent": softirq,
-            "steal_percent": steal,
-            "idle_percent": idle,
+            # Keep the established metric name as the dashboard main CPU.
+            "usage_percent": busy_ticks * 100.0 / total,
+            "active_percent": busy_ticks * 100.0 / total,
+            # Diagnostic metric preserving the Alpha.3 100-idle view.
+            "usage_including_iowait_percent": legacy_busy_ticks * 100.0 / total,
+            "user_percent": user_ticks * 100.0 / total,
+            "system_percent": system_ticks * 100.0 / total,
+            "iowait_percent": iowait_ticks * 100.0 / total,
+            "irq_percent": irq_ticks * 100.0 / total,
+            "softirq_percent": softirq_ticks * 100.0 / total,
+            "steal_percent": steal_ticks * 100.0 / total,
+            "idle_percent": idle_ticks * 100.0 / total,
         }
         for suffix, value in values_map.items():
             lines.append(f"qnap_host_cpu_{suffix}{labels} {value:.6f}")
     return lines
 
+def _interface_sort_key(interface):
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"([0-9]+)", interface)]
+
+
+def _physical_interfaces(network):
+    rows = []
+    for interface in network:
+        if ignored_interface(interface) or interface_type(interface) != "physical":
+            continue
+        state = interface_state(interface)
+        rows.append((0 if state == "up" else 1, _interface_sort_key(interface), interface))
+    return [item[2] for item in sorted(rows)]
+
+
+def _aggregate_interfaces(network):
+    rows = []
+    for interface in network:
+        if ignored_interface(interface) or interface_type(interface) != "bond":
+            continue
+        state = interface_state(interface)
+        rows.append((0 if state == "up" else 1, _interface_sort_key(interface), interface))
+    return [item[2] for item in sorted(rows)]
+
+
+def _network_rate(old, current, interface, interval):
+    rx, tx = current["network"].get(interface, (0, 0))
+    old_values = old["network"].get(interface)
+    if old_values is None:
+        return rx, tx, 0.0, 0.0
+    old_rx, old_tx = old_values
+    return rx, tx, max(0, rx - old_rx) / interval, max(0, tx - old_tx) / interval
+
 
 def network_lines(old, current, interval):
-    interface = current["primary"]
     namespace = current["namespace_source"]
-    if not interface or interface not in current["network"]:
-        return [
-            f'qnap_host_network_primary_receive_bytes_per_second{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}"}} 0',
-            f'qnap_host_network_primary_transmit_bytes_per_second{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}"}} 0',
-            f'qnap_host_network_primary_receive_bytes_total{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}"}} 0',
-            f'qnap_host_network_primary_transmit_bytes_total{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}"}} 0',
-            f'qnap_host_network_primary_counter_available{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}"}} 0',
-            f'qnap_host_network_primary_sample_interval_seconds{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}"}} {interval:.6f}',
-            f'qnap_host_network_summary_collector_up{{selection="default_route",namespace_source="{prom_escape(namespace)}",primary_interface="none"}} 0',
+    route_interface = current.get("primary", "")
+    physical = _physical_interfaces(current["network"])
+    aggregates = _aggregate_interfaces(current["network"])
+    lines = []
+
+    # QTS Resource Monitor exposes physical Adapters separately. qvs*, docker*,
+    # lxcbr* and veth* therefore do not become the main network metric anymore.
+    # Keep one compatibility primary metric for the V9 overview/history and emit
+    # all physical adapters as first-class series for the detail table.
+    primary = route_interface if route_interface in physical else (physical[0] if physical else route_interface)
+
+    for index, interface in enumerate(physical, start=1):
+        rx, tx, rx_rate, tx_rate = _network_rate(old, current, interface, interval)
+        state = interface_state(interface)
+        alias = interface_alias(interface)
+        speed = interface_speed(interface)
+        adapter = f"Adapter {index}"
+        labels = (
+            f'{{adapter="{adapter}",interface="{prom_escape(interface)}",source="proc",'
+            f'namespace_source="{prom_escape(namespace)}"}}'
+        )
+        info = (
+            f'{{adapter="{adapter}",interface="{prom_escape(interface)}",alias="{prom_escape(alias)}",'
+            f'interface_type="physical",link_state="{prom_escape(state)}"}}'
+        )
+        lines.extend([
+            f"qnap_host_network_adapter_receive_bytes_per_second{labels} {rx_rate:.6f}",
+            f"qnap_host_network_adapter_transmit_bytes_per_second{labels} {tx_rate:.6f}",
+            f"qnap_host_network_adapter_receive_bytes_total{labels} {rx}",
+            f"qnap_host_network_adapter_transmit_bytes_total{labels} {tx}",
+            f"qnap_host_network_adapter_speed_mbps{labels} {speed}",
+            f"qnap_host_network_adapter_link_up{labels} {1 if state == 'up' else 0}",
+            f"qnap_host_network_adapter_info{info} 1",
+        ])
+
+    for interface in aggregates:
+        rx, tx, rx_rate, tx_rate = _network_rate(old, current, interface, interval)
+        state = interface_state(interface)
+        alias = interface_alias(interface)
+        speed = interface_speed(interface)
+        labels = (
+            f'{{interface="{prom_escape(interface)}",source="proc",aggregate_type="bond",'
+            f'namespace_source="{prom_escape(namespace)}"}}'
+        )
+        info = (
+            f'{{interface="{prom_escape(interface)}",alias="{prom_escape(alias)}",'
+            f'aggregate_type="bond",link_state="{prom_escape(state)}"}}'
+        )
+        lines.extend([
+            f"qnap_host_network_aggregate_receive_bytes_per_second{labels} {rx_rate:.6f}",
+            f"qnap_host_network_aggregate_transmit_bytes_per_second{labels} {tx_rate:.6f}",
+            f"qnap_host_network_aggregate_receive_bytes_total{labels} {rx}",
+            f"qnap_host_network_aggregate_transmit_bytes_total{labels} {tx}",
+            f"qnap_host_network_aggregate_speed_mbps{labels} {speed}",
+            f"qnap_host_network_aggregate_info{info} 1",
+        ])
+
+    route_kind = interface_type(route_interface) if route_interface else "none"
+    lines.append(
+        f'qnap_host_network_route_info{{route_interface="{prom_escape(route_interface or "none")}",'
+        f'interface_type="{prom_escape(route_kind)}"}} 1'
+    )
+
+    if not primary or primary not in current["network"]:
+        return lines + [
+            f'qnap_host_network_primary_receive_bytes_per_second{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",selection="physical_adapter"}} 0',
+            f'qnap_host_network_primary_transmit_bytes_per_second{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",selection="physical_adapter"}} 0',
+            f'qnap_host_network_primary_receive_bytes_total{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",selection="physical_adapter"}} 0',
+            f'qnap_host_network_primary_transmit_bytes_total{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",selection="physical_adapter"}} 0',
+            f'qnap_host_network_primary_counter_available{{interface="none",source="proc",namespace_source="{prom_escape(namespace)}",selection="physical_adapter"}} 0',
+            f'qnap_host_network_summary_collector_up{{selection="physical_adapter",namespace_source="{prom_escape(namespace)}",primary_interface="none"}} 0',
         ]
 
-    rx, tx = current["network"][interface]
-    old_interface = old.get("primary", "")
-    old_values = old["network"].get(interface) if old_interface == interface else None
-    if old_values is None:
-        rx_rate = tx_rate = 0.0
-    else:
-        old_rx, old_tx = old_values
-        rx_rate = max(0, rx - old_rx) / interval
-        tx_rate = max(0, tx - old_tx) / interval
-    state = interface_state(interface)
-    alias = interface_alias(interface)
-    kind = interface_type(interface)
-    speed = interface_speed(interface)
+    rx, tx, rx_rate, tx_rate = _network_rate(old, current, primary, interval)
+    state = interface_state(primary)
+    alias = interface_alias(primary)
+    kind = interface_type(primary)
+    speed = interface_speed(primary)
     link = 1 if state == "up" else 0
+    adapter_index = physical.index(primary) + 1 if primary in physical else 0
+    adapter_name = f"Adapter {adapter_index}" if adapter_index else primary
     base = (
-        f'{{interface="{prom_escape(interface)}",source="proc",'
-        f'namespace_source="{prom_escape(namespace)}"}}'
+        f'{{interface="{prom_escape(primary)}",source="proc",namespace_source="{prom_escape(namespace)}",'
+        f'selection="physical_adapter"}}'
     )
     info = (
-        f'{{interface="{prom_escape(interface)}",alias="{prom_escape(alias)}",'
+        f'{{interface="{prom_escape(primary)}",alias="{prom_escape(alias)}",adapter="{prom_escape(adapter_name)}",'
         f'interface_type="{prom_escape(kind)}",link_state="{prom_escape(state)}"}}'
     )
     summary = (
-        f'{{selection="default_route",namespace_source="{prom_escape(namespace)}",'
-        f'primary_interface="{prom_escape(interface)}"}}'
+        f'{{selection="physical_adapter",namespace_source="{prom_escape(namespace)}",'
+        f'primary_interface="{prom_escape(primary)}"}}'
     )
-    return [
+    lines.extend([
         f"qnap_host_network_primary_receive_bytes_per_second{base} {rx_rate:.6f}",
         f"qnap_host_network_primary_transmit_bytes_per_second{base} {tx_rate:.6f}",
         f"qnap_host_network_primary_receive_bytes_total{base} {rx}",
@@ -287,8 +390,8 @@ def network_lines(old, current, interval):
         f"qnap_host_network_primary_info{info} 1",
         f"qnap_host_network_summary_collector_up{summary} 1",
         f"qnap_host_network_summary_sample_interval_seconds{summary} {interval:.6f}",
-    ]
-
+    ])
+    return lines
 
 def system_lines():
     uptime_fields = read_text(UPTIME_FILE).split()
@@ -338,12 +441,13 @@ def build_payload(old, current):
 
 def refresh_for_prometheus():
     global previous, cached_payload, last_prometheus_scrape_monotonic, last_success_timestamp
+    # Reproduce the SunPanel/gopsutil sampling model: take two host snapshots
+    # separated by a fixed one-second window. This prevents a manual refresh
+    # immediately after an automatic refresh from producing a tiny delta window.
+    old = snapshot()
+    time.sleep(SAMPLE_WINDOW_SECONDS)
     current = snapshot()
-    if previous is None:
-        previous = current
-        time.sleep(0.05)
-        current = snapshot()
-    cached_payload = build_payload(previous, current)
+    cached_payload = build_payload(old, current)
     previous = current
     last_prometheus_scrape_monotonic = current["monotonic"]
     last_success_timestamp = current["wall"]

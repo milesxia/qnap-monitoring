@@ -53,6 +53,10 @@ def should_persist(sample: MetricSample) -> bool:
         "qnap_process_thread_count",
         "qnap_host_network_primary_receive_bytes_total",
         "qnap_host_network_primary_transmit_bytes_total",
+        "qnap_host_network_adapter_receive_bytes_total",
+        "qnap_host_network_adapter_transmit_bytes_total",
+        "qnap_host_network_aggregate_receive_bytes_total",
+        "qnap_host_network_aggregate_transmit_bytes_total",
     }:
         return False
     if name.startswith("qnap_process_"):
@@ -391,12 +395,42 @@ class CollectorManager:
             "counter_available": value("qnap_host_network_primary_counter_available"),
             "interface": "",
             "alias": "",
+            "adapter_name": "",
             "interface_type": "",
             "link_state": "",
+            "selection": "physical_adapter",
         }
         if network_info:
             for key in ("interface", "alias", "interface_type", "link_state"):
                 network[key] = network_info.labels.get(key, "")
+            network["adapter_name"] = network_info.labels.get("adapter", "")
+
+        network_adapters = []
+        for item in named_samples("qnap_host_network_adapter_receive_bytes_per_second"):
+            interface = item.labels.get("interface", "")
+            row = dict(item.labels)
+            row["rx_bps"] = item.value
+            row["tx_bps"] = value("qnap_host_network_adapter_transmit_bytes_per_second", {"interface": interface})
+            row["speed_mbps"] = value("qnap_host_network_adapter_speed_mbps", {"interface": interface})
+            row["link_up"] = value("qnap_host_network_adapter_link_up", {"interface": interface})
+            info = sample("qnap_host_network_adapter_info", {"interface": interface})
+            if info:
+                row.update(info.labels)
+            network_adapters.append(row)
+        network_adapters.sort(key=lambda row: (int(str(row.get("adapter", "0")).split()[-1]) if str(row.get("adapter", "")).split()[-1].isdigit() else 999, str(row.get("interface", ""))))
+
+        network_aggregates = []
+        for item in named_samples("qnap_host_network_aggregate_receive_bytes_per_second"):
+            interface = item.labels.get("interface", "")
+            row = dict(item.labels)
+            row["rx_bps"] = item.value
+            row["tx_bps"] = value("qnap_host_network_aggregate_transmit_bytes_per_second", {"interface": interface})
+            row["speed_mbps"] = value("qnap_host_network_aggregate_speed_mbps", {"interface": interface})
+            info = sample("qnap_host_network_aggregate_info", {"interface": interface})
+            if info:
+                row.update(info.labels)
+            network_aggregates.append(row)
+        network_aggregates.sort(key=lambda row: str(row.get("interface", "")))
 
         pcie_devices = []
         for item in named_samples("qnap_pcie_device_snapshot_present"):
@@ -449,6 +483,8 @@ class CollectorManager:
             "network_rx_bps": network["rx_bps"],
             "network_tx_bps": network["tx_bps"],
             "network_interface_mbps": network["speed_mbps"],
+            "network_adapters": network_adapters,
+            "network_aggregates": network_aggregates,
             "storage": storage,
             "storage_used_percent": storage["used_percent"],
             "storage_used_bytes": storage["used_bytes"],

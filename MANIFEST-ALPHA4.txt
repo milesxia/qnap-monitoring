@@ -1,0 +1,20 @@
+QNAP Monitoring V9 9.0.0-alpha.4 overlay
+
+Files:
+- scripts/apply-alpha4-sunpanel-network-fix.py
+  Safe --check / --apply patcher for Alpha.3 source.
+- tests/test_alpha4_realtime.py
+  Regression tests for SunPanel/gopsutil CPU semantics and physical Adapter network selection.
+- CODESPACES-V9-ALPHA4.md
+  Apply, validate, build and NAS test instructions.
+
+Patch scope:
+- realtime exporter: one-second SunPanel/gopsutil-compatible CPU calculation
+- realtime exporter: physical Adapter network metrics and Bond/Trunk aggregate metrics
+- backend summary: network_adapters / network_aggregates
+- frontend: physical Adapter overview and detail table
+- version: 9.0.0-alpha.4
+- compose/env: QNAP_REALTIME_SAMPLE_SECONDS=1
+- workflow dispatch default: 9.0.0-alpha.4
+
+No GitHub remote files are modified by this overlay until the user applies and commits it.

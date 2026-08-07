@@ -572,7 +572,7 @@ onBeforeUnmount(() => {
           <span class="status-dot" :class="recording ? 'recording' : 'lite'"></span>
           <strong>{{ recording ? 'Full：实时监控 + SQLite 历史记录' : 'Lite：完整实时监控，不新增历史数据' }}</strong>
           <span v-if="!recording && systemStatus?.metrics_db?.exists">已有历史数据继续保留。</span>
-          <span class="sample-stamp">最后实时采样：{{ formatTime(lastCoreRefreshAt) }} · 周期约 5 秒</span>
+          <span class="sample-stamp">最后实时采样：{{ formatTime(lastCoreRefreshAt) }} · 页面约 5 秒刷新 · CPU/网络 1 秒采样窗口</span>
         </div>
 
         <div class="overview-grid">
@@ -601,9 +601,9 @@ onBeforeUnmount(() => {
           </article>
 
           <article class="overview-card">
-            <div class="overview-title"><span>网络流量</span></div>
+            <div class="overview-title"><span>网络流量</span><small>物理 Adapter</small></div>
             <strong>↓ {{ formatRate(summary?.network?.rx_bps) }}</strong>
-            <div class="kv-list"><div><span>当前上传</span><b>↑ {{ formatRate(summary?.network?.tx_bps) }}</b></div><div><span>主接口</span><b>{{ summary?.network?.alias || summary?.network?.interface || '—' }}</b></div><div><span>链路速率</span><b>{{ summary?.network?.speed_mbps ? `${formatNumber(summary.network.speed_mbps,0)} Mbps` : '—' }}</b></div></div>
+            <div class="kv-list"><div><span>当前上传</span><b>↑ {{ formatRate(summary?.network?.tx_bps) }}</b></div><div><span>主接口</span><b>{{ summary?.network?.adapter_name || summary?.network?.alias || summary?.network?.interface || '—' }} · {{ summary?.network?.interface || '—' }}</b></div><div><span>链路速率</span><b>{{ summary?.network?.speed_mbps ? `${formatNumber(summary.network.speed_mbps,0)} Mbps` : '—' }}</b></div></div>
           </article>
         </div>
 
@@ -614,7 +614,12 @@ onBeforeUnmount(() => {
           <section class="panel"><div class="panel-title"><h2>风扇转速趋势</h2><span>按实际检测结果动态显示</span></div><div ref="realtimeFanEl" class="chart"></div><div v-if="!summary?.fans?.length" class="empty overlay-empty">当前 NAS 未返回有效风扇 RPM</div></section>
         </div>
 
-        <section class="panel"><div class="panel-title"><h2>网络上传与下载趋势</h2><span>默认路由实际接口，不重复汇总 Bridge/Bond 层级</span></div><div ref="realtimeNetworkEl" class="chart"></div></section>
+        <section class="panel"><div class="panel-title"><h2>网络上传与下载趋势</h2><span>主物理 Adapter · 1 秒速率采样；qvs/docker/veth 不作为主网络</span></div><div ref="realtimeNetworkEl" class="chart"></div>
+          <div class="table-wrap"><table><thead><tr><th>QTS 对应</th><th>接口</th><th>状态</th><th>链路</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody>
+            <tr v-for="(row, i) in summary?.network_adapters || []" :key="`${row.interface}-${i}`"><td>{{ row.adapter || `Adapter ${i+1}` }}</td><td>{{ row.interface }}</td><td>{{ row.link_state || (row.link_up ? 'up' : 'down') }}</td><td>{{ row.speed_mbps ? `${formatNumber(row.speed_mbps,0)} Mbps` : '—' }}</td><td>↓ {{ formatRate(row.rx_bps) }}</td><td>↑ {{ formatRate(row.tx_bps) }}</td></tr>
+          </tbody></table></div><div v-if="!summary?.network_adapters?.length" class="empty">当前未识别到物理网络 Adapter，主网络将回退到可用接口。</div>
+          <details v-if="summary?.network_aggregates?.length" class="hardware-details"><summary>查看 Bond / Trunk 聚合接口</summary><div class="table-wrap"><table><thead><tr><th>聚合接口</th><th>状态</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody><tr v-for="(row, i) in summary.network_aggregates" :key="`${row.interface}-${i}`"><td>{{ row.interface }}</td><td>{{ row.link_state || '—' }}</td><td>↓ {{ formatRate(row.rx_bps) }}</td><td>↑ {{ formatRate(row.tx_bps) }}</td></tr></tbody></table></div></details>
+        </section>
 
         <div class="section-label"><h2>硬盘与存储</h2><span>保持 V8.17 的宿主机、SNMP 与共享目录扫描来源</span></div>
         <section class="panel"><div class="panel-title"><h2>硬盘信息与数据卷</h2><span>{{ summary?.disk_inventory?.length || 0 }} 块物理硬盘</span></div>
