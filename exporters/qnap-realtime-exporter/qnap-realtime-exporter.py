@@ -323,7 +323,7 @@ def build_payload(old, current):
         "qnap_realtime_collector_up 1",
         "# HELP qnap_host_network_primary_counter_available Primary interface raw cumulative byte counters are available.",
         "# TYPE qnap_host_network_primary_counter_available gauge",
-        "# HELP qnap_realtime_effective_scrape_interval_seconds Actual interval between Prometheus scrapes.",
+        "# HELP qnap_realtime_effective_scrape_interval_seconds Actual interval between realtime metric refreshes.",
         "# TYPE qnap_realtime_effective_scrape_interval_seconds gauge",
         f"qnap_realtime_effective_scrape_interval_seconds {interval:.6f}",
         "# HELP qnap_realtime_sample_timestamp_seconds Host snapshot wall-clock timestamp.",
@@ -365,16 +365,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
             return
-        user_agent = self.headers.get("User-Agent", "")
+        # V9 no longer has a Prometheus server. Every /metrics scrape is a
+        # real host snapshot so CPU and network delta metrics continue moving.
+        # state_lock serializes automatic and manual refreshes safely.
         with state_lock:
             try:
-                if user_agent.startswith("Prometheus/"):
-                    payload_text = refresh_for_prometheus()
-                else:
-                    if previous is None:
-                        payload_text = refresh_for_prometheus()
-                    else:
-                        payload_text = cached_payload
+                payload_text = refresh_for_prometheus()
             except Exception as exc:
                 payload_text = (
                     "# HELP qnap_realtime_exporter_build_info Realtime exporter build information.\n"
@@ -392,6 +388,7 @@ class Handler(BaseHTTPRequestHandler):
         payload = payload_text.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)

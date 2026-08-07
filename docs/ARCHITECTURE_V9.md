@@ -44,9 +44,9 @@ Exporter 仍输出 Prometheus text exposition format，但 V9 不运行 Promethe
 
 V9 可以重写 API、数据库和页面，但不应为“方便显示”而换掉上述采集来源。
 
-## Alpha.2 关键回归修复
+## Alpha.3 关键回归修复
 
-V8.17 Host Exporter 的入口脚本固定读取 `/etc/telegraf/telegraf.conf`，硬盘刷新脚本固定读取 `/etc/telegraf/qnap-disk-once.conf`。Alpha.1 Dockerfile 曾把两份文件复制到 `/etc/qnap-monitoring/`，导致 Host Exporter 数据链路断开。Alpha.2 恢复 V8.17 原路径，并在 `scripts/validate_project.py` 中加入静态回归检查。
+V8.17 Host Exporter 的入口脚本固定读取 `/etc/telegraf/telegraf.conf`，硬盘刷新脚本固定读取 `/etc/telegraf/qnap-disk-once.conf`。Alpha.1 Dockerfile 曾把两份文件复制到 `/etc/qnap-monitoring/`，导致 Host Exporter 数据链路断开。Alpha.3 恢复 V8.17 原路径，并在 `scripts/validate_project.py` 中加入静态回归检查。
 
 ## 存储口径
 

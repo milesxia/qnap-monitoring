@@ -105,6 +105,25 @@ if history_path.exists():
     if "qnap_shared_folder_summary_used_percent" not in history_text:
         errors.append("V9 history storage metric must retain V8.17 shared-folder summary semantics")
 
+realtime_path = ROOT / "exporters/qnap-realtime-exporter/qnap-realtime-exporter.py"
+if realtime_path.exists():
+    realtime_text = realtime_path.read_text(encoding="utf-8")
+    if 'user_agent.startswith("Prometheus/")' in realtime_text:
+        errors.append("Alpha.3 regression: realtime exporter still depends on Prometheus User-Agent and will freeze CPU/network in V9")
+    if "Every /metrics scrape is a" not in realtime_text:
+        errors.append("Alpha.3 realtime exporter refresh fix is not applied; run scripts/apply-alpha3-realtime-fix.py")
+
+dashboard_api = ROOT / "app/api/dashboard.py"
+if dashboard_api.exists() and '@router.post("/refresh")' not in dashboard_api.read_text(encoding="utf-8"):
+    errors.append("Alpha.3 manual core refresh API is missing")
+
+frontend_app = ROOT / "frontend/src/App.vue"
+if frontend_app.exists():
+    frontend_text = frontend_app.read_text(encoding="utf-8")
+    for required in ("manualRefreshCore", "/api/dashboard/refresh", "刷新实时数据"):
+        if required not in frontend_text:
+            errors.append(f"Alpha.3 frontend linked refresh feature missing: {required}")
+
 if not compileall.compile_dir(ROOT / "app", quiet=1):
     errors.append("Python compile check failed under app/")
 

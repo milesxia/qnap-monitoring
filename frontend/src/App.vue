@@ -13,6 +13,8 @@ const users = ref([])
 const historyRange = ref('24h')
 const historyDashboard = ref({ groups: {} })
 const toast = ref('')
+const coreRefreshing = ref(false)
+const lastCoreRefreshAt = ref(null)
 const newUser = reactive({ username: '', password: '', role: 'viewer' })
 const settingsForm = reactive({ device_name: '' })
 const passwordForm = reactive({ current_password: '', new_password: '' })
@@ -181,51 +183,74 @@ function hasHardwareMetric(names) {
   return (summary.value?.hardware || []).some(item => wanted.has(item.metric))
 }
 
+async function applySummaryData(data) {
+  summary.value = data
+  settingsForm.device_name = data.device_name || ''
+  if (data.realtime_sample_timestamp) lastCoreRefreshAt.value = Number(data.realtime_sample_timestamp)
+
+  const diskTemps = {}
+  ;(data.disks || []).forEach((row, index) => {
+    diskTemps[diskKey(row, index)] = { name: diskName(row, index), value: Number(row.temperature) }
+  })
+  const fanSpeeds = {}
+  ;(data.fans || []).forEach((row, index) => {
+    fanSpeeds[fanKey(row, index)] = { name: fanName(row, index), value: Number(row.rpm) }
+  })
+  const pcieMetrics = {}
+  ;(data.hardware || []).forEach((item, index) => {
+    if (!PCIE_CHART_METRICS.has(item.metric)) return
+    pcieMetrics[pcieMetricKey(item, index)] = {
+      name: pcieMetricTitle(item, index),
+      metric: item.metric,
+      value: Number(item.value),
+    }
+  })
+  const point = {
+    ts: Number(data.realtime_sample_timestamp || data.server_time) * 1000,
+    cpu: data.cpu_percent,
+    memory: data.memory_percent,
+    networkRx: data.network_rx_bps,
+    networkTx: data.network_tx_bps,
+    cpuTemp: data.cpu_temperature,
+    systemTemp: data.system_temperature,
+    diskTemps,
+    fanSpeeds,
+    pcieMetrics,
+  }
+  const previousPoint = realtimePoints[realtimePoints.length - 1]
+  if (previousPoint && previousPoint.ts === point.ts) realtimePoints.splice(realtimePoints.length - 1, 1, point)
+  else realtimePoints.push(point)
+  while (realtimePoints.length > 120) realtimePoints.shift()
+  await nextTick()
+  renderRealtimeCharts()
+}
+
 async function refreshSummary() {
   if (!user.value) return
   try {
     const data = await api('/api/dashboard/summary')
-    summary.value = data
-    settingsForm.device_name = data.device_name || ''
-
-    const diskTemps = {}
-    ;(data.disks || []).forEach((row, index) => {
-      diskTemps[diskKey(row, index)] = { name: diskName(row, index), value: Number(row.temperature) }
-    })
-    const fanSpeeds = {}
-    ;(data.fans || []).forEach((row, index) => {
-      fanSpeeds[fanKey(row, index)] = { name: fanName(row, index), value: Number(row.rpm) }
-    })
-    const pcieMetrics = {}
-    ;(data.hardware || []).forEach((item, index) => {
-      if (!PCIE_CHART_METRICS.has(item.metric)) return
-      pcieMetrics[pcieMetricKey(item, index)] = {
-        name: pcieMetricTitle(item, index),
-        metric: item.metric,
-        value: Number(item.value),
-      }
-    })
-    realtimePoints.push({
-      ts: data.server_time * 1000,
-      cpu: data.cpu_percent,
-      memory: data.memory_percent,
-      networkRx: data.network_rx_bps,
-      networkTx: data.network_tx_bps,
-      cpuTemp: data.cpu_temperature,
-      systemTemp: data.system_temperature,
-      diskTemps,
-      fanSpeeds,
-      pcieMetrics,
-    })
-    while (realtimePoints.length > 120) realtimePoints.shift()
-    await nextTick()
-    renderRealtimeCharts()
+    await applySummaryData(data)
   } catch (error) { console.warn(error) }
 }
 
 async function refreshSystem() {
   if (!user.value) return
   try { systemStatus.value = await api('/api/system/status') } catch {}
+}
+
+async function manualRefreshCore() {
+  if (!user.value || coreRefreshing.value) return
+  coreRefreshing.value = true
+  try {
+    const data = await api('/api/dashboard/refresh', { method: 'POST' })
+    await applySummaryData(data)
+    const memoryOk = data.manual_refresh?.memory !== false
+    flash(memoryOk ? 'CPU、内存、网络已刷新' : 'CPU、网络已刷新；内存沿用最近自动采样')
+  } catch (error) {
+    flash(`实时数据刷新失败：${error.message}`)
+  } finally {
+    coreRefreshing.value = false
+  }
 }
 
 async function setMode(nextMode) {
@@ -485,7 +510,7 @@ watch(page, async value => {
 
 onMounted(async () => {
   await bootstrap()
-  timer = window.setInterval(() => { if (user.value) { refreshSummary(); refreshSystem() } }, 5000)
+  timer = window.setInterval(() => { if (user.value && !coreRefreshing.value) { refreshSummary(); refreshSystem() } }, 5000)
   window.addEventListener('resize', resizeCharts)
 })
 onBeforeUnmount(() => {
@@ -531,6 +556,10 @@ onBeforeUnmount(() => {
           <button :class="{selected: mode==='full'}" @click="setMode('full')">Full</button>
         </div>
         <div v-else class="mode-pill" :class="mode">{{ mode.toUpperCase() }}</div>
+        <button class="core-refresh-button" :disabled="coreRefreshing" @click="manualRefreshCore" title="立即重新采样 CPU、内存和主网络">
+          <span class="refresh-icon" :class="{ spinning: coreRefreshing }">↻</span>
+          {{ coreRefreshing ? '刷新中' : '刷新实时数据' }}
+        </button>
       </header>
 
       <div v-if="user.must_change_password" class="warning-banner">
@@ -543,6 +572,7 @@ onBeforeUnmount(() => {
           <span class="status-dot" :class="recording ? 'recording' : 'lite'"></span>
           <strong>{{ recording ? 'Full：实时监控 + SQLite 历史记录' : 'Lite：完整实时监控，不新增历史数据' }}</strong>
           <span v-if="!recording && systemStatus?.metrics_db?.exists">已有历史数据继续保留。</span>
+          <span class="sample-stamp">最后实时采样：{{ formatTime(lastCoreRefreshAt) }} · 周期约 5 秒</span>
         </div>
 
         <div class="overview-grid">

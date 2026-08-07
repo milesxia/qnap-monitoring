@@ -1,0 +1,13 @@
+QNAP Monitoring V9 9.0.0-alpha.3
+
+Changed:
+- exporters/qnap-realtime-exporter/qnap-realtime-exporter.py (applied by scripts/apply-alpha3-realtime-fix.py)
+- app/collectors/manager.py
+- app/api/dashboard.py
+- frontend/src/App.vue
+- frontend/src/style.css
+- scripts/validate_project.py
+- tests/test_alpha3_refresh.py
+- Dockerfile / docker-compose.yml / workflow version defaults
+
+Acquisition methods are unchanged: CPU/network still use V8.17 /proc + /sys realtime exporter; memory still uses qnap-host-memory.sh.

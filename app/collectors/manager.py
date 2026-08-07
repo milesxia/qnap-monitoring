@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 import time
 import urllib.request
 from dataclasses import dataclass
@@ -69,6 +70,7 @@ class CollectorManager:
         self._tasks: list[asyncio.Task] = []
         self.started_at = int(time.time())
         self._counter_state: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[float, float]] = {}
+        self._manual_refresh_lock = asyncio.Lock()
 
     async def start(self) -> None:
         if self._tasks:
@@ -86,6 +88,135 @@ class CollectorManager:
         request = urllib.request.Request(target.url, headers={"User-Agent": "qnap-monitoring-v9"})
         with urllib.request.urlopen(request, timeout=target.timeout) as response:
             return response.read().decode("utf-8", errors="replace")
+
+    @staticmethod
+    def _parse_memory_output(text: str) -> list[MetricSample]:
+        """Parse the existing V8.17 qnap-host-memory.sh line protocol output.
+
+        The acquisition logic remains in qnap-host-memory.sh. This parser only
+        maps its already-computed fields into the same metric names Telegraf
+        exposes, so a manual refresh can update memory immediately.
+        """
+        wanted = {
+            "total", "available", "used", "used_percent", "free",
+            "cached", "buffered", "kernel_available", "arc_size",
+            "arc_evictable", "arc_display",
+        }
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line.startswith("qnap_host_memory,") or " " not in line:
+                continue
+            head, field_text = line.split(" ", 1)
+            labels: dict[str, str] = {}
+            for token in head.split(",")[1:]:
+                if "=" not in token:
+                    continue
+                key, value = token.split("=", 1)
+                labels[key] = value.replace("\\ ", " ").replace("\\,", ",").replace("\\=", "=")
+            samples: list[MetricSample] = []
+            for token in field_text.split(","):
+                if "=" not in token:
+                    continue
+                field, raw_value = token.split("=", 1)
+                if field not in wanted:
+                    continue
+                value_text = raw_value.rstrip("iu")
+                try:
+                    value = float(value_text)
+                except ValueError:
+                    continue
+                samples.append(MetricSample(f"qnap_host_memory_{field}", dict(labels), value))
+            if samples:
+                return samples
+        raise RuntimeError("qnap-host-memory.sh returned no usable memory metrics")
+
+    def _refresh_memory_sync(self) -> list[MetricSample]:
+        completed = subprocess.run(
+            ["/bin/sh", "/usr/local/bin/qnap-host-memory.sh"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+        return self._parse_memory_output(completed.stdout)
+
+    async def _merge_samples(self, samples: list[MetricSample]) -> None:
+        async with self._lock:
+            for sample in samples:
+                key = (sample.name, tuple(sorted(sample.labels.items())))
+                self.latest[key] = sample
+
+    async def _merge_manual_memory_samples(self, samples: list[MetricSample]) -> None:
+        """Update the existing Telegraf memory series instead of creating duplicates.
+
+        Telegraf adds tags such as host to the Prometheus series. The direct
+        V8.17 memory script does not know those output-only tags, so preserve
+        them when replacing the current values.
+        """
+        async with self._lock:
+            for sample in samples:
+                matching_keys = [
+                    key
+                    for key, current in self.latest.items()
+                    if current.name == sample.name
+                    and all(current.labels.get(label) == value for label, value in sample.labels.items())
+                ]
+                if matching_keys:
+                    for key in matching_keys:
+                        current = self.latest[key]
+                        self.latest[key] = MetricSample(sample.name, dict(current.labels), sample.value)
+                    continue
+                key = (sample.name, tuple(sorted(sample.labels.items())))
+                self.latest[key] = sample
+
+    async def refresh_core(self) -> dict:
+        """Immediately refresh CPU/network plus memory without changing V8.17 sources."""
+        async with self._manual_refresh_lock:
+            result = {"realtime": False, "memory": False, "errors": [], "sampled_at": int(time.time())}
+
+            realtime = next(target for target in DEFAULT_TARGETS if target.name == "realtime")
+            started = time.monotonic()
+            try:
+                realtime_text = await asyncio.to_thread(self._fetch_sync, realtime)
+                realtime_samples = parse_prometheus_text(realtime_text)
+                await self._merge_samples(realtime_samples)
+                now = int(time.time())
+                state = self.status["realtime"]
+                state.ok = True
+                state.last_success = now
+                state.last_error = ""
+                state.sample_count = len(realtime_samples)
+                state.latency_ms = int((time.monotonic() - started) * 1000)
+                if self.mode_provider() == "full":
+                    persistent = [sample for sample in realtime_samples if should_persist(sample)]
+                    if persistent:
+                        await asyncio.to_thread(self.metrics_db.write_batch, persistent, now)
+                result["realtime"] = True
+            except Exception as exc:
+                state = self.status["realtime"]
+                state.ok = False
+                state.last_error = str(exc)[:300]
+                state.latency_ms = int((time.monotonic() - started) * 1000)
+                result["errors"].append(f"realtime: {exc}")
+
+            try:
+                memory_samples = await asyncio.to_thread(self._refresh_memory_sync)
+                await self._merge_manual_memory_samples(memory_samples)
+                # Full history continues to use the regular host Telegraf series
+                # every 30 seconds, avoiding a second label set from manual reads.
+                result["memory"] = True
+            except Exception as exc:
+                # Do not fail CPU/network refresh just because the optional
+                # immediate memory script invocation failed. The regular host
+                # collector continues to refresh memory on its normal cadence.
+                result["errors"].append(f"memory: {exc}")
+
+            if not result["realtime"]:
+                raise RuntimeError("; ".join(result["errors"]) or "realtime refresh failed")
+
+            data = await self.summary()
+            data["manual_refresh"] = result
+            return data
 
     def _derive_pcie_rates(self, samples: list[MetricSample], monotonic_now: float) -> list[MetricSample]:
         """Convert V8.17 PCIe cumulative counters to display rates without changing acquisition.
@@ -346,5 +477,7 @@ class CollectorManager:
             "collectors": collector_payload,
             "core_collectors_ok": core_collectors_ok,
             "sample_metric_count": len(samples),
+            "realtime_sample_timestamp": value("qnap_realtime_sample_timestamp_seconds"),
+            "realtime_sample_interval": value("qnap_realtime_effective_scrape_interval_seconds"),
             "server_time": int(time.time()),
         }

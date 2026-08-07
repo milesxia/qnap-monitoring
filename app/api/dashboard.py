@@ -1,18 +1,31 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.auth.dependencies import current_user
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 
-@router.get("/summary")
-async def summary(request: Request, user=Depends(current_user)):
-    data = await request.app.state.collectors.summary()
+def _decorate(request: Request, data: dict) -> dict:
     data["mode"] = request.app.state.app_db.get_setting("mode", "lite")
     data["device_name"] = request.app.state.app_db.get_setting("device_name", request.app.state.config.hostname)
     return data
+
+
+@router.get("/summary")
+async def summary(request: Request, user=Depends(current_user)):
+    return _decorate(request, await request.app.state.collectors.summary())
+
+
+@router.post("/refresh")
+async def refresh(request: Request, user=Depends(current_user)):
+    """Force a new CPU/network sample and an immediate V8.17 memory-script sample."""
+    try:
+        data = await request.app.state.collectors.refresh_core()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return _decorate(request, data)
 
 
 @router.get("/metrics")

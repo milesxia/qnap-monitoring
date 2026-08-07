@@ -4,18 +4,19 @@ QNAP Monitoring 是面向 **QNAP NAS 通用场景** 的单容器系统资源看�
 
 V9 使用 FastAPI + Vue 3 + ECharts 提供统一 Web 看板，彻底移除 Grafana / Prometheus Server。现有 QNAP Exporter、Host Exporter、Realtime Exporter、Process Exporter、PCIe Exporter、Fan Exporter 继续作为底层采集器。
 
-## 9.0.0-alpha.2：恢复 V8.17 监控完整度
+## 9.0.0-alpha.3：修复实时 CPU / 网络冻结并增加联动刷新
 
-Alpha.2 的重点不是更换采集方式，而是把 V8.17 已有数据重新正确接入 V9：
+Alpha.3 延续 Alpha.2 的 V8.17 数据口径恢复，同时针对实机测试发现的 realtime exporter 缓存回归做专项修复：
 
-- 修复 Host Exporter Telegraf 配置路径回归，恢复内存、数据卷、共享文件夹和硬盘清单。
-- 内存继续使用 V8.17 `qnap-host-memory.sh` 口径，自动识别 QTS / QuTS hero。
-- 存储概览继续使用 V8.17 `qnap_shared_folder_summary_*` 口径，不用新的 statfs used/free 算法替代。
-- 硬盘清单继续通过原 QNAP SNMP OID 获取。
-- 共享文件夹继续使用原扫描和缓存逻辑，自动避免嵌套目录重复计数。
-- CPU、网络、温度、风扇、进程、PCIe / GPU / NVMe 继续使用原 Exporter 获取方式。
-- V8.17 的主要趋势面板用 ECharts 重建：CPU/内存、温度、风扇、网络、数据卷。
-- 设备不具备的硬件能力不显示，不预设硬盘、风扇、PCIe、GPU、NVMe 数量。
+- 修复 CPU、Load、Uptime、主网络上传/下载在 V9 中长期停留在首次采样值的问题。
+- 根因是 V8.17 realtime exporter 只在 `User-Agent: Prometheus/*` 时重新采样；V9 已移除 Prometheus Server，Collector Manager 因此一直取得 `cached_payload`。
+- Alpha.3 取消对 Prometheus User-Agent 的依赖；内部 `/metrics` 每次抓取都会继续使用原 `/proc`、`/sys` 方式生成新样本。
+- 自动实时采集周期保持约 5 秒。
+- 新增“刷新实时数据”按钮，一次联动 CPU、内存和主网络。
+- CPU / 网络手动刷新仍通过原 realtime exporter 读取 `/proc` / `/sys`。
+- 内存手动刷新直接调用原 `qnap-host-memory.sh`，继续使用 QTS / QuTS hero / ZFS ARC 原计算口径。
+- Full 模式历史记录继续由常规采集链路写入；手动内存刷新只更新当前值，避免产生重复标签的历史序列。
+- Alpha.2 已恢复的数据卷、共享文件夹、硬盘、温度、风扇、进程、PCIe / GPU / NVMe 逻辑全部保留。
 
 ## Lite / Full
 
@@ -39,7 +40,7 @@ Full 历史分析覆盖 V8.17 的主要趋势图：CPU 与内存使用率、温�
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:9.0.0-alpha.2
+    image: milesxia/qnap-monitoring:9.0.0-alpha.3
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true
@@ -116,10 +117,10 @@ V9 不根据某个测试机型写死盘位、风扇数、卷名或 PCIe 设备�
 
 ## GitHub Actions
 
-Workflow 使用手动 `workflow_dispatch`，同时构建 `linux/amd64` 与 `linux/arm64`。Alpha.2 测试发布建议：
+Workflow 使用手动 `workflow_dispatch`，同时构建 `linux/amd64` 与 `linux/arm64`。Alpha.3 测试发布建议：
 
 ```text
-version = 9.0.0-alpha.2
+version = 9.0.0-alpha.3
 also_latest = false
 ```
 
