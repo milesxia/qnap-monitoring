@@ -335,3 +335,116 @@
   :root[data-dashboard-template] .hardware-grid { grid-template-columns: minmax(0, 1fr) !important; }
   :root[data-dashboard-template="p12-network-center"] .overview-card--network { grid-column: auto; }
 }
+
+/* V9 alpha.8 - PCIe accessory visualization */
+.pcie-accessory-visualization {
+  margin-bottom: 14px;
+  padding: 13px;
+  border: 1px solid var(--skin-border-soft);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--skin-input) 58%, transparent);
+}
+.pcie-accessory-guide-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.pcie-accessory-guide-head strong { color: var(--skin-text); font-size: 13px; }
+.pcie-accessory-guide-head span { color: var(--skin-muted-2); font-size: 10px; }
+.pcie-accessory-guide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 8px;
+}
+.pcie-accessory-guide article {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--skin-border-soft);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--skin-surface) 76%, transparent);
+}
+.pcie-accessory-guide strong { color: var(--skin-text); font-size: 11px; }
+.pcie-accessory-guide small { color: var(--skin-muted); font-size: 10px; }
+.pcie-accessory-guide span { color: var(--skin-muted-2); font-size: 9px; line-height: 1.4; }
+.pcie-chart-capabilities { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 10px; }
+.pcie-chart-capabilities > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--skin-border-soft);
+  border-radius: 999px;
+  color: var(--skin-muted-2);
+  font-size: 10px;
+  background: var(--skin-input);
+}
+.pcie-chart-capabilities i { width: 7px; height: 7px; border-radius: 50%; background: var(--skin-muted-2); }
+.pcie-chart-capabilities > span.available { color: var(--skin-text); border-color: color-mix(in srgb, var(--skin-accent) 58%, var(--skin-border)); }
+.pcie-chart-capabilities > span.available i { background: var(--skin-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--skin-accent) 12%, transparent); }
+.pcie-device-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
+  margin: 0 0 14px;
+}
+.pcie-device-card {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--skin-border);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--skin-surface) 86%, transparent);
+}
+.pcie-device-card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pcie-device-card__head span {
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: var(--skin-nav-active);
+  color: var(--skin-accent);
+  font-size: 10px;
+  font-weight: 800;
+}
+.pcie-device-card__head b { color: var(--skin-muted); font-size: 10px; }
+.pcie-device-card__model { display: block; margin-top: 9px; color: var(--skin-text); font-size: 14px; line-height: 1.35; }
+.pcie-device-card__meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.pcie-device-card__meta span { color: var(--skin-muted-2); font-size: 10px; }
+.pcie-device-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 11px;
+}
+.pcie-device-stat-grid > div {
+  min-width: 0;
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: var(--skin-input);
+  display: grid;
+  gap: 3px;
+}
+.pcie-device-stat-grid span { color: var(--skin-muted-2); font-size: 9px; }
+.pcie-device-stat-grid strong { color: var(--skin-text); font-size: 13px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcie-device-no-metric { margin: 10px 0 0; color: var(--skin-muted-2); font-size: 10px; line-height: 1.5; }
+
+@media (max-width: 640px) {
+  .pcie-accessory-guide-head { align-items: flex-start; flex-direction: column; }
+  .pcie-accessory-guide,
+  .pcie-device-card-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .pcie-accessory-guide article { padding: 12px; }
+  .pcie-accessory-guide strong { font-size: 14px; }
+  .pcie-accessory-guide small { font-size: 12px; }
+  .pcie-accessory-guide span { font-size: 12px; }
+  .pcie-chart-capabilities > span { min-height: 36px; font-size: 12px; }
+  .pcie-device-card { padding: 14px; }
+  .pcie-device-card__head span,
+  .pcie-device-card__head b,
+  .pcie-device-card__meta span { font-size: 12px; }
+  .pcie-device-card__model { font-size: 16px; }
+  .pcie-device-stat-grid { grid-template-columns: minmax(0, 1fr); }
+  .pcie-device-stat-grid span { font-size: 12px; }
+  .pcie-device-stat-grid strong { font-size: 15px; }
+  .pcie-device-no-metric { font-size: 13px; }
+}

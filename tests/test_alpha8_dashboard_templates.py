@@ -70,6 +70,25 @@ class Alpha8DashboardTemplateTests(unittest.TestCase):
         self.assertIn('V9 alpha.8 - dashboard template engine and metric renderers', CSS)
         self.assertIn('<MetricVisual', APP)
 
+    def test_theme_switch_rebinds_echarts_without_waiting_for_next_poll(self):
+        for marker in [
+            'refreshMountedChartsForAppearance', 'disposeDetachedCharts', 'echarts.getInstanceByDom(el)',
+            'current.getDom?.() !== el', "if (value === 'dashboard' || value === 'history')",
+            'await nextChartFrame()',
+        ]:
+            self.assertIn(marker, APP)
+
+    def test_pcie_accessory_visualization_uses_real_detected_metrics(self):
+        for marker in [
+            'PCIE_ACCESSORY_GUIDE', 'pcieChartCapabilities', 'pcieDeviceStats', 'pcieMetricsForDevice',
+            'qnap_pcie_gpu_utilization_percent', 'qnap_pcie_nic_receive_bits_per_second',
+            'qnap_pcie_storage_read_bytes_per_second', 'pcie-device-card-grid',
+            '不生成虚假曲线',
+        ]:
+            self.assertIn(marker, APP)
+        self.assertIn('V9 alpha.8 - PCIe accessory visualization', CSS)
+
+
 
 if __name__ == '__main__':
     unittest.main()

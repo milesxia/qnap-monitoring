@@ -103,6 +103,7 @@ const charts = {}
 let timer = null
 let chartResizeObserver = null
 let chartResizeFrame = 0
+let chartAppearanceRefreshPending = false
 
 const canOperate = computed(() => ['operator', 'admin'].includes(user.value?.role))
 const isAdmin = computed(() => user.value?.role === 'admin')
@@ -179,12 +180,41 @@ function saveAppearance() {
   } catch {}
 }
 
-async function refreshChartsForAppearance() {
+function nextChartFrame() {
+  if (typeof requestAnimationFrame === 'undefined') return Promise.resolve()
+  return new Promise(resolve => requestAnimationFrame(resolve))
+}
+
+function disposeDetachedCharts() {
+  Object.entries(charts).forEach(([key, chart]) => {
+    const dom = chart?.getDom?.()
+    if (!dom || !dom.isConnected) {
+      chart?.dispose?.()
+      delete charts[key]
+    }
+  })
+}
+
+async function refreshMountedChartsForAppearance() {
+  if (!['dashboard', 'history'].includes(page.value)) {
+    chartAppearanceRefreshPending = true
+    disposeDetachedCharts()
+    return
+  }
   await nextTick()
-  renderRealtimeCharts()
+  await nextChartFrame()
+  await nextChartFrame()
+  disposeDetachedCharts()
+  if (page.value === 'dashboard') renderRealtimeCharts()
   if (page.value === 'history') renderHistoryCharts()
   observeChartElements()
   resizeCharts()
+  chartAppearanceRefreshPending = false
+}
+
+async function refreshChartsForAppearance() {
+  chartAppearanceRefreshPending = true
+  await refreshMountedChartsForAppearance()
 }
 
 async function setSkin(nextSkin) {
@@ -483,6 +513,27 @@ const PCIE_CHART_METRICS = new Set([
   'qnap_pcie_storage_write_bytes_per_second',
 ])
 
+
+const PCIE_ACCESSORY_GUIDE = [
+  { id: 'network', name: '高速网卡', examples: '1 / 2.5 / 5 / 10 / 25 / 100GbE', chart: '上下行吞吐、链路速率与状态' },
+  { id: 'qm2', name: 'QM2 / NVMe', examples: 'M.2 NVMe / NVMe + 10GbE', chart: '读写速率、容量、温度' },
+  { id: 'accelerator', name: 'GPU / AI 加速', examples: 'GPU / Edge AI Accelerator', chart: '负载、显存、温度、风扇、功耗、编解码' },
+  { id: 'storage', name: 'SAS / SATA / PCIe JBOD', examples: 'HBA / 储存扩展卡', chart: '有标准性能指标时绘图，否则显示设备状态' },
+  { id: 'interface', name: '接口扩展', examples: 'USB / Thunderbolt / Fibre Channel / Wi-Fi', chart: '当前采集层未完整覆盖；检测不到时不展示，不伪造性能曲线' },
+]
+
+const PCIE_CHART_GROUPS = [
+  { id: 'gpu', label: 'GPU / AI', metrics: ['qnap_pcie_gpu_utilization_percent', 'qnap_pcie_gpu_memory_usage_percent', 'qnap_pcie_gpu_temperature_celsius', 'qnap_pcie_gpu_power_watts'] },
+  { id: 'nic', label: '网卡吞吐', metrics: ['qnap_pcie_nic_receive_bits_per_second', 'qnap_pcie_nic_transmit_bits_per_second'] },
+  { id: 'storage', label: 'NVMe 读写', metrics: ['qnap_pcie_storage_read_bytes_per_second', 'qnap_pcie_storage_write_bytes_per_second'] },
+  { id: 'sensor', label: '温度 / 功耗', metrics: ['qnap_pcie_sensor_temperature_celsius', 'qnap_pcie_sensor_power_watts'] },
+]
+
+const pcieChartCapabilities = computed(() => PCIE_CHART_GROUPS.map(group => ({
+  ...group,
+  available: group.metrics.some(metric => hasHardwareMetric(metric)),
+})))
+
 function pcieMetricTitle(item, index = 0) {
   const labels = item.labels || {}
   const prefix = [labels.slot, labels.model || labels.interface || labels.device].filter(Boolean).join(' · ')
@@ -507,6 +558,67 @@ function pcieMetricTitle(item, index = 0) {
 function pcieMetricKey(item, index = 0) {
   const labels = item.labels || {}
   return [item.metric, labels.bdf, labels.slot, labels.model, labels.interface, labels.device, labels.channel, index].filter(value => value !== '' && value != null).join('|')
+}
+
+function pcieMetricsForDevice(device, names) {
+  const wanted = new Set(Array.isArray(names) ? names : [names])
+  const bdf = String(device?.bdf || '').toLowerCase()
+  return (summary.value?.hardware || []).filter(item => {
+    if (!wanted.has(item.metric)) return false
+    if (!bdf) return true
+    return String(item.labels?.bdf || '').toLowerCase() === bdf
+  })
+}
+
+function pcieAggregate(device, names, mode = 'max') {
+  const values = pcieMetricsForDevice(device, names)
+    .map(item => Number(item.value))
+    .filter(Number.isFinite)
+  if (!values.length) return null
+  if (mode === 'sum') return values.reduce((total, value) => total + value, 0)
+  return Math.max(...values)
+}
+
+function formatBitsRate(value) {
+  if (value == null || !Number.isFinite(Number(value))) return '—'
+  const units = ['b/s', 'Kb/s', 'Mb/s', 'Gb/s', 'Tb/s']
+  let current = Number(value), index = 0
+  while (Math.abs(current) >= 1000 && index < units.length - 1) { current /= 1000; index++ }
+  return `${current.toFixed(index ? 1 : 0)} ${units[index]}`
+}
+
+function pcieDeviceInterfaces(device) {
+  const values = pcieMetricsForDevice(device, [
+    'qnap_pcie_nic_receive_bits_per_second',
+    'qnap_pcie_nic_transmit_bits_per_second',
+    'qnap_pcie_nic_speed_mbps',
+  ]).map(item => item.labels?.interface).filter(Boolean)
+  return [...new Set(values)].join(' + ')
+}
+
+function pcieDeviceStats(device) {
+  const stats = []
+  const add = (key, label, value, display) => {
+    if (value == null || !Number.isFinite(Number(value))) return
+    stats.push({ key, label, display: display(value) })
+  }
+  add('gpu-util', 'GPU 负载', pcieAggregate(device, 'qnap_pcie_gpu_utilization_percent'), value => `${formatNumber(value)}%`)
+  add('vram', '显存', pcieAggregate(device, 'qnap_pcie_gpu_memory_usage_percent'), value => `${formatNumber(value)}%`)
+  add('encoder', '编码器', pcieAggregate(device, 'qnap_pcie_gpu_encoder_percent'), value => `${formatNumber(value)}%`)
+  add('decoder', '解码器', pcieAggregate(device, 'qnap_pcie_gpu_decoder_percent'), value => `${formatNumber(value)}%`)
+  const temperature = pcieAggregate(device, ['qnap_pcie_gpu_temperature_celsius', 'qnap_pcie_storage_temperature_celsius', 'qnap_pcie_sensor_temperature_celsius'])
+  add('temperature', '温度', temperature, value => `${formatNumber(value)}°C`)
+  const power = pcieAggregate(device, ['qnap_pcie_gpu_power_watts', 'qnap_pcie_sensor_power_watts'], 'sum')
+  add('power', '功耗', power, value => `${formatNumber(value)} W`)
+  add('gpu-fan', 'GPU 风扇', pcieAggregate(device, 'qnap_pcie_gpu_fan_percent'), value => `${formatNumber(value)}%`)
+  add('sensor-fan', '风扇', pcieAggregate(device, 'qnap_pcie_sensor_fan_rpm'), value => `${formatNumber(value, 0)} RPM`)
+  add('nic-rx', '下载', pcieAggregate(device, 'qnap_pcie_nic_receive_bits_per_second', 'sum'), formatBitsRate)
+  add('nic-tx', '上传', pcieAggregate(device, 'qnap_pcie_nic_transmit_bits_per_second', 'sum'), formatBitsRate)
+  add('nic-speed', '链路', pcieAggregate(device, 'qnap_pcie_nic_speed_mbps', 'sum'), value => `${formatNumber(value, 0)} Mbps`)
+  add('storage-read', '读取', pcieAggregate(device, 'qnap_pcie_storage_read_bytes_per_second', 'sum'), formatRate)
+  add('storage-write', '写入', pcieAggregate(device, 'qnap_pcie_storage_write_bytes_per_second', 'sum'), formatRate)
+  add('storage-capacity', '容量', pcieAggregate(device, 'qnap_pcie_storage_capacity_bytes', 'sum'), formatBytes)
+  return stats.slice(0, 8)
 }
 
 function hasHardwareMetric(names) {
@@ -654,7 +766,17 @@ async function loadHistoryDashboard() {
 
 function ensureChart(key, el) {
   if (!el) return null
-  if (!charts[key]) charts[key] = echarts.init(el)
+  const current = charts[key]
+  if (current && current.getDom?.() !== el) {
+    current.dispose?.()
+    delete charts[key]
+  }
+  const attached = echarts.getInstanceByDom(el)
+  if (attached) {
+    charts[key] = attached
+    return attached
+  }
+  if (!charts[key] || charts[key].isDisposed?.()) charts[key] = echarts.init(el)
   return charts[key]
 }
 
@@ -907,10 +1029,14 @@ function historyHasData(group) { return (group || []).some(row => row.points?.le
 watch(historyRange, () => { if (page.value === 'history') loadHistoryDashboard() })
 watch(page, async value => {
   if (value === 'history') await loadHistoryDashboard()
-  if (value === 'dashboard') { await nextTick(); renderRealtimeCharts() }
   if (value === 'settings' && settingsSection.value === 'users') await loadUsers()
-  await nextTick()
-  observeChartElements()
+  if (value === 'dashboard' || value === 'history') {
+    await refreshMountedChartsForAppearance()
+  } else {
+    await nextTick()
+    disposeDetachedCharts()
+    observeChartElements()
+  }
 })
 watch(settingsSection, async value => {
   if (page.value === 'settings' && value === 'users') await loadUsers()
@@ -1062,6 +1188,23 @@ onBeforeUnmount(() => {
         </section>
 
         <section class="panel dashboard-section dashboard-section--pcie"><div class="panel-title"><h2>PCIe / GPU / NVMe</h2><span>只展示当前 NAS 实际检测到的能力</span></div>
+          <div class="pcie-accessory-visualization">
+            <div class="pcie-accessory-guide-head"><strong>PCIe 可视化类型</strong><span>仅根据 NAS 实际暴露的指标绘图</span></div>
+            <div class="pcie-accessory-guide">
+              <article v-for="item in PCIE_ACCESSORY_GUIDE" :key="item.id"><strong>{{ item.name }}</strong><small>{{ item.examples }}</small><span>{{ item.chart }}</span></article>
+            </div>
+            <div class="pcie-chart-capabilities"><span v-for="item in pcieChartCapabilities" :key="item.id" :class="{ available: item.available }"><i></i>{{ item.label }}{{ item.available ? ' 已检测' : ' 无可绘制指标' }}</span></div>
+          </div>
+          <div v-if="summary?.pcie_devices?.length" class="pcie-device-card-grid">
+            <article v-for="(device, i) in summary.pcie_devices" :key="`${device.bdf}-${i}`" class="pcie-device-card">
+              <div class="pcie-device-card__head"><span>{{ device.slot || '未标记槽位' }}</span><b>{{ device.category || '扩展设备' }}</b></div>
+              <strong class="pcie-device-card__model">{{ device.model || '未知设备' }}</strong>
+              <div class="pcie-device-card__meta"><span>{{ device.driver || '未加载驱动' }}</span><span>{{ device.link || '链路未提供' }}</span><span v-if="pcieDeviceInterfaces(device)">{{ pcieDeviceInterfaces(device) }}</span></div>
+              <div v-if="pcieDeviceStats(device).length" class="pcie-device-stat-grid"><div v-for="stat in pcieDeviceStats(device)" :key="stat.key"><span>{{ stat.label }}</span><strong>{{ stat.display }}</strong></div></div>
+              <p v-else class="pcie-device-no-metric">已识别设备，但当前驱动 / sysfs 未暴露可绘制性能指标，不生成虚假曲线。</p>
+            </article>
+          </div>
+
           <div class="table-wrap" v-if="summary?.pcie_devices?.length"><table><thead><tr><th>槽位</th><th>类型</th><th>设备</th><th>驱动</th><th>状态</th></tr></thead><tbody><tr v-for="(row, i) in summary.pcie_devices" :key="`${row.bdf}-${i}`"><td>{{ row.slot || '—' }}</td><td>{{ row.category || '—' }}</td><td>{{ row.model || '—' }}</td><td>{{ row.driver || '—' }}</td><td>{{ row.status || '—' }}</td></tr></tbody></table></div>
           <div v-else class="empty">当前 NAS 未识别到需要展示的 PCIe 扩展设备；该区域不会预设不存在的 GPU/NVMe。</div>
 
