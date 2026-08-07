@@ -515,11 +515,11 @@ const PCIE_CHART_METRICS = new Set([
 
 
 const PCIE_ACCESSORY_GUIDE = [
-  { id: 'network', name: '高速网卡', examples: '1 / 2.5 / 5 / 10 / 25 / 100GbE', chart: '上下行吞吐、链路速率与状态' },
-  { id: 'qm2', name: 'QM2 / NVMe', examples: 'M.2 NVMe / NVMe + 10GbE', chart: '读写速率、容量、温度' },
-  { id: 'accelerator', name: 'GPU / AI 加速', examples: 'GPU / Edge AI Accelerator', chart: '负载、显存、温度、风扇、功耗、编解码' },
-  { id: 'storage', name: 'SAS / SATA / PCIe JBOD', examples: 'HBA / 储存扩展卡', chart: '有标准性能指标时绘图，否则显示设备状态' },
-  { id: 'interface', name: '接口扩展', examples: 'USB / Thunderbolt / Fibre Channel / Wi-Fi', chart: '当前采集层未完整覆盖；检测不到时不展示，不伪造性能曲线' },
+  { id: 'network', name: '高速网卡', examples: '1 / 2.5 / 5 / 10 / 25 / 100GbE', chart: '识别到外接网口后显示链路与速率；吞吐趋势需至少两个 30 秒样本' },
+  { id: 'qm2', name: 'QM2 / NVMe', examples: 'M.2 NVMe / NVMe + 10GbE', chart: '直接识别到 NVMe 控制器时显示容量、温度与读写趋势' },
+  { id: 'accelerator', name: 'GPU / AI 加速', examples: 'NVIDIA GPU / Edge AI Accelerator', chart: 'NVIDIA 使用 QNAP GPU Driver 遥测；其他加速卡仅展示驱动实际暴露的指标' },
+  { id: 'storage', name: 'SAS / SATA / PCIe JBOD', examples: 'HBA / 储存扩展卡', chart: '可显示设备状态与通用传感器；当前不伪造 HBA/JBOD 控制器吞吐' },
+  { id: 'interface', name: '接口扩展', examples: 'USB / Thunderbolt / Fibre Channel / Wi-Fi', chart: '支持实际 PCIe 设备识别；只有驱动暴露标准指标时才显示性能数据' },
 ]
 
 const PCIE_CHART_GROUPS = [
@@ -624,6 +624,24 @@ function pcieDeviceStats(device) {
 function hasHardwareMetric(names) {
   const wanted = new Set(Array.isArray(names) ? names : [names])
   return (summary.value?.hardware || []).some(item => wanted.has(item.metric))
+}
+
+function pcieNoMetricMessage(device) {
+  if (String(device?.vendor || '').toUpperCase() !== 'NVIDIA') {
+    return '已识别设备，但当前驱动 / sysfs 未暴露可绘制性能指标，不生成虚假曲线。'
+  }
+  const telemetry = (summary.value?.hardware || []).find(item => item.metric === 'qnap_pcie_nvidia_telemetry_available')
+  if (!telemetry) return '已识别 NVIDIA GPU，正在等待 NVIDIA 遥测采样。'
+  if (Number(telemetry.value) > 0) return 'NVIDIA 遥测已连接，正在等待可绘制 GPU 指标。'
+  const status = String(telemetry.labels?.status || '')
+  const labels = {
+    package_missing: '未找到 QNAP NVIDIA GPU Driver 包',
+    binary_missing: '未找到 QNAP nvidia-smi',
+    execution_failed: 'QNAP nvidia-smi 执行失败',
+    empty_output: 'QNAP nvidia-smi 未返回 GPU 数据',
+    parse_failed: 'NVIDIA 遥测数据解析失败',
+  }
+  return `已识别 NVIDIA GPU，但${labels[status] || 'NVIDIA 遥测暂不可用'}。`
 }
 
 async function applySummaryData(data) {
@@ -839,8 +857,9 @@ function styledLineOption(key, series, unit, options = {}) {
   return lineOption(series, unit, { ...options, style: effectiveChartMode(key) })
 }
 
+// ALPHA9_PCIE_CHART_FIX
 function pcieLineOption(series, unit, options = {}) {
-  return pcieLineOption( series, unit, { ...options, showSinglePoint: true })
+  return styledLineOption('pcie', series, unit, { ...options, showSinglePoint: true })
 }
 
 function nestedRealtimeSeries(field) {
@@ -894,20 +913,20 @@ function renderRealtimeCharts() {
     { name: '上传', data: realtimePoints.filter(p => p.networkTx != null).map(p => [p.ts, p.networkTx]), area: true },
   ], 'B/s', { min: 0 }), true)
 
-  ensureChart('rt-pcie-gpu', realtimePcieGpuEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries([
+  ensureChart('rt-pcie-gpu', realtimePcieGpuEl.value)?.setOption(pcieLineOption(pcieRealtimeSeries([
     'qnap_pcie_gpu_utilization_percent', 'qnap_pcie_gpu_memory_usage_percent', 'qnap_pcie_gpu_encoder_percent', 'qnap_pcie_gpu_decoder_percent',
   ]), '%', { min: 0, max: 100 }), true)
-  ensureChart('rt-pcie-temperature', realtimePcieTemperatureEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries([
+  ensureChart('rt-pcie-temperature', realtimePcieTemperatureEl.value)?.setOption(pcieLineOption(pcieRealtimeSeries([
     'qnap_pcie_gpu_temperature_celsius', 'qnap_pcie_sensor_temperature_celsius',
   ]), '°C'), true)
-  ensureChart('rt-pcie-fan', realtimePcieFanEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries(['qnap_pcie_gpu_fan_percent']), '%', { min: 0, max: 100 }), true)
-  ensureChart('rt-pcie-power', realtimePciePowerEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries([
+  ensureChart('rt-pcie-fan', realtimePcieFanEl.value)?.setOption(pcieLineOption(pcieRealtimeSeries(['qnap_pcie_gpu_fan_percent']), '%', { min: 0, max: 100 }), true)
+  ensureChart('rt-pcie-power', realtimePciePowerEl.value)?.setOption(pcieLineOption(pcieRealtimeSeries([
     'qnap_pcie_gpu_power_watts', 'qnap_pcie_sensor_power_watts',
   ]), 'W', { min: 0 }), true)
-  ensureChart('rt-pcie-nic', realtimePcieNicEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries([
+  ensureChart('rt-pcie-nic', realtimePcieNicEl.value)?.setOption(pcieLineOption(pcieRealtimeSeries([
     'qnap_pcie_nic_receive_bits_per_second', 'qnap_pcie_nic_transmit_bits_per_second',
   ]), 'bit/s', { min: 0 }), true)
-  ensureChart('rt-pcie-storage', realtimePcieStorageEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries([
+  ensureChart('rt-pcie-storage', realtimePcieStorageEl.value)?.setOption(pcieLineOption(pcieRealtimeSeries([
     'qnap_pcie_storage_read_bytes_per_second', 'qnap_pcie_storage_write_bytes_per_second',
   ]), 'B/s', { min: 0 }), true)
 }
@@ -926,12 +945,12 @@ function renderHistoryCharts() {
   ensureChart('history-fan', historyFanEl.value)?.setOption(styledLineOption('fan', historySeries(groups.fans), 'RPM', { min: 0 }), true)
   ensureChart('history-network', historyNetworkEl.value)?.setOption(styledLineOption('network', historySeries(groups.network), 'B/s', { min: 0 }), true)
   ensureChart('history-storage', historyStorageEl.value)?.setOption(styledLineOption('storage', historySeries(groups.storage), '%', { min: 0, max: 100 }), true)
-  ensureChart('history-pcie-gpu', historyPcieGpuEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_gpu), '%', { min: 0, max: 100 }), true)
-  ensureChart('history-pcie-temperature', historyPcieTemperatureEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_temperature), '°C'), true)
-  ensureChart('history-pcie-fan', historyPcieFanEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_fan_percent), '%', { min: 0, max: 100 }), true)
-  ensureChart('history-pcie-power', historyPciePowerEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_power), 'W', { min: 0 }), true)
-  ensureChart('history-pcie-nic', historyPcieNicEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_nic), 'bit/s', { min: 0 }), true)
-  ensureChart('history-pcie-storage', historyPcieStorageEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_storage), 'B/s', { min: 0 }), true)
+  ensureChart('history-pcie-gpu', historyPcieGpuEl.value)?.setOption(pcieLineOption(historySeries(groups.pcie_gpu), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-pcie-temperature', historyPcieTemperatureEl.value)?.setOption(pcieLineOption(historySeries(groups.pcie_temperature), '°C'), true)
+  ensureChart('history-pcie-fan', historyPcieFanEl.value)?.setOption(pcieLineOption(historySeries(groups.pcie_fan_percent), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-pcie-power', historyPciePowerEl.value)?.setOption(pcieLineOption(historySeries(groups.pcie_power), 'W', { min: 0 }), true)
+  ensureChart('history-pcie-nic', historyPcieNicEl.value)?.setOption(pcieLineOption(historySeries(groups.pcie_nic), 'bit/s', { min: 0 }), true)
+  ensureChart('history-pcie-storage', historyPcieStorageEl.value)?.setOption(pcieLineOption(historySeries(groups.pcie_storage), 'B/s', { min: 0 }), true)
 }
 
 function resizeCharts() { Object.values(charts).forEach(chart => chart?.resize()) }
@@ -1207,7 +1226,7 @@ onBeforeUnmount(() => {
               <strong class="pcie-device-card__model">{{ device.model || '未知设备' }}</strong>
               <div class="pcie-device-card__meta"><span>{{ device.driver || '未加载驱动' }}</span><span>{{ device.link || '链路未提供' }}</span><span v-if="pcieDeviceInterfaces(device)">{{ pcieDeviceInterfaces(device) }}</span></div>
               <div v-if="pcieDeviceStats(device).length" class="pcie-device-stat-grid"><div v-for="stat in pcieDeviceStats(device)" :key="stat.key"><span>{{ stat.label }}</span><strong>{{ stat.display }}</strong></div></div>
-              <p v-else class="pcie-device-no-metric">已识别设备，但当前驱动 / sysfs 未暴露可绘制性能指标，不生成虚假曲线。</p>
+              <p v-else class="pcie-device-no-metric">{{ pcieNoMetricMessage(device) }}</p>
             </article>
           </div>
 

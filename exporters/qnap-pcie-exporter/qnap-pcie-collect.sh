@@ -79,7 +79,7 @@ category_name() {
 allowed_class() {
   # Keep device classes that can represent actual expansion hardware.
   # Chipset memory/system/bus controllers are intentionally excluded.
-  case "$1" in 01|02|03|04|10|12|13) return 0 ;; *) return 1 ;; esac
+  case "$1" in 01|02|03|04|0c|10|12|13) return 0 ;; *) return 1 ;; esac
 }
 
 slot_for_bdf() {
@@ -221,7 +221,8 @@ get_qpkg_path() {
   ' "$conf"
 }
 
-# ALPHA8_NVIDIA_HOST_TELEMETRY_FIX
+# ALPHA9_PCIE_TELEMETRY_COMPAT
+# NVIDIA telemetry runs in the QNAP host root first; container execution is fallback only.
 NVIDIA_FILE="$CACHE_ROOT/nvidia-current.csv"
 NVIDIA_ERROR_FILE="$CACHE_ROOT/nvidia-last-error.log"
 NVIDIA_ERROR_TMP="$CACHE_ROOT/nvidia-last-error.tmp"
@@ -251,7 +252,9 @@ if [ -n "$NVIDIA_PKG" ]; then
     "$NVIDIA_PKG/usr/lib/bin/nvidia-smi" \
     "$NVIDIA_PKG/usr/bin/nvidia-smi" \
     "$NVIDIA_PKG/usr/nvidia/bin/nvidia-smi"; do
-    [ -x "$p" ] || continue
+    if [ ! -x "$HOST_ROOT$p" ] && [ ! -x "$p" ]; then
+      continue
+    fi
     NVIDIA_PATH="$p"
     break
   done
@@ -414,6 +417,16 @@ for devdir in "$PCI_ROOT"/*; do
     is_expansion=1
   else
     case "$base_class" in
+      01)
+        # Direct NVMe controllers are safe to include even without physical_slot.
+        # This improves QM2/onboard-NVMe visibility without treating every SATA/SAS
+        # controller as an expansion card.
+        if has_nvme_controller "$bdf"; then
+          is_expansion=1
+        else
+          is_expansion=0
+        fi
+        ;;
       03|12)
         # NVIDIA 使用 /proc/driver/nvidia/gpus 中的实际 PCI 地址确认；
         # AMD 等设备仅在 DRM 明确暴露独立显存时自动确认。
