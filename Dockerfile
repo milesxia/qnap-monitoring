@@ -2,7 +2,7 @@ ARG TELEGRAF_VERSION=1.39.2-alpine
 ARG NODE_VERSION=22-alpine
 ARG PYTHON_VERSION=3.13-alpine
 
-FROM node:${NODE_VERSION} AS frontend-build
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION} AS frontend-build
 WORKDIR /src
 COPY frontend/package.json ./package.json
 COPY frontend/vite.config.js ./vite.config.js
