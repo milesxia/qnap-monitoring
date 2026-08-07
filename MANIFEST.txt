@@ -1,0 +1,54 @@
+QNAP Monitoring V9 Codespaces Overlay
+Version: 9.0.0-alpha.1
+
+Files included:
+./.env.example
+./.github/workflows/build-and-push.yml
+./.gitignore
+./CODESPACES-V9.md
+./Dockerfile
+./README.md
+./app/__init__.py
+./app/api/__init__.py
+./app/api/auth.py
+./app/api/dashboard.py
+./app/api/history.py
+./app/api/system.py
+./app/api/users.py
+./app/auth/__init__.py
+./app/auth/dependencies.py
+./app/collectors/__init__.py
+./app/collectors/manager.py
+./app/config.py
+./app/main.py
+./app/metrics.py
+./app/storage/__init__.py
+./app/storage/app_db.py
+./app/storage/metrics_db.py
+./config/supervisord.conf
+./docker-compose.yml
+./docs/ARCHITECTURE_V9.md
+./docs/ENVIRONMENT.md
+./exporters/qnap-host-exporter/qnap-host-disk.sh
+./frontend/index.html
+./frontend/package.json
+./frontend/src/App.vue
+./frontend/src/main.js
+./frontend/src/style.css
+./frontend/vite.config.js
+./requirements.txt
+./scripts/apply-v9.sh
+./scripts/container-entrypoint.sh
+./scripts/validate_project.py
+./tests/test_metrics.py
+
+Repository paths removed by scripts/apply-v9.sh --apply:
+config/grafana
+grafana
+prometheus
+qnap-exporter
+exporters/qnap-dashboard-builder
+config/prometheus.yml
+scripts/run-prometheus.sh
+scripts/healthcheck.py
+qnap-monitoring-8.18-test-update.zip

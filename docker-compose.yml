@@ -1,105 +1,56 @@
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:8.17-test
+    image: milesxia/qnap-monitoring:9.0.0-alpha.1
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true
 
-    environment:
-      # ======================================================
-      # 必改：NAS 基本信息
-      # ======================================================
+    ports:
+      - "3300:3000"
 
-      # 时区
-      # 中国大陆使用 Asia/Shanghai
-      # 台湾地区使用 Asia/Taipei
+    volumes:
+      - /share/Container/qnap-monitoring:/data
+      - /share:/share:ro
+      - /proc:/host-proc:ro
+      - /sys:/host-sys:ro
+      - /etc/config:/host-etc-config:ro
+
+    environment:
       TZ: Asia/Shanghai
 
-      # QNAP NAS 局域网 IP
-      # 只填写 IP，不要带 http、https 或端口
-      NAS_IP: 192.168.50.1
-
-      # 必须与 QNAP 控制台中的 SNMP Community 完全一致
-      SNMP_COMMUNITY: SNMP里设置的社区名称
-
-      # Grafana 看板中显示的 NAS 名称
+      # QNAP NAS 局域网 IP；只填 IP，不带协议和端口。
+      NAS_IP: 192.168.100.138
+      SNMP_COMMUNITY: public
       QNAP_HOSTNAME: QNAP-NAS
 
-      # ======================================================
-      # 必改：Grafana 登录信息
-      # ======================================================
+      # 首次创建 /data/app.db 时生成管理员；数据库已有用户后不会再次覆盖。
+      QNAP_ADMIN_USER: qnap
+      QNAP_ADMIN_PASSWORD: qnap1234
 
-      GF_SECURITY_ADMIN_USER: qnap
-      GF_SECURITY_ADMIN_PASSWORD: qnap1234
+      # lite = 实时监控，不新增监控历史；full = 同时写入 SQLite 历史库。
+      QNAP_DEFAULT_MODE: lite
+      QNAP_HISTORY_RETENTION_DAYS: "30"
+      QNAP_RAW_RETENTION_HOURS: "24"
+      QNAP_SESSION_HOURS: "12"
 
-      # ---------- Grafana 设置 ----------
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_USERS_DEFAULT_LANGUAGE: zh-Hans
-      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 10s
-      GF_PLUGINS_PREINSTALL_DISABLED: "true"
-      GF_PLUGINS_PREINSTALL_AUTO_UPDATE: "false"
+      # 局域网 HTTP 默认 false；如果通过 HTTPS 反代且只使用 HTTPS，可改为 true。
+      QNAP_COOKIE_SECURE: "false"
 
-      # ---------- 看板和数据保留 ----------
-      QNAP_DASHBOARD_TITLE: QNAP 统一监控
-      PROMETHEUS_RETENTION: 14d
-
-      # ---------- 共享文件夹和磁盘扫描 ----------
-      QNAP_DATA_VOLUME_NAME: ""
+      # 现有采集器参数。
       QNAP_SHARE_SCAN_INTERVAL: "21600"
       QNAP_DISK_SCAN_INTERVAL: "86400"
       QNAP_DISK_STARTUP_RETRY_SECONDS: "60"
       QNAP_SHARE_STARTUP_RETRY_SECONDS: "30"
-
-      # ---------- 进程监控 ----------
       QNAP_PROCESS_SAMPLE_INTERVAL: "60"
       QNAP_PROCESS_TOP_N: "8"
       QNAP_PROCESS_COMMAND_LIMIT: "100"
-
-      # ---------- PCIe 设备过滤 ----------
       QNAP_PCIE_INCLUDE_BDFS: ""
       QNAP_PCIE_EXCLUDE_BDFS: ""
-
-      # ---------- 风扇监控 ----------
       QNAP_FAN_REFRESH_SECONDS: "10"
       QNAP_FAN_HTTP_TIMEOUT: "2"
       QNAP_FAN_HAL_TIMEOUT: "3"
       QNAP_FAN_HAL_MAX_INDEX: "16"
       QNAP_FAN_HAL_REFRESH_SECONDS: "600"
-
-      # ---------- 版本信息 ----------
-      QNAP_MONITORING_VERSION: "8.17-test"
-      QNAP_REALTIME_EXPORTER_VERSION: "8.17-test"
-      QNAP_DASHBOARD_BUILDER_VERSION: "8.17-test"
-      QNAP_DASHBOARD_SCHEMA_VERSION: "8.17-test"
-
-      # ---------- 内部采集地址 ----------
-      QNAP_SNMP_METRICS_URL: http://127.0.0.1:9273/metrics
-      QNAP_PCIE_METRICS_URL: http://127.0.0.1:9275/metrics
-
-    ports:
-      # Grafana
-      - "3300:3000"
-
-      # Prometheus
-      - "39090:9090"
-
-      # 采集器诊断端口
-      - "39273:9273"
-      - "39274:9274"
-      - "39275:9275"
-      - "39276:9276"
-      - "39277:9277"
-      - "39278:9278"
-
-    volumes:
-      # Grafana、Prometheus 和缓存数据
-      - /share/Container/qnap-monitoring:/data
-
-      # 只读获取 NAS 宿主机信息
-      - /share:/share:ro
-      - /proc:/host-proc:ro
-      - /sys:/host-sys:ro
-      - /etc/config:/host-etc-config:ro
 
     logging:
       driver: json-file

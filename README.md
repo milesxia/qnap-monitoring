@@ -1,253 +1,198 @@
-# QNAP 统一监控 8.17-test
+# QNAP Monitoring V9
 
-面向 QNAP NAS 的一体化监控容器，将 Grafana、Prometheus 和多个 QNAP 数据采集器整合到一个 Docker 镜像中。
+QNAP Monitoring V9 是面向 QNAP NAS 的单容器统一监控看板。
 
-当前 `8.17-test` 为低占用测试版本，与 Docker Hub 中的 `latest` 正式标签相互独立，不会覆盖正式版本。
+V9 彻底移除 Grafana 和 Prometheus 运行时，保留现有 QNAP Exporter / Host Exporter / Realtime Exporter / Process Exporter / PCIe Exporter / Fan Exporter 作为底层采集器，由 FastAPI 统一读取并向 Vue 看板提供实时数据。
 
-## 镜像标签
+## V9 核心变化
 
-测试版本：
+- 一个 Docker 镜像
+- 一个 Web 入口：`http://NAS_IP:3300`
+- 一个 Vue 3 + ECharts 看板
+- Lite / Full 使用同一套 UI 和同一套采集器
+- Lite：实时数据显示，不新增监控历史
+- Full：实时数据显示，同时将监控指标写入 SQLite
+- 自研账号体系：Viewer / Operator / Admin
+- Grafana 完全移除
+- Prometheus 完全移除
+- 外部不再暴露 9273-9278 采集端口
+- `/data/app.db` 保存账号和设置
+- `/data/metrics.db` 保存 Full 历史指标
 
-```text
-milesxia/qnap-monitoring:8.17-test
-```
+## Lite / Full
 
-正式版本：
+### Lite
 
-```text
-milesxia/qnap-monitoring:latest
-```
+Lite 是默认模式。
 
-## 主要功能
+所有实时监控能力仍然运行，包括 CPU、内存、网络、数据卷、温度、硬盘、风扇、高负载进程、PCIe/GPU/NVMe 等现有采集能力。
 
-* QNAP CPU、系统和硬盘温度监控
-* NAS CPU、内存、网络和磁盘状态监控
-* 共享文件夹容量统计
-* 高占用进程监控
-* PCIe 设备与传感器监控
-* 系统风扇与 CPU 风扇转速监控
-* Grafana 中文监控看板
-* Prometheus 历史数据存储
-* 支持 amd64 与 arm64
-* 单镜像、单容器部署
+Lite 不向 `metrics.db` 新增监控历史。浏览器中的实时曲线只保存在当前浏览器内存。
 
-## 8.17-test 低占用优化
+账号、密码、设备名称、运行模式等管理配置仍然写入 `/data/app.db`。
 
-* 风扇采集周期调整为 10 秒
-* QNAP HAL 风扇探测结果缓存 600 秒
-* 进程采集周期调整为 60 秒
-* 高占用进程数量调整为前 8 名
-* 共享文件夹容量每 6 小时扫描一次
-* Prometheus 默认保留 14 天数据
-* Grafana 最低刷新周期调整为 10 秒
-* 禁止自动安装当前看板不需要的 Grafana 插件
-* Docker JSON 日志限制为单文件 10MB，保留 3 个文件
+### Full
 
-## 部署前必须完成
+Full 使用和 Lite 完全相同的实时监控链路，并额外将允许的指标写入 `/data/metrics.db`。
 
-### 1. 填写自己的 NAS IP 地址
+历史数据分两层：
 
-在 Compose 中找到：
+- Raw：默认保留 24 小时
+- 1 分钟聚合：默认保留 30 天
 
-```yaml
-NAS_IP: 192.168.50.1
-```
+切回 Lite 后停止新增监控历史，但不会删除已有 `metrics.db`，已有历史仍可查询。
 
-请把 `192.168.50.1` 改成实际部署该容器的 QNAP NAS 局域网 IP。
+## 账号权限
 
-只填写 IP，不要添加 `http://`、`https://` 或端口。
+| 功能 | Viewer | Operator | Admin |
+|---|---:|---:|---:|
+| 实时监控 | ✅ | ✅ | ✅ |
+| 历史查询 | ✅ | ✅ | ✅ |
+| 修改设备名称 | ❌ | ✅ | ✅ |
+| Lite / Full 切换 | ❌ | ✅ | ✅ |
+| 账号管理 | ❌ | ❌ | ✅ |
 
-NAS IP 填写错误时，容器和 Grafana 页面可能仍能打开，但 CPU 温度、系统温度、硬盘温度和风扇转速等 SNMP 数据将无法正常采集。
+首次创建 `/data/app.db` 时，系统使用环境变量 `QNAP_ADMIN_USER` 和 `QNAP_ADMIN_PASSWORD` 创建初始管理员，并标记为需要修改密码。数据库存在后，修改环境变量不会覆盖已有账号。
 
-### 2. 在 QNAP 控制台开启 SNMP
-
-进入：
+## 数据目录
 
 ```text
-控制台 → 网络和文件服务 → SNMP
+/data
+├── app.db
+├── app.db-wal
+├── app.db-shm
+├── metrics.db              # 第一次进入 Full 后创建
+├── metrics.db-wal
+├── metrics.db-shm
+├── cache/
+│   ├── host/
+│   └── pcie/
+├── grafana/                # 旧版数据，如原来存在则保留但 V9 不使用
+└── prometheus/             # 旧版数据，如原来存在则保留但 V9 不使用
 ```
 
-开启 SNMP 服务，建议使用 SNMP v2c。
+V9 的仓库清理脚本只清理 Git 仓库中的旧 Grafana/Prometheus 代码，不删除 NAS `/data` 下的旧运行数据。
 
-### 3. 设置并填写 SNMP Community
-
-在 QNAP SNMP 设置中创建或确认 Community 名称，然后在 Compose 中找到：
-
-```yaml
-SNMP_COMMUNITY: SNMP里设置的社区名称
-```
-
-将其修改为自己在 QNAP 控制台中设置的 Community 名称，两边必须完全一致。
-
-### 4. 修改 Grafana 登录信息
-
-部署前请检查：
-
-```yaml
-GF_SECURITY_ADMIN_USER: qnap
-GF_SECURITY_ADMIN_PASSWORD: qnap1234
-```
-
-可按实际需要修改 Grafana 登录账号和密码。
+当前 `9.0.0-alpha.1` 不自动导入旧 Prometheus TSDB 历史；旧数据仅保留用于回滚。V9 新历史从第一次开启 Full 后开始记录。
 
 ## Docker Compose
 
-下面是当前 `8.17-test` 测试版的完整部署配置：
+修改 `docker-compose.yml` 中至少这三项：
 
 ```yaml
-services:
-  qnap-monitoring:
-    image: milesxia/qnap-monitoring:8.17-test
-    container_name: qnap-monitoring
-    restart: unless-stopped
-    privileged: true
-
-    environment:
-      # ======================================================
-      # 必改：NAS 基本信息
-      # ======================================================
-
-      # 时区
-      # 中国大陆使用 Asia/Shanghai
-      # 台湾地区使用 Asia/Taipei
-      TZ: Asia/Shanghai
-
-      # QNAP NAS 局域网 IP
-      # 只填写 IP，不要带 http、https 或端口
-      NAS_IP: 192.168.50.1
-
-      # 必须与 QNAP 控制台中的 SNMP Community 完全一致
-      SNMP_COMMUNITY: SNMP里设置的社区名称
-
-      # Grafana 看板中显示的 NAS 名称
-      QNAP_HOSTNAME: QNAP-NAS
-
-      # ======================================================
-      # 必改：Grafana 登录信息
-      # ======================================================
-
-      GF_SECURITY_ADMIN_USER: qnap
-      GF_SECURITY_ADMIN_PASSWORD: qnap1234
-
-      # ---------- Grafana 设置 ----------
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_USERS_DEFAULT_LANGUAGE: zh-Hans
-      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 10s
-      GF_PLUGINS_PREINSTALL_DISABLED: "true"
-      GF_PLUGINS_PREINSTALL_AUTO_UPDATE: "false"
-
-      # ---------- 看板和数据保留 ----------
-      QNAP_DASHBOARD_TITLE: QNAP 统一监控
-      PROMETHEUS_RETENTION: 14d
-
-      # ---------- 共享文件夹和磁盘扫描 ----------
-      QNAP_DATA_VOLUME_NAME: ""
-      QNAP_SHARE_SCAN_INTERVAL: "21600"
-      QNAP_DISK_SCAN_INTERVAL: "86400"
-      QNAP_DISK_STARTUP_RETRY_SECONDS: "60"
-      QNAP_SHARE_STARTUP_RETRY_SECONDS: "30"
-
-      # ---------- 进程监控 ----------
-      QNAP_PROCESS_SAMPLE_INTERVAL: "60"
-      QNAP_PROCESS_TOP_N: "8"
-      QNAP_PROCESS_COMMAND_LIMIT: "100"
-
-      # ---------- PCIe 设备过滤 ----------
-      QNAP_PCIE_INCLUDE_BDFS: ""
-      QNAP_PCIE_EXCLUDE_BDFS: ""
-
-      # ---------- 风扇监控 ----------
-      QNAP_FAN_REFRESH_SECONDS: "10"
-      QNAP_FAN_HTTP_TIMEOUT: "2"
-      QNAP_FAN_HAL_TIMEOUT: "3"
-      QNAP_FAN_HAL_MAX_INDEX: "16"
-      QNAP_FAN_HAL_REFRESH_SECONDS: "600"
-
-      # ---------- 版本信息 ----------
-      QNAP_MONITORING_VERSION: "8.17-test"
-      QNAP_REALTIME_EXPORTER_VERSION: "8.17-test"
-      QNAP_DASHBOARD_BUILDER_VERSION: "8.17-test"
-      QNAP_DASHBOARD_SCHEMA_VERSION: "8.17-test"
-
-      # ---------- 内部采集地址 ----------
-      QNAP_SNMP_METRICS_URL: http://127.0.0.1:9273/metrics
-      QNAP_PCIE_METRICS_URL: http://127.0.0.1:9275/metrics
-
-    ports:
-      # Grafana
-      - "3300:3000"
-
-      # Prometheus
-      - "39090:9090"
-
-      # 采集器诊断端口
-      - "39273:9273"
-      - "39274:9274"
-      - "39275:9275"
-      - "39276:9276"
-      - "39277:9277"
-      - "39278:9278"
-
-    volumes:
-      # Grafana、Prometheus 和缓存数据
-      - /share/Container/qnap-monitoring:/data
-
-      # 只读获取 NAS 宿主机信息
-      - /share:/share:ro
-      - /proc:/host-proc:ro
-      - /sys:/host-sys:ro
-      - /etc/config:/host-etc-config:ro
-
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+NAS_IP: 192.168.100.138
+SNMP_COMMUNITY: public
+QNAP_HOSTNAME: QNAP-NAS
 ```
 
-## QNAP Container Station 部署
-
-1. 打开 Container Station。
-2. 进入“应用程序”。
-3. 点击“创建”。
-4. 粘贴上面的完整 Compose。
-5. 修改自己的 NAS IP、SNMP Community、NAS 显示名称和 Grafana 登录信息。
-6. 点击创建并等待容器启动。
-
-Grafana 地址：
-
-```text
-http://自己的NAS_IP:3300
-```
-
-Prometheus 地址：
-
-```text
-http://自己的NAS_IP:39090
-```
-
-## 数据保存目录
-
-Grafana、Prometheus 和采集器缓存数据默认保存在：
+默认数据目录：
 
 ```text
 /share/Container/qnap-monitoring
 ```
 
-更新或重建容器时，只要不删除该目录，已有监控数据和 Grafana 配置就会保留。
+默认访问：
 
-## 更新测试镜像
-
-```sh
-docker pull milesxia/qnap-monitoring:8.17-test
+```text
+http://NAS_IP:3300
 ```
 
-在 Container Station 中更新应用时，需要重新创建容器，不能只执行普通重启。
+## Codespaces 应用 V9 Overlay
 
-## 注意事项
+将 `qnap-monitoring-v9-codespace-overlay.zip` 上传到当前 `qnap-monitoring` Codespace 仓库根目录，然后：
 
-* 必须填写部署设备自己的 NAS IP。
-* 必须先在 QNAP 控制台开启 SNMP。
-* `SNMP_COMMUNITY` 必须与 QNAP 控制台设置的 Community 名称完全一致。
-* 不建议将 Grafana、Prometheus 和采集器诊断端口直接暴露到公网。
-* `8.17-test` 是测试标签，不会覆盖 `latest` 正式版本。
+```bash
+unzip -o qnap-monitoring-v9-codespace-overlay.zip -d .
+chmod +x scripts/apply-v9.sh
+./scripts/apply-v9.sh --check
+```
+
+确认预览只包含旧 Grafana/Prometheus/重复目录后执行：
+
+```bash
+./scripts/apply-v9.sh --apply
+python3 -m pip install --user PyYAML
+python3 scripts/validate_project.py
+python3 -m unittest discover -s tests -v
+```
+
+查看变更：
+
+```bash
+git status --short
+git diff --stat
+```
+
+建议创建 V9 分支：
+
+```bash
+git switch -c v9-unified-dashboard
+```
+
+然后提交：
+
+```bash
+git add -A
+git commit -m "Refactor QNAP Monitoring V9 unified Lite Full dashboard"
+git push -u origin v9-unified-dashboard
+```
+
+合并到 `main` 后，在 GitHub：
+
+`Actions` → `Build and Push QNAP Monitoring V9` → `Run workflow`
+
+输入版本，例如：
+
+```text
+9.0.0-alpha.1
+```
+
+首次测试不要勾选 `also_latest`。测试通过、正式发布时再决定是否同时更新 `latest`。
+
+## GitHub Actions 配置
+
+仓库需要：
+
+Repository variable：
+
+```text
+DOCKERHUB_USERNAME
+```
+
+Repository secret：
+
+```text
+DOCKERHUB_TOKEN
+```
+
+Workflow 使用 Buildx 构建：
+
+```text
+linux/amd64
+linux/arm64
+```
+
+并只在手动 `workflow_dispatch` 时推送。
+
+## 安全说明
+
+- 初始管理员首次登录后应立即修改密码。
+- 密码使用 Argon2id 哈希保存，不保存明文。
+- Session 使用服务端 SQLite + HttpOnly Cookie。
+- 局域网 HTTP 部署时 `QNAP_COOKIE_SECURE=false`。
+- 如果仅通过 HTTPS 反向代理访问，可设置 `QNAP_COOKIE_SECURE=true`。
+- Exporter 端口不映射到宿主机。
+- 不建议直接把 3300 暴露到公网；公网访问应使用 HTTPS 反向代理和额外访问控制。
+
+## V9 Alpha 验收重点
+
+1. 容器中不存在 Grafana / Prometheus 进程。
+2. 外部只有 3300 端口。
+3. Lite 下实时监控正常，`metrics.db` 不新增监控样本。
+4. Full 下 `metrics.db` 开始增长。
+5. Full → Lite 后停止新增样本，旧历史仍可查询。
+6. Viewer 不能切换模式或管理账号。
+7. Operator 可以切换模式和修改设备名称。
+8. Admin 可以创建、禁用、改角色、重置密码和删除用户。
+9. `/data/grafana`、`/data/prometheus` 如存在不会被 V9 自动删除。
+10. amd64 / arm64 Workflow 均构建成功。

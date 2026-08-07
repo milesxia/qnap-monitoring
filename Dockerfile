@@ -1,12 +1,20 @@
 ARG TELEGRAF_VERSION=1.39.2-alpine
-ARG PROMETHEUS_VERSION=v3.13.2
-ARG GRAFANA_VERSION=latest
+ARG NODE_VERSION=22-alpine
+ARG PYTHON_VERSION=3.13-alpine
+
+FROM node:${NODE_VERSION} AS frontend-build
+WORKDIR /src
+COPY frontend/package.json ./package.json
+COPY frontend/vite.config.js ./vite.config.js
+COPY frontend/index.html ./index.html
+COPY frontend/src ./src
+RUN npm install --no-audit --no-fund \
+    && npm run build
 
 FROM telegraf:${TELEGRAF_VERSION} AS telegraf
-FROM prom/prometheus:${PROMETHEUS_VERSION} AS prometheus
-FROM grafana/grafana:${GRAFANA_VERSION}
 
-USER root
+FROM python:${PYTHON_VERSION}
+ARG APP_VERSION=9.0.0-alpha.1
 
 RUN apk add --no-cache \
       bash \
@@ -18,44 +26,47 @@ RUN apk add --no-cache \
       net-snmp-tools \
       pciutils \
       procps \
-      python3 \
       sed \
       supervisor \
       tzdata \
       util-linux
 
 COPY --from=telegraf /usr/bin/telegraf /usr/local/bin/telegraf
-COPY --from=prometheus /bin/prometheus /usr/local/bin/prometheus
-COPY --from=prometheus /bin/promtool /usr/local/bin/promtool
+
+WORKDIR /app
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+COPY app /app/app
+COPY --from=frontend-build /src/dist /app/frontend
 
 COPY exporters/qnap-exporter/telegraf.conf /etc/qnap-monitoring/qnap-exporter.conf
-COPY exporters/qnap-host-exporter/telegraf.conf /etc/telegraf/telegraf.conf
-COPY exporters/qnap-host-exporter/qnap-disk-once.conf /etc/telegraf/qnap-disk-once.conf
+COPY exporters/qnap-host-exporter/telegraf.conf /etc/qnap-monitoring/qnap-host-exporter.conf
+COPY exporters/qnap-host-exporter/qnap-disk-once.conf /etc/qnap-monitoring/qnap-disk-once.conf
 COPY exporters/qnap-host-exporter/*.sh /usr/local/bin/
 COPY exporters/qnap-realtime-exporter/qnap-realtime-exporter.py /usr/local/bin/
 COPY exporters/qnap-process-exporter/qnap-process-exporter.py /usr/local/bin/
 COPY exporters/qnap-pcie-exporter/telegraf.conf /etc/qnap-monitoring/qnap-pcie-exporter.conf
 COPY exporters/qnap-pcie-exporter/qnap-pcie-collect.sh /usr/local/bin/
 COPY exporters/qnap-fan-exporter/qnap-fan-exporter.py /usr/local/bin/
-COPY exporters/qnap-dashboard-builder/qnap-dashboard-builder.py /usr/local/bin/
-COPY exporters/qnap-dashboard-builder/qnap-cn-base.json /templates/qnap-cn-base.json
 
-COPY config/prometheus.yml /etc/qnap-monitoring/prometheus.yml
-COPY config/grafana/provisioning/ /etc/grafana/provisioning/
 COPY config/supervisord.conf /etc/supervisord.conf
-COPY scripts/run-prometheus.sh /usr/local/bin/run-prometheus.sh
-COPY scripts/healthcheck.py /usr/local/bin/healthcheck.py
 COPY scripts/container-entrypoint.sh /usr/local/bin/container-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/*.sh /usr/local/bin/*.py \
-    && mkdir -p /data/grafana /data/prometheus /data/dashboards /data/state /data/cache/host /data/cache/pcie /templates \
-    && chown -R 472:0 /etc/grafana/provisioning /data/grafana /data/dashboards
+    && mkdir -p /data/cache/host /data/cache/pcie /data/state /var/log/supervisor
 
-ENV TZ=Asia/Shanghai \
-    QNAP_MONITORING_VERSION=8.17.0-test \
-    NAS_IP=192.168.2.210 \
+ENV PYTHONPATH=/app \
+    TZ=Asia/Shanghai \
+    QNAP_MONITORING_VERSION=${APP_VERSION} \
+    QNAP_DATA_DIR=/data \
+    QNAP_FRONTEND_DIR=/app/frontend \
+    QNAP_WEB_PORT=3000 \
+    QNAP_DEFAULT_MODE=lite \
+    NAS_IP=192.168.1.100 \
     SNMP_COMMUNITY=public \
     QNAP_HOSTNAME=QNAP-NAS \
+    QNAP_REALTIME_EXPORTER_VERSION=${APP_VERSION} \
     QNAP_REALTIME_EXPORTER_PORT=9277 \
     QNAP_REALTIME_PROC_ROOT=/host-proc \
     QNAP_REALTIME_SYS_ROOT=/host-sys \
@@ -72,24 +83,12 @@ ENV TZ=Asia/Shanghai \
     QNAP_FAN_HOST_ROOT=/host-proc/1/root \
     QNAP_FAN_HAL_REFRESH_SECONDS=600 \
     QNAP_SNMP_METRICS_URL=http://127.0.0.1:9273/metrics \
-    QNAP_PCIE_METRICS_URL=http://127.0.0.1:9275/metrics \
-    QNAP_DASHBOARD_TEMPLATE=/templates/qnap-cn-base.json \
-    QNAP_DASHBOARD_OUTPUT=/data/dashboards/qnap-cn.json \
-    QNAP_DASHBOARD_STATE=/data/state/dashboard-build-state.json \
-    QNAP_DASHBOARD_BUILDER_VERSION=8.17.0-test \
-    QNAP_DASHBOARD_SCHEMA_VERSION=8.17.0-test \
-    GF_PATHS_DATA=/data/grafana \
-    GF_PATHS_PROVISIONING=/etc/grafana/provisioning \
-    GF_DATABASE_TYPE=sqlite3 \
-    GF_USERS_ALLOW_SIGN_UP=false \
-    GF_USERS_DEFAULT_LANGUAGE=zh-Hans \
-    GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/data/dashboards/qnap-cn.json \
-    GF_DASHBOARDS_MIN_REFRESH_INTERVAL=10s
+    QNAP_PCIE_METRICS_URL=http://127.0.0.1:9275/metrics
 
-EXPOSE 3000 9090 9273 9274 9275 9276 9277 9278
+EXPOSE 3000
 VOLUME ["/data"]
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=5 \
-  CMD ["python3", "/usr/local/bin/healthcheck.py"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=45s --retries=5 \
+  CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
 
 ENTRYPOINT ["/usr/local/bin/container-entrypoint.sh"]

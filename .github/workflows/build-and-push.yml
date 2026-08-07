@@ -1,18 +1,23 @@
-name: Build and Push Unified Docker Image
+name: Build and Push QNAP Monitoring V9
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Docker image version
+        description: Docker image version, e.g. 9.0.0-alpha.1
         required: true
-        default: "8.17-test"
+        default: "9.0.0-alpha.1"
+      also_latest:
+        description: Also push the latest tag
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: qnap-monitoring-unified-${{ github.ref }}
+  group: qnap-monitoring-v9-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -29,6 +34,9 @@ jobs:
       - name: Validate project
         run: python3 scripts/validate_project.py
 
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
       - name: Validate Docker Compose
         run: docker compose config >/tmp/qnap-monitoring-compose.yml
 
@@ -39,14 +47,8 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "${DOCKERHUB_USERNAME}" || {
-            echo "Missing repository variable DOCKERHUB_USERNAME"
-            exit 1
-          }
-          test -n "${DOCKERHUB_TOKEN}" || {
-            echo "Missing repository secret DOCKERHUB_TOKEN"
-            exit 1
-          }
+          test -n "${DOCKERHUB_USERNAME}" || { echo "Missing repository variable DOCKERHUB_USERNAME"; exit 1; }
+          test -n "${DOCKERHUB_TOKEN}" || { echo "Missing repository secret DOCKERHUB_TOKEN"; exit 1; }
 
       - name: Prepare Docker tags
         id: docker_tags
@@ -54,19 +56,15 @@ jobs:
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           VERSION: ${{ inputs.version }}
+          ALSO_LATEST: ${{ inputs.also_latest }}
         run: |
+          set -euo pipefail
           {
             echo "tags<<EOF"
             echo "${DOCKERHUB_USERNAME}/qnap-monitoring:${VERSION}"
-
-            case "${VERSION}" in
-              *test*|*alpha*|*beta*|*rc*)
-                ;;
-              *)
-                echo "${DOCKERHUB_USERNAME}/qnap-monitoring:latest"
-                ;;
-            esac
-
+            if [ "${ALSO_LATEST}" = "true" ]; then
+              echo "${DOCKERHUB_USERNAME}/qnap-monitoring:latest"
+            fi
             echo "EOF"
           } >> "${GITHUB_OUTPUT}"
 
@@ -82,14 +80,16 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push unified image
+      - name: Build and push multi-arch image
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.docker_tags.outputs.tags }}
-          cache-from: type=gha,scope=qnap-monitoring-unified
-          cache-to: type=gha,mode=max,scope=qnap-monitoring-unified
+          build-args: |
+            APP_VERSION=${{ inputs.version }}
+          cache-from: type=gha,scope=qnap-monitoring-v9
+          cache-to: type=gha,mode=max,scope=qnap-monitoring-v9
           provenance: mode=max
           sbom: true
