@@ -620,3 +620,103 @@ td { color: #cbd5e1; max-width: 360px; overflow: hidden; text-overflow: ellipsis
   :root[data-density="spacious"] .content { padding-left: 16px; padding-right: 16px; }
 }
 
+/* V9 alpha.7 - full-width responsive dashboard and settings center */
+:root {
+  --alpha7-content-max: 2400px;
+  --alpha7-overview-min: 238px;
+  --alpha7-split-min: 420px;
+  --alpha7-chart-min: 250px;
+  --alpha7-chart-fluid: 28vw;
+  --alpha7-chart-max: 440px;
+  --alpha7-history-min: 300px;
+  --alpha7-history-fluid: 36vw;
+  --alpha7-history-max: 560px;
+}
+:root[data-layout="wide"] { --alpha7-content-max: 2800px; --alpha7-overview-min: 205px; --alpha7-split-min: 350px; }
+:root[data-layout="focus"] { --alpha7-content-max: 1880px; --alpha7-overview-min: 300px; --alpha7-split-min: 560px; }
+:root[data-density="compact"] { --alpha7-chart-min: 220px; --alpha7-chart-fluid: 24vw; --alpha7-chart-max: 360px; --alpha7-history-min: 270px; --alpha7-history-fluid: 31vw; --alpha7-history-max: 460px; }
+:root[data-density="spacious"] { --alpha7-chart-min: 280px; --alpha7-chart-fluid: 31vw; --alpha7-chart-max: 500px; --alpha7-history-min: 340px; --alpha7-history-fluid: 40vw; --alpha7-history-max: 620px; }
+
+.app-shell { display: block; min-height: 100vh; }
+.sidebar { display: none !important; }
+.main { width: 100%; min-width: 0; }
+:root[data-skin="wallboard"] .app-shell { display: block; }
+.topbar { width: 100%; min-height: 72px; padding: clamp(12px, 1.25vw, 20px) clamp(14px, 2vw, 32px); gap: clamp(10px, 1.2vw, 18px); flex-wrap: nowrap; }
+.topbar-brand { min-width: 0; display: flex; align-items: center; gap: 11px; margin-right: auto; }
+.topbar-brand > div { min-width: 0; }
+.topbar-brand h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 0 auto; }
+.top-nav-button, .settings-button { min-height: 38px; padding: 7px 12px; border: 1px solid var(--skin-border); border-radius: 10px; color: var(--skin-muted); background: var(--skin-input); font-weight: 700; white-space: nowrap; }
+.top-nav-button:hover, .settings-button:hover, .top-nav-button.active, .settings-button.active { color: var(--skin-text); border-color: var(--skin-accent); background: var(--skin-nav-active); }
+.settings-button { display: inline-flex; align-items: center; gap: 6px; }
+.settings-icon { font-size: 16px; line-height: 1; }
+
+.content, :root[data-density="compact"] .content, :root[data-density="spacious"] .content { width: min(100%, var(--alpha7-content-max)); margin-inline: auto; padding-left: clamp(14px, 2vw, 32px); padding-right: clamp(14px, 2vw, 32px); }
+.overview-grid, :root[data-density="compact"] .overview-grid, :root[data-density="spacious"] .overview-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--alpha7-overview-min)), 1fr)); align-items: stretch; }
+.overview-card, :root[data-density="compact"] .overview-card, :root[data-density="spacious"] .overview-card { min-height: 0; height: auto; }
+.grid-2, :root[data-density="compact"] .grid-2, :root[data-density="spacious"] .grid-2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--alpha7-split-min)), 1fr)); align-items: stretch; }
+.chart, :root[data-density] .chart { width: 100%; height: clamp(var(--alpha7-chart-min), var(--alpha7-chart-fluid), var(--alpha7-chart-max)); min-height: var(--alpha7-chart-min); }
+.history-chart, :root[data-density] .history-chart, :root[data-density] .history-chart.compact { height: clamp(var(--alpha7-history-min), var(--alpha7-history-fluid), var(--alpha7-history-max)); min-height: var(--alpha7-history-min); }
+.compact-chart, :root[data-density] .compact-chart { height: clamp(230px, 24vw, 380px); min-height: 230px; }
+
+.settings-page { align-content: start; }
+.settings-center-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.settings-back { flex: 0 0 auto; }
+.settings-heading { min-width: 0; flex: 1; }
+.settings-heading h2 { margin: 0; color: var(--skin-text); font-size: clamp(20px, 2vw, 28px); }
+.settings-heading p { margin: 5px 0 0; color: var(--skin-muted-2); font-size: 12px; }
+.settings-user { flex: 0 0 auto; display: grid; text-align: right; }
+.settings-user strong { color: var(--skin-text); font-size: 13px; }
+.settings-user small { color: var(--skin-muted-2); font-size: 10px; margin-top: 2px; }
+.settings-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 9px; }
+.settings-tabs > button { min-width: 0; display: grid; gap: 3px; text-align: left; padding: 11px 13px; border: 1px solid var(--skin-border); border-radius: 11px; color: var(--skin-text); background: var(--skin-surface); }
+.settings-tabs > button:hover, .settings-tabs > button.active { border-color: var(--skin-accent); background: var(--skin-nav-active); }
+.settings-tabs strong { font-size: 12px; }
+.settings-tabs small { color: var(--skin-muted-2); font-size: 9px; line-height: 1.35; }
+.settings-stack { display: grid; gap: inherit; min-width: 0; }
+.settings-responsive-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: inherit; align-items: stretch; }
+.settings-choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; }
+.settings-choice-card { min-width: 0; display: grid; grid-template-columns: 58px minmax(0, 1fr) 18px; gap: 11px; align-items: center; text-align: left; padding: 11px; border: 1px solid var(--skin-border-soft); border-radius: 12px; color: var(--skin-text); background: color-mix(in srgb, var(--skin-surface) 82%, transparent); }
+.settings-choice-card:hover, .settings-choice-card.active { border-color: var(--skin-accent); background: var(--skin-nav-active); }
+.settings-choice-card > span:nth-child(2) { min-width: 0; display: grid; gap: 3px; }
+.settings-choice-card strong { font-size: 12px; }
+.settings-choice-card small { color: var(--skin-muted-2); font-size: 9px; line-height: 1.4; }
+.settings-choice-card i { color: var(--skin-accent); font-style: normal; font-weight: 900; }
+.skin-preview.large { width: 58px; height: 40px; }
+.settings-segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.settings-segmented button, .layout-choice-list button { border: 1px solid var(--skin-border); border-radius: 10px; color: var(--skin-muted); background: var(--skin-input); }
+.settings-segmented button { padding: 9px 8px; }
+.settings-segmented button:hover, .settings-segmented button.active, .layout-choice-list button:hover, .layout-choice-list button.active { color: var(--skin-text); border-color: var(--skin-accent); background: var(--skin-nav-active); }
+.layout-choice-list { display: grid; gap: 8px; }
+.layout-choice-list button { display: flex; gap: 12px; align-items: center; text-align: left; padding: 10px 11px; }
+.layout-choice-list button span { min-width: 0; flex: 1; display: grid; gap: 2px; }
+.layout-choice-list button strong { font-size: 11px; }
+.layout-choice-list button small { color: var(--skin-muted-2); font-size: 9px; line-height: 1.35; }
+.layout-choice-list button i { color: var(--skin-accent); font-style: normal; }
+.settings-reset-panel { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.settings-reset-panel > div { min-width: 0; }
+.settings-reset-panel > div > strong { color: var(--skin-text); font-size: 13px; }
+.settings-reset-panel p { margin: 4px 0 0; }
+
+@media (max-width: 900px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar-brand { width: 100%; }
+  .top-actions { width: 100%; justify-content: stretch; }
+  .top-actions > button { flex: 1 1 auto; }
+  .top-actions .core-refresh-button { justify-content: center; }
+}
+@media (max-width: 600px) {
+  .topbar-brand p { display: none; }
+  .topbar-brand h1 { font-size: 17px; }
+  .top-nav-button, .settings-button, .core-refresh-button { padding-inline: 9px; font-size: 11px; }
+  .refresh-copy { display: none; }
+  .settings-center-head { align-items: flex-start; flex-wrap: wrap; }
+  .settings-heading { order: 3; width: 100%; flex-basis: 100%; }
+  .settings-user { margin-left: auto; }
+  .settings-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-choice-grid { grid-template-columns: 1fr; }
+  .settings-reset-panel { align-items: stretch; flex-direction: column; }
+  .settings-reset-panel > button { width: 100%; }
+  .form-grid, .form-grid.password { grid-template-columns: 1fr; }
+}
+

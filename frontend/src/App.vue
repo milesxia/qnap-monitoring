@@ -38,8 +38,16 @@ const DENSITIES = [
   { id: 'standard', name: '\u6807\u51c6' },
   { id: 'spacious', name: '\u5bbd\u677e' },
 ]
+const LAYOUTS = [
+  { id: 'auto', name: '\u81ea\u52a8\u5e73\u8861', description: '\u968f\u53ef\u7528\u5bbd\u5ea6\u81ea\u52a8\u51b3\u5b9a\u5217\u6570\uff0c\u63a8\u8350' },
+  { id: 'wide', name: '\u5bbd\u5c4f\u591a\u5217', description: '\u5927\u5c4f\u4e0a\u663e\u793a\u66f4\u591a\u5361\u7247\uff0c\u51cf\u5c11\u7eb5\u5411\u6eda\u52a8' },
+  { id: 'focus', name: '\u9605\u8bfb\u4f18\u5148', description: '\u5361\u7247\u66f4\u5bbd\uff0c\u9002\u5408\u957f\u6587\u672c\u3001\u8868\u683c\u548c\u8fd1\u8ddd\u79bb\u67e5\u770b' },
+]
 const skin = ref('classic')
 const density = ref('standard')
+const layout = ref('auto')
+const settingsSection = ref('appearance')
+const settingsReturnPage = ref('dashboard')
 const skinMenuOpen = ref(false)
 
 
@@ -67,6 +75,8 @@ const historyPcieStorageEl = ref(null)
 
 const charts = {}
 let timer = null
+let chartResizeObserver = null
+let chartResizeFrame = 0
 
 const canOperate = computed(() => ['operator', 'admin'].includes(user.value?.role))
 const isAdmin = computed(() => user.value?.role === 'admin')
@@ -78,6 +88,7 @@ const maxFanRpm = computed(() => Math.max(0, ...(summary.value?.fans || []).map(
 
 const currentSkin = computed(() => SKINS.find(item => item.id === skin.value) || SKINS[0])
 const currentDensity = computed(() => DENSITIES.find(item => item.id === density.value) || DENSITIES[1])
+const currentLayout = computed(() => LAYOUTS.find(item => item.id === layout.value) || LAYOUTS[0])
 
 function appearanceStorageKey() {
   const identity = user.value?.id ?? user.value?.username ?? 'guest'
@@ -88,6 +99,7 @@ function applyAppearanceToDom() {
   const root = document.documentElement
   root.dataset.skin = skin.value
   root.dataset.density = density.value
+  root.dataset.layout = layout.value
 }
 
 function loadAppearance() {
@@ -97,14 +109,16 @@ function loadAppearance() {
   } catch {}
   const savedSkin = saved?.skin
   const savedDensity = saved?.density
+  const savedLayout = saved?.layout
   skin.value = SKINS.some(item => item.id === savedSkin) ? savedSkin : 'classic'
   density.value = DENSITIES.some(item => item.id === savedDensity) ? savedDensity : 'standard'
+  layout.value = LAYOUTS.some(item => item.id === savedLayout) ? savedLayout : 'auto'
   applyAppearanceToDom()
 }
 
 function saveAppearance() {
   try {
-    localStorage.setItem(appearanceStorageKey(), JSON.stringify({ skin: skin.value, density: density.value }))
+    localStorage.setItem(appearanceStorageKey(), JSON.stringify({ skin: skin.value, density: density.value, layout: layout.value }))
   } catch {}
 }
 
@@ -112,6 +126,7 @@ async function refreshChartsForAppearance() {
   await nextTick()
   renderRealtimeCharts()
   if (page.value === 'history') renderHistoryCharts()
+  observeChartElements()
   resizeCharts()
 }
 
@@ -132,9 +147,18 @@ async function setDensity(nextDensity) {
   await refreshChartsForAppearance()
 }
 
+async function setLayout(nextLayout) {
+  if (!LAYOUTS.some(item => item.id === nextLayout)) return
+  layout.value = nextLayout
+  applyAppearanceToDom()
+  saveAppearance()
+  await refreshChartsForAppearance()
+}
+
 async function resetAppearance() {
   skin.value = 'classic'
   density.value = 'standard'
+  layout.value = 'auto'
   applyAppearanceToDom()
   saveAppearance()
   skinMenuOpen.value = false
@@ -146,6 +170,18 @@ function chartCssVar(name, fallback) {
   return value || fallback
 }
 
+
+function openSettings(section = 'appearance') {
+  if (page.value !== 'settings') {
+    settingsReturnPage.value = ['dashboard', 'history'].includes(page.value) ? page.value : 'dashboard'
+  }
+  settingsSection.value = section
+  page.value = 'settings'
+}
+
+function closeSettings() {
+  page.value = ['dashboard', 'history'].includes(settingsReturnPage.value) ? settingsReturnPage.value : 'dashboard'
+}
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -554,6 +590,21 @@ function renderHistoryCharts() {
 
 function resizeCharts() { Object.values(charts).forEach(chart => chart?.resize()) }
 
+function observeChartElements() {
+  if (typeof ResizeObserver === 'undefined') return
+  if (!chartResizeObserver) {
+    chartResizeObserver = new ResizeObserver(() => {
+      if (chartResizeFrame) cancelAnimationFrame(chartResizeFrame)
+      chartResizeFrame = requestAnimationFrame(() => {
+        chartResizeFrame = 0
+        resizeCharts()
+      })
+    })
+  }
+  chartResizeObserver.disconnect()
+  document.querySelectorAll('.chart').forEach(element => chartResizeObserver.observe(element))
+}
+
 function formatNumber(value, digits = 1) {
   if (value == null || Number.isNaN(Number(value))) return '—'
   return Number(value).toFixed(digits)
@@ -638,18 +689,29 @@ function historyHasData(group) { return (group || []).some(row => row.points?.le
 watch(historyRange, () => { if (page.value === 'history') loadHistoryDashboard() })
 watch(page, async value => {
   if (value === 'history') await loadHistoryDashboard()
-  if (value === 'users') await loadUsers()
   if (value === 'dashboard') { await nextTick(); renderRealtimeCharts() }
+  if (value === 'settings' && settingsSection.value === 'users') await loadUsers()
+  await nextTick()
+  observeChartElements()
+})
+watch(settingsSection, async value => {
+  if (page.value === 'settings' && value === 'users') await loadUsers()
+  await nextTick()
+  observeChartElements()
 })
 
 onMounted(async () => {
   applyAppearanceToDom()
   await bootstrap()
+  await nextTick()
+  observeChartElements()
   timer = window.setInterval(() => { if (user.value && !coreRefreshing.value) { refreshSummary(); refreshSystem() } }, 5000)
   window.addEventListener('resize', resizeCharts)
 })
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
+  if (chartResizeFrame) cancelAnimationFrame(chartResizeFrame)
+  chartResizeObserver?.disconnect()
   window.removeEventListener('resize', resizeCharts)
   Object.values(charts).forEach(chart => chart?.dispose())
 })
@@ -671,61 +733,28 @@ onBeforeUnmount(() => {
   </div>
 
   <div v-else class="app-shell">
-    <aside class="sidebar">
-      <div class="brand"><span class="brand-mark small">QM</span><div><strong>QNAP Monitoring</strong><small>V9 Unified</small></div></div>
-      <nav>
-        <button :class="{active: page==='dashboard'}" @click="page='dashboard'">实时监控</button>
-        <button :class="{active: page==='history'}" @click="page='history'">历史分析</button>
-        <button v-if="isAdmin" :class="{active: page==='users'}" @click="page='users'">账号管理</button>
-        <button v-if="canOperate" :class="{active: page==='settings'}" @click="page='settings'">系统设置</button>
-        <button :class="{active: page==='account'}" @click="page='account'">我的账号</button>
-      </nav>
-      <div class="sidebar-foot"><span>{{ user.username }}</span><small>{{ roleName(user.role) }}</small><button @click="logout">退出</button></div>
-    </aside>
-
     <main class="main">
       <header class="topbar">
-        <div><h1>{{ summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p>{{ summary?.device?.model || 'QNAP NAS' }} · 通用资源监控</p></div>
-        <div class="skin-picker">
-          <button class="appearance-button" type="button" @click="skinMenuOpen = !skinMenuOpen" :title="APPEARANCE_TEXT.title">
-            <span class="appearance-swatch" :data-preview="skin"></span>
-            <span class="appearance-button-copy"><strong>{{ currentSkin.name }}</strong><small>{{ currentDensity.name }}</small></span>
-            <span class="appearance-chevron">&#8964;</span>
+        <div class="topbar-brand">
+          <span class="brand-mark small">QM</span>
+          <div><h1>{{ summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p>{{ summary?.device?.model || 'QNAP NAS' }} · QNAP Monitoring V9</p></div>
+        </div>
+        <div class="top-actions">
+          <button type="button" class="top-nav-button" :class="{ active: page==='dashboard' }" @click="page='dashboard'">实时监控</button>
+          <button type="button" class="top-nav-button" :class="{ active: page==='history' }" @click="page='history'">历史分析</button>
+          <button class="core-refresh-button" :disabled="coreRefreshing" @click="manualRefreshCore" title="立即重新采样 CPU、内存和主网络">
+            <span class="refresh-icon" :class="{ spinning: coreRefreshing }">↻</span>
+            <span class="refresh-copy">{{ coreRefreshing ? '刷新中' : '刷新实时数据' }}</span>
           </button>
-          <div v-if="skinMenuOpen" class="appearance-popover">
-            <div class="appearance-popover-head">
-              <div><strong>{{ APPEARANCE_TEXT.title }}</strong><small>{{ APPEARANCE_TEXT.subtitle }}</small></div>
-              <button type="button" class="appearance-reset" @click="resetAppearance">{{ APPEARANCE_TEXT.reset }}</button>
-            </div>
-            <div class="skin-options">
-              <button v-for="item in SKINS" :key="item.id" type="button" :class="{ active: skin === item.id }" @click="setSkin(item.id)">
-                <span class="skin-preview" :data-preview="item.id"></span>
-                <span class="skin-option-copy"><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span>
-                <i>{{ skin === item.id ? '\u2713' : '' }}</i>
-              </button>
-            </div>
-            <div class="density-row">
-              <span>{{ APPEARANCE_TEXT.density }}</span>
-              <div class="density-switch">
-                <button v-for="item in DENSITIES" :key="item.id" type="button" :class="{ active: density === item.id }" @click="setDensity(item.id)">{{ item.name }}</button>
-              </div>
-            </div>
-          </div>
+          <button type="button" class="settings-button" :class="{ active: page==='settings' }" @click="openSettings('appearance')">
+            <span class="settings-icon">⚙</span><span class="settings-copy">设置</span>
+          </button>
         </div>
-        <div class="mode-switch" v-if="canOperate">
-          <button :class="{selected: mode==='lite'}" @click="setMode('lite')">Lite</button>
-          <button :class="{selected: mode==='full'}" @click="setMode('full')">Full</button>
-        </div>
-        <div v-else class="mode-pill" :class="mode">{{ mode.toUpperCase() }}</div>
-        <button class="core-refresh-button" :disabled="coreRefreshing" @click="manualRefreshCore" title="立即重新采样 CPU、内存和主网络">
-          <span class="refresh-icon" :class="{ spinning: coreRefreshing }">↻</span>
-          {{ coreRefreshing ? '刷新中' : '刷新实时数据' }}
-        </button>
       </header>
 
       <div v-if="user.must_change_password" class="warning-banner">
         <span>当前账号仍使用临时/初始密码，请尽快修改。</span>
-        <button class="ghost" @click="page='account'">去修改密码</button>
+        <button class="ghost" @click="openSettings('account')">去修改密码</button>
       </div>
 
       <section v-if="page==='dashboard'" class="content">
@@ -848,20 +877,65 @@ onBeforeUnmount(() => {
         <div class="cards three"><article class="metric-card"><span>数据库</span><strong class="smaller">{{ systemStatus?.metrics_db?.exists ? '已创建' : '尚未创建' }}</strong></article><article class="metric-card"><span>Raw 样本</span><strong class="smaller">{{ systemStatus?.metrics_db?.raw_samples || 0 }}</strong></article><article class="metric-card"><span>数据库大小</span><strong class="smaller">{{ formatBytes(systemStatus?.metrics_db?.size_bytes || 0) }}</strong></article></div>
       </section>
 
-      <section v-else-if="page==='users' && isAdmin" class="content">
-        <div class="panel"><div class="panel-title"><h2>新增用户</h2><span>Viewer / Operator / Admin</span></div><div class="form-grid"><input v-model.trim="newUser.username" placeholder="用户名" /><input v-model="newUser.password" type="password" placeholder="临时密码，至少 10 位" /><select v-model="newUser.role"><option value="viewer">查看者</option><option value="operator">运维</option><option value="admin">管理员</option></select><button class="primary" @click="createUser">创建</button></div></div>
-        <div class="panel"><div class="panel-title"><h2>账号管理</h2><span>{{ users.length }} 个账号</span></div><div class="table-wrap"><table><thead><tr><th>用户名</th><th>角色</th><th>状态</th><th>最近登录</th><th>操作</th></tr></thead><tbody><tr v-for="item in users" :key="item.id"><td>{{ item.username }} <small v-if="item.must_change_password" class="tag">需改密码</small></td><td><select :value="item.role" @change="updateUser(item,{role:$event.target.value})" :disabled="item.id===user.id"><option value="viewer">查看者</option><option value="operator">运维</option><option value="admin">管理员</option></select></td><td><button class="ghost" @click="updateUser(item,{enabled:!item.enabled})" :disabled="item.id===user.id">{{ item.enabled ? '已启用' : '已停用' }}</button></td><td>{{ item.last_login_at ? new Date(item.last_login_at*1000).toLocaleString() : '从未' }}</td><td class="actions"><button class="ghost" @click="resetUserPassword(item)">重置密码</button><button class="danger" @click="deleteUser(item)" :disabled="item.id===user.id">删除</button></td></tr></tbody></table></div></div>
-      </section>
+      <section v-else-if="page==='settings'" class="content settings-page">
+        <div class="settings-center-head">
+          <button type="button" class="ghost settings-back" @click="closeSettings">← 返回看板</button>
+          <div class="settings-heading"><h2>设置中心</h2><p>低频操作集中到这里，主看板保持全宽展示</p></div>
+          <div class="settings-user"><strong>{{ user.username }}</strong><small>{{ roleName(user.role) }}</small></div>
+        </div>
 
-      <section v-else-if="page==='settings' && canOperate" class="content">
-        <div class="grid-2"><div class="panel"><div class="panel-title"><h2>设备设置</h2></div><label>看板设备名称<input v-model.trim="settingsForm.device_name" /></label><button class="primary inline" @click="saveSettings">保存</button></div><div class="panel"><div class="panel-title"><h2>运行模式</h2></div><p class="muted">Lite 与 Full 使用完全相同的 QNAP 采集器。Lite 只是不写历史；Full 才把同一批指标写入 SQLite。</p><div class="mode-switch large"><button :class="{selected: mode==='lite'}" @click="setMode('lite')">Lite</button><button :class="{selected: mode==='full'}" @click="setMode('full')">Full</button></div></div></div>
-        <div class="panel"><div class="panel-title"><h2>兼容原则</h2></div><p class="muted">不绑定具体 QNAP 型号，不写死硬盘、风扇、数据卷、PCIe 或 GPU 数量。QTS / QuTS hero 继续由原有脚本自动识别；设备不支持的指标自动留空或隐藏。</p></div>
-        <div class="panel"><div class="panel-title"><h2>旧版数据</h2></div><p class="muted">V9 不再使用 Grafana / Prometheus，但升级不会自动删除旧数据，便于回滚。</p><div class="legacy"><span>/data/grafana：{{ systemStatus?.legacy_data?.grafana_exists ? '存在' : '不存在' }}</span><span>/data/prometheus：{{ systemStatus?.legacy_data?.prometheus_exists ? '存在' : '不存在' }}</span></div></div>
-      </section>
+        <div class="settings-tabs">
+          <button type="button" :class="{ active: settingsSection==='appearance' }" @click="settingsSection='appearance'"><strong>外观与布局</strong><small>皮肤、密度、自适应布局</small></button>
+          <button v-if="canOperate" type="button" :class="{ active: settingsSection==='system' }" @click="settingsSection='system'"><strong>设备与模式</strong><small>Lite / Full 与设备名</small></button>
+          <button v-if="isAdmin" type="button" :class="{ active: settingsSection==='users' }" @click="settingsSection='users'"><strong>用户与权限</strong><small>Viewer / Operator / Admin</small></button>
+          <button type="button" :class="{ active: settingsSection==='account' }" @click="settingsSection='account'"><strong>我的账号</strong><small>密码与退出登录</small></button>
+          <button type="button" :class="{ active: settingsSection==='info' }" @click="settingsSection='info'"><strong>系统信息</strong><small>采集器与运行状态</small></button>
+        </div>
 
-      <section v-else-if="page==='account'" class="content">
-        <div class="panel"><div class="panel-title"><h2>我的账号</h2><span>{{ roleName(user.role) }}</span></div><div class="account-summary"><strong>{{ user.username }}</strong><span>权限：{{ roleName(user.role) }}</span><span v-if="user.must_change_password" class="account-warning">当前密码需要修改</span></div></div>
-        <div class="panel"><div class="panel-title"><h2>修改密码</h2></div><div class="form-grid password"><input v-model="passwordForm.current_password" type="password" placeholder="当前密码" /><input v-model="passwordForm.new_password" type="password" placeholder="新密码，至少 10 位" /><button class="primary" @click="changePassword">修改密码</button></div></div>
+        <div v-if="settingsSection==='appearance'" class="settings-stack">
+          <section class="panel">
+            <div class="panel-title"><h2>看板皮肤</h2><span>{{ currentSkin.name }}</span></div>
+            <p class="muted">皮肤只改变当前浏览器的显示效果，不改变任何采集与历史数据。</p>
+            <div class="settings-choice-grid">
+              <button v-for="item in SKINS" :key="item.id" type="button" class="settings-choice-card" :class="{ active: skin===item.id }" @click="setSkin(item.id)">
+                <span class="skin-preview large" :data-preview="item.id"></span>
+                <span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span>
+                <i>{{ skin===item.id ? '✓' : '' }}</i>
+              </button>
+            </div>
+          </section>
+          <div class="settings-responsive-grid">
+            <section class="panel"><div class="panel-title"><h2>信息密度</h2><span>{{ currentDensity.name }}</span></div><p class="muted">调整间距和信息容量，图表高度仍会根据屏幕流式计算。</p><div class="settings-segmented"><button v-for="item in DENSITIES" :key="item.id" type="button" :class="{ active: density===item.id }" @click="setDensity(item.id)">{{ item.name }}</button></div></section>
+            <section class="panel"><div class="panel-title"><h2>布局方式</h2><span>{{ currentLayout.name }}</span></div><p class="muted">卡片列数不再写死，这里只调整自动排版的倾向。</p><div class="layout-choice-list"><button v-for="item in LAYOUTS" :key="item.id" type="button" :class="{ active: layout===item.id }" @click="setLayout(item.id)"><span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span><i>{{ layout===item.id ? '✓' : '' }}</i></button></div></section>
+          </div>
+          <section class="panel settings-reset-panel"><div><strong>恢复默认外观</strong><p class="muted">恢复经典深色、标准密度和自动平衡布局。</p></div><button type="button" class="ghost" @click="resetAppearance">{{ APPEARANCE_TEXT.reset }}</button></section>
+        </div>
+
+        <div v-else-if="settingsSection==='system' && canOperate" class="settings-stack">
+          <div class="settings-responsive-grid">
+            <section class="panel"><div class="panel-title"><h2>设备设置</h2></div><label>看板设备名称<input v-model.trim="settingsForm.device_name" /></label><button class="primary inline" @click="saveSettings">保存</button></section>
+            <section class="panel"><div class="panel-title"><h2>运行模式</h2><span>{{ mode.toUpperCase() }}</span></div><p class="muted">Lite 与 Full 使用完全相同的 QNAP 采集器。Lite 只是不写历史；Full 才把同一批指标写入 SQLite 历史数据库。</p><div class="mode-switch large"><button :class="{selected: mode==='lite'}" @click="setMode('lite')">Lite</button><button :class="{selected: mode==='full'}" @click="setMode('full')">Full</button></div></section>
+          </div>
+          <section class="panel"><div class="panel-title"><h2>兼容原则</h2></div><p class="muted">不绑定具体 QNAP 型号，不写死硬盘、风扇、数据卷、PCIe 或 GPU 数量。QTS / QuTS hero 继续由原有脚本自动识别；设备不支持的指标自动留空或隐藏。</p></section>
+          <section class="panel"><div class="panel-title"><h2>旧版数据</h2></div><p class="muted">V9 不再使用 Grafana / Prometheus，但升级不会自动删除旧数据，便于回滚。</p><div class="legacy"><span>/data/grafana：{{ systemStatus?.legacy_data?.grafana_exists ? '存在' : '不存在' }}</span><span>/data/prometheus：{{ systemStatus?.legacy_data?.prometheus_exists ? '存在' : '不存在' }}</span></div></section>
+        </div>
+
+        <div v-else-if="settingsSection==='users' && isAdmin" class="settings-stack">
+          <section class="panel"><div class="panel-title"><h2>新增用户</h2><span>Viewer / Operator / Admin</span></div><div class="form-grid"><input v-model.trim="newUser.username" placeholder="用户名" /><input v-model="newUser.password" type="password" placeholder="临时密码，至少 10 位" /><select v-model="newUser.role"><option value="viewer">查看者</option><option value="operator">运维</option><option value="admin">管理员</option></select><button class="primary" @click="createUser">创建</button></div></section>
+          <section class="panel"><div class="panel-title"><h2>账号管理</h2><span>{{ users.length }} 个账号</span></div><div class="table-wrap"><table><thead><tr><th>用户名</th><th>角色</th><th>状态</th><th>最近登录</th><th>操作</th></tr></thead><tbody><tr v-for="item in users" :key="item.id"><td>{{ item.username }} <small v-if="item.must_change_password" class="tag">需改密码</small></td><td><select :value="item.role" @change="updateUser(item,{role:$event.target.value})" :disabled="item.id===user.id"><option value="viewer">查看者</option><option value="operator">运维</option><option value="admin">管理员</option></select></td><td><button class="ghost" @click="updateUser(item,{enabled:!item.enabled})" :disabled="item.id===user.id">{{ item.enabled ? '已启用' : '已停用' }}</button></td><td>{{ item.last_login_at ? new Date(item.last_login_at*1000).toLocaleString() : '从未' }}</td><td class="actions"><button class="ghost" @click="resetUserPassword(item)">重置密码</button><button class="danger" @click="deleteUser(item)" :disabled="item.id===user.id">删除</button></td></tr></tbody></table></div></section>
+        </div>
+
+        <div v-else-if="settingsSection==='account'" class="settings-stack">
+          <section class="panel"><div class="panel-title"><h2>我的账号</h2><span>{{ roleName(user.role) }}</span></div><div class="account-summary"><strong>{{ user.username }}</strong><span>权限：{{ roleName(user.role) }}</span><span v-if="user.must_change_password" class="account-warning">当前密码需要修改</span></div></section>
+          <section class="panel"><div class="panel-title"><h2>修改密码</h2></div><div class="form-grid password"><input v-model="passwordForm.current_password" type="password" placeholder="当前密码" /><input v-model="passwordForm.new_password" type="password" placeholder="新密码，至少 10 位" /><button class="primary" @click="changePassword">修改密码</button></div></section>
+          <section class="panel settings-reset-panel"><div><strong>退出当前账号</strong><p class="muted">退出后需要重新输入用户名和密码。</p></div><button type="button" class="danger" @click="logout">退出登录</button></section>
+        </div>
+
+        <div v-else-if="settingsSection==='info'" class="settings-stack">
+          <div class="cards three"><article class="metric-card"><span>运行模式</span><strong class="smaller">{{ mode.toUpperCase() }}</strong></article><article class="metric-card"><span>实时指标</span><strong class="smaller">{{ summary?.sample_metric_count || 0 }}</strong></article><article class="metric-card"><span>SQLite</span><strong class="smaller">{{ systemStatus?.metrics_db?.exists ? '已创建' : '尚未创建' }}</strong></article></div>
+          <section class="panel"><div class="panel-title"><h2>采集器状态</h2><span>{{ summary?.sample_metric_count || 0 }} metrics</span></div><div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div></section>
+          <section class="panel"><div class="panel-title"><h2>自适应布局</h2></div><p class="muted">看板使用 ResizeObserver 监听图表容器尺寸变化，容器变宽、变窄或换行时，ECharts 会自动重新计算尺寸。</p></section>
+        </div>
       </section>
     </main>
     <div v-if="toast" class="toast">{{ toast }}</div>
