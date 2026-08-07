@@ -80,6 +80,7 @@ ENV PYTHONPATH=/app \
     QNAP_HOST_SYS_ROOT=/host-sys \
     QNAP_HOST_PROC_ROOT=/host-proc \
     QNAP_HOST_CONFIG_ROOT=/host-etc-config \
+    QNAP_PCIE_HOST_ROOT=/host-proc/1/root \
     QNAP_PCIE_CACHE_ROOT=/data/cache/pcie \
     QNAP_FAN_EXPORTER_PORT=9278 \
     QNAP_FAN_SYS_ROOT=/host-sys \

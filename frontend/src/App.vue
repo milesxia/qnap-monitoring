@@ -794,7 +794,7 @@ function isMobileChartViewport() {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
 }
 
-function lineOption(series, unit, { min = null, max = null, style = 'line' } = {}) {
+function lineOption(series, unit, { min = null, max = null, style = 'line', showSinglePoint = false } = {}) {
   const chartText = chartCssVar('--chart-text', '#94a3b8')
   const chartGrid = chartCssVar('--chart-grid', '#1e293b')
   const mobile = isMobileChartViewport()
@@ -821,7 +821,9 @@ function lineOption(series, unit, { min = null, max = null, style = 'line' } = {
     series: series.map(item => ({
       name: item.name,
       type: barMode ? 'bar' : 'line',
-      showSymbol: false,
+      // ALPHA8_PCIE_SINGLE_POINT_FIX
+      showSymbol: showSinglePoint && item.data.length === 1,
+      symbolSize: showSinglePoint && item.data.length === 1 ? (mobile ? 8 : 7) : undefined,
       connectNulls: true,
       smooth: smoothMode,
       step: stepMode ? 'middle' : false,
@@ -835,6 +837,10 @@ function lineOption(series, unit, { min = null, max = null, style = 'line' } = {
 
 function styledLineOption(key, series, unit, options = {}) {
   return lineOption(series, unit, { ...options, style: effectiveChartMode(key) })
+}
+
+function pcieLineOption(series, unit, options = {}) {
+  return pcieLineOption( series, unit, { ...options, showSinglePoint: true })
 }
 
 function nestedRealtimeSeries(field) {
@@ -888,20 +894,20 @@ function renderRealtimeCharts() {
     { name: '上传', data: realtimePoints.filter(p => p.networkTx != null).map(p => [p.ts, p.networkTx]), area: true },
   ], 'B/s', { min: 0 }), true)
 
-  ensureChart('rt-pcie-gpu', realtimePcieGpuEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries([
+  ensureChart('rt-pcie-gpu', realtimePcieGpuEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries([
     'qnap_pcie_gpu_utilization_percent', 'qnap_pcie_gpu_memory_usage_percent', 'qnap_pcie_gpu_encoder_percent', 'qnap_pcie_gpu_decoder_percent',
   ]), '%', { min: 0, max: 100 }), true)
-  ensureChart('rt-pcie-temperature', realtimePcieTemperatureEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries([
+  ensureChart('rt-pcie-temperature', realtimePcieTemperatureEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries([
     'qnap_pcie_gpu_temperature_celsius', 'qnap_pcie_sensor_temperature_celsius',
   ]), '°C'), true)
-  ensureChart('rt-pcie-fan', realtimePcieFanEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries(['qnap_pcie_gpu_fan_percent']), '%', { min: 0, max: 100 }), true)
-  ensureChart('rt-pcie-power', realtimePciePowerEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries([
+  ensureChart('rt-pcie-fan', realtimePcieFanEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries(['qnap_pcie_gpu_fan_percent']), '%', { min: 0, max: 100 }), true)
+  ensureChart('rt-pcie-power', realtimePciePowerEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries([
     'qnap_pcie_gpu_power_watts', 'qnap_pcie_sensor_power_watts',
   ]), 'W', { min: 0 }), true)
-  ensureChart('rt-pcie-nic', realtimePcieNicEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries([
+  ensureChart('rt-pcie-nic', realtimePcieNicEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries([
     'qnap_pcie_nic_receive_bits_per_second', 'qnap_pcie_nic_transmit_bits_per_second',
   ]), 'bit/s', { min: 0 }), true)
-  ensureChart('rt-pcie-storage', realtimePcieStorageEl.value)?.setOption(styledLineOption('pcie', pcieRealtimeSeries([
+  ensureChart('rt-pcie-storage', realtimePcieStorageEl.value)?.setOption(pcieLineOption( pcieRealtimeSeries([
     'qnap_pcie_storage_read_bytes_per_second', 'qnap_pcie_storage_write_bytes_per_second',
   ]), 'B/s', { min: 0 }), true)
 }
@@ -920,12 +926,12 @@ function renderHistoryCharts() {
   ensureChart('history-fan', historyFanEl.value)?.setOption(styledLineOption('fan', historySeries(groups.fans), 'RPM', { min: 0 }), true)
   ensureChart('history-network', historyNetworkEl.value)?.setOption(styledLineOption('network', historySeries(groups.network), 'B/s', { min: 0 }), true)
   ensureChart('history-storage', historyStorageEl.value)?.setOption(styledLineOption('storage', historySeries(groups.storage), '%', { min: 0, max: 100 }), true)
-  ensureChart('history-pcie-gpu', historyPcieGpuEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_gpu), '%', { min: 0, max: 100 }), true)
-  ensureChart('history-pcie-temperature', historyPcieTemperatureEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_temperature), '°C'), true)
-  ensureChart('history-pcie-fan', historyPcieFanEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_fan_percent), '%', { min: 0, max: 100 }), true)
-  ensureChart('history-pcie-power', historyPciePowerEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_power), 'W', { min: 0 }), true)
-  ensureChart('history-pcie-nic', historyPcieNicEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_nic), 'bit/s', { min: 0 }), true)
-  ensureChart('history-pcie-storage', historyPcieStorageEl.value)?.setOption(styledLineOption('pcie', historySeries(groups.pcie_storage), 'B/s', { min: 0 }), true)
+  ensureChart('history-pcie-gpu', historyPcieGpuEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_gpu), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-pcie-temperature', historyPcieTemperatureEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_temperature), '°C'), true)
+  ensureChart('history-pcie-fan', historyPcieFanEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_fan_percent), '%', { min: 0, max: 100 }), true)
+  ensureChart('history-pcie-power', historyPciePowerEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_power), 'W', { min: 0 }), true)
+  ensureChart('history-pcie-nic', historyPcieNicEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_nic), 'bit/s', { min: 0 }), true)
+  ensureChart('history-pcie-storage', historyPcieStorageEl.value)?.setOption(pcieLineOption( historySeries(groups.pcie_storage), 'B/s', { min: 0 }), true)
 }
 
 function resizeCharts() { Object.values(charts).forEach(chart => chart?.resize()) }

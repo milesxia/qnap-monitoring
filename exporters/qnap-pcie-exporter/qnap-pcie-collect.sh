@@ -4,6 +4,7 @@ set -u
 SYS_ROOT="${QNAP_HOST_SYS_ROOT:-/host-sys}"
 PROC_ROOT="${QNAP_HOST_PROC_ROOT:-/host-proc}"
 CONFIG_ROOT="${QNAP_HOST_CONFIG_ROOT:-/host-etc-config}"
+HOST_ROOT="${QNAP_PCIE_HOST_ROOT:-/host-proc/1/root}"
 CACHE_ROOT="${QNAP_PCIE_CACHE_ROOT:-/tmp/qnap-pcie}"
 PCI_ROOT="$SYS_ROOT/bus/pci/devices"
 SLOT_ROOT="$SYS_ROOT/bus/pci/slots"
@@ -220,18 +221,32 @@ get_qpkg_path() {
   ' "$conf"
 }
 
+# ALPHA8_NVIDIA_HOST_TELEMETRY_FIX
 NVIDIA_FILE="$CACHE_ROOT/nvidia-current.csv"
-rm -f "$NVIDIA_FILE" "$NVIDIA_FILE.tmp" 2>/dev/null || true
+NVIDIA_ERROR_FILE="$CACHE_ROOT/nvidia-last-error.log"
+NVIDIA_ERROR_TMP="$CACHE_ROOT/nvidia-last-error.tmp"
+NVIDIA_OUTPUT_TMP="$CACHE_ROOT/nvidia-current.tmp"
+rm -f "$NVIDIA_FILE" "$NVIDIA_FILE.tmp" "$NVIDIA_OUTPUT_TMP" "$NVIDIA_ERROR_TMP" 2>/dev/null || true
 if ! touch "$NVIDIA_FILE" 2>/dev/null; then
-  # NVIDIA metrics are optional. Never abort generic PCIe collection because
-  # a temporary cache file cannot be created.
   NVIDIA_FILE="/tmp/qnap-pcie-nvidia-current.csv"
-  rm -f "$NVIDIA_FILE" "$NVIDIA_FILE.tmp" 2>/dev/null || true
+  NVIDIA_ERROR_FILE="/tmp/qnap-pcie-nvidia-last-error.log"
+  NVIDIA_ERROR_TMP="/tmp/qnap-pcie-nvidia-last-error.tmp"
+  NVIDIA_OUTPUT_TMP="/tmp/qnap-pcie-nvidia-current.tmp"
+  rm -f "$NVIDIA_FILE" "$NVIDIA_OUTPUT_TMP" "$NVIDIA_ERROR_TMP" 2>/dev/null || true
   touch "$NVIDIA_FILE" 2>/dev/null || NVIDIA_FILE=""
 fi
+
 NVIDIA_PATH=""
+NVIDIA_METHOD="none"
+NVIDIA_STATUS="package_missing"
+NVIDIA_AVAILABLE=0
+NVIDIA_GPU_ROWS=0
+NVIDIA_QUERY="pci.bus_id,name,utilization.gpu,memory.total,memory.used,temperature.gpu,fan.speed,power.draw,utilization.encoder,utilization.decoder"
+NVIDIA_FORMAT="csv,noheader,nounits"
 NVIDIA_PKG="$(get_qpkg_path NVIDIA_GPU_DRV 2>/dev/null || true)"
+
 if [ -n "$NVIDIA_PKG" ]; then
+  NVIDIA_STATUS="binary_missing"
   for p in \
     "$NVIDIA_PKG/usr/lib/bin/nvidia-smi" \
     "$NVIDIA_PKG/usr/bin/nvidia-smi" \
@@ -242,28 +257,110 @@ if [ -n "$NVIDIA_PKG" ]; then
   done
 fi
 
-if [ -n "$NVIDIA_PATH" ] && [ -n "$NVIDIA_FILE" ]; then
-  NVIDIA_LIB="$NVIDIA_PKG/usr/lib:$NVIDIA_PKG/usr/lib64:$NVIDIA_PKG/usr/nvidia/lib64"
+run_nvidia_host_chroot() {
+  [ -n "$NVIDIA_PATH" ] || return 1
+  [ -d "$HOST_ROOT" ] || return 1
+  [ -x "$HOST_ROOT/bin/sh" ] || return 1
+  [ -x "$HOST_ROOT$NVIDIA_PATH" ] || return 1
+
+  nvidia_lib="$NVIDIA_PKG/usr/lib:$NVIDIA_PKG/usr/lib64:$NVIDIA_PKG/usr/nvidia/lib64"
   if command -v timeout >/dev/null 2>&1; then
-    timeout 8 env LD_LIBRARY_PATH="$NVIDIA_LIB" "$NVIDIA_PATH" \
-      --query-gpu=pci.bus_id,name,utilization.gpu,memory.total,memory.used,temperature.gpu,fan.speed,power.draw,utilization.encoder,utilization.decoder \
-      --format=csv,noheader,nounits > "$NVIDIA_FILE.tmp" 2>/dev/null || true
+    timeout 8 chroot "$HOST_ROOT" /bin/sh -c '
+      lib="$1"
+      bin="$2"
+      query="$3"
+      format="$4"
+      export LD_LIBRARY_PATH="$lib"
+      exec "$bin" "--query-gpu=$query" "--format=$format"
+    ' qnap-nvidia "$nvidia_lib" "$NVIDIA_PATH" "$NVIDIA_QUERY" "$NVIDIA_FORMAT"
   else
-    env LD_LIBRARY_PATH="$NVIDIA_LIB" "$NVIDIA_PATH" \
-      --query-gpu=pci.bus_id,name,utilization.gpu,memory.total,memory.used,temperature.gpu,fan.speed,power.draw,utilization.encoder,utilization.decoder \
-      --format=csv,noheader,nounits > "$NVIDIA_FILE.tmp" 2>/dev/null || true
+    chroot "$HOST_ROOT" /bin/sh -c '
+      lib="$1"
+      bin="$2"
+      query="$3"
+      format="$4"
+      export LD_LIBRARY_PATH="$lib"
+      exec "$bin" "--query-gpu=$query" "--format=$format"
+    ' qnap-nvidia "$nvidia_lib" "$NVIDIA_PATH" "$NVIDIA_QUERY" "$NVIDIA_FORMAT"
   fi
-  if [ -s "$NVIDIA_FILE.tmp" ]; then
-    awk -F',' '
-      function trim(s){gsub(/^[ \t]+|[ \t]+$/, "", s); return s}
-      {
-        bus=tolower(trim($1)); sub(/^00000000:/, "0000:", bus)
-        printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n", bus,trim($2),trim($3),trim($4),trim($5),trim($6),trim($7),trim($8),trim($9),trim($10)
-      }
-    ' "$NVIDIA_FILE.tmp" > "$NVIDIA_FILE"
+}
+
+run_nvidia_container_direct() {
+  [ -n "$NVIDIA_PATH" ] || return 1
+  nvidia_lib="$NVIDIA_PKG/usr/lib:$NVIDIA_PKG/usr/lib64:$NVIDIA_PKG/usr/nvidia/lib64"
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 8 env LD_LIBRARY_PATH="$nvidia_lib" "$NVIDIA_PATH" \
+      "--query-gpu=$NVIDIA_QUERY" "--format=$NVIDIA_FORMAT"
+  else
+    env LD_LIBRARY_PATH="$nvidia_lib" "$NVIDIA_PATH" \
+      "--query-gpu=$NVIDIA_QUERY" "--format=$NVIDIA_FORMAT"
   fi
-  rm -f "$NVIDIA_FILE.tmp"
+}
+
+normalize_nvidia_csv() {
+  input_file="$1"
+  output_file="$2"
+  awk -F',' '
+    function trim(s){gsub(/^[ \t]+|[ \t]+$/, "", s); return s}
+    NF >= 2 {
+      bus=tolower(trim($1))
+      sub(/^00000000:/, "0000:", bus)
+      printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n", bus,trim($2),trim($3),trim($4),trim($5),trim($6),trim($7),trim($8),trim($9),trim($10)
+    }
+  ' "$input_file" > "$output_file"
+}
+
+if [ -n "$NVIDIA_PATH" ] && [ -n "$NVIDIA_FILE" ]; then
+  : > "$NVIDIA_ERROR_TMP"
+  : > "$NVIDIA_OUTPUT_TMP"
+  NVIDIA_METHOD="host_chroot"
+  NVIDIA_STATUS="execution_failed"
+
+  if run_nvidia_host_chroot > "$NVIDIA_OUTPUT_TMP" 2> "$NVIDIA_ERROR_TMP"; then
+    if [ -s "$NVIDIA_OUTPUT_TMP" ]; then
+      NVIDIA_STATUS="ok"
+    else
+      NVIDIA_STATUS="empty_output"
+    fi
+  fi
+
+  if [ "$NVIDIA_STATUS" != "ok" ]; then
+    : > "$NVIDIA_ERROR_TMP"
+    : > "$NVIDIA_OUTPUT_TMP"
+    NVIDIA_METHOD="container_direct"
+    NVIDIA_STATUS="execution_failed"
+    if run_nvidia_container_direct > "$NVIDIA_OUTPUT_TMP" 2> "$NVIDIA_ERROR_TMP"; then
+      if [ -s "$NVIDIA_OUTPUT_TMP" ]; then
+        NVIDIA_STATUS="ok"
+      else
+        NVIDIA_STATUS="empty_output"
+      fi
+    fi
+  fi
+
+  if [ "$NVIDIA_STATUS" = "ok" ]; then
+    normalize_nvidia_csv "$NVIDIA_OUTPUT_TMP" "$NVIDIA_FILE"
+    if [ -s "$NVIDIA_FILE" ]; then
+      NVIDIA_GPU_ROWS="$(awk 'END { print NR + 0 }' "$NVIDIA_FILE")"
+      if [ "$NVIDIA_GPU_ROWS" -gt 0 ]; then
+        NVIDIA_AVAILABLE=1
+        rm -f "$NVIDIA_ERROR_FILE" 2>/dev/null || true
+      else
+        NVIDIA_STATUS="parse_failed"
+      fi
+    else
+      NVIDIA_STATUS="parse_failed"
+    fi
+  fi
+
+  if [ "$NVIDIA_STATUS" != "ok" ] && [ -s "$NVIDIA_ERROR_TMP" ]; then
+    head -c 4096 "$NVIDIA_ERROR_TMP" > "$NVIDIA_ERROR_FILE" 2>/dev/null || true
+  fi
+  rm -f "$NVIDIA_OUTPUT_TMP" "$NVIDIA_ERROR_TMP" 2>/dev/null || true
 fi
+
+printf 'qnap_pcie_nvidia_telemetry,method=%s,status=%s available=%si,gpu_rows=%si\n' \
+  "$NVIDIA_METHOD" "$NVIDIA_STATUS" "$NVIDIA_AVAILABLE" "$NVIDIA_GPU_ROWS"
 
 find_nvidia_row() {
   bdf="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
