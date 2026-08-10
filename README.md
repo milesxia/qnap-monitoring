@@ -1,8 +1,19 @@
-# QNAP Monitoring V9
+# QNAP Monitoring V10
 
 QNAP Monitoring 是面向 **QNAP NAS 通用场景** 的单容器系统资源看板。目标不是针对某一台 NAS 做定制，而是在 QTS / QuTS hero、不同盘位、不同内存容量、不同网卡以及可选 PCIe / GPU / NVMe 硬件之间尽可能复用同一套采集与展示逻辑。
 
-V9 使用 FastAPI + Vue 3 + ECharts 提供统一 Web 看板，彻底移除 Grafana / Prometheus Server。现有 QNAP Exporter、Host Exporter、Realtime Exporter、Process Exporter、PCIe Exporter、Fan Exporter 继续作为底层采集器。
+V10 使用 FastAPI + Vue 3 + ECharts 提供统一 Web 看板，彻底移除 Grafana / Prometheus Server。现有 QNAP Exporter、Host Exporter、Realtime Exporter、Process Exporter、PCIe Exporter、Fan Exporter 继续作为底层采集器。
+
+## 10.0.0-alpha.1：统一桌面 / 手机 / 平板体验
+
+V10 从 V9 Alpha.10 稳定采集基线继续演进，首版重点统一跨设备的视觉与交互：
+
+- 同一账号的主题、密度、布局、Dashboard 模板和自定义组件设置写入 `/data/app.db`，电脑、手机和平板自动同步；浏览器 localStorage 仅作为缓存和 V9 升级兼容。
+- 手机核心指标数值改为内容长度 + 容器宽度双重自适应，数值和单位分离显示，不再使用省略号截断。
+- 手机端直接继承桌面端同一个 Dashboard 视觉模式（number / ring / gauge / bar / led / lcd），不再固定为另一套视觉。
+- 新增独立 `mobile.css`，收敛 Alpha.10 多层移动端覆盖，增加 320px 手机、普通手机、横屏/平板的响应式中间态。
+- 手机底部导航与刷新/设置图标统一为 SVG，并跟随主题 Token；浏览器 `theme-color` 与 light/dark color-scheme 自动跟随当前主题。
+- Lite / Full 顶部切换继续常驻，Operator/Admin 可切换，Viewer 保持只读。
 
 ## 9.0.0-alpha.3：修复实时 CPU / 网络冻结并增加联动刷新
 
@@ -40,7 +51,7 @@ Full 历史分析覆盖 V8.17 的主要趋势图：CPU 与内存使用率、温�
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:9.0.0-alpha.3
+    image: milesxia/qnap-monitoring:10.0.0-alpha.1
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true
