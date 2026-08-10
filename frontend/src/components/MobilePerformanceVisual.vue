@@ -209,4 +209,36 @@ const visualStyle = computed(() => ({
     transition: none !important;
   }
 }
+
+
+/* ALPHA10_MOBILE_UX_V3: readable monitoring tiles for phone viewing. */
+@media (max-width: 768px) {
+  .mobile-performance-visual {
+    min-height: 132px;
+    padding: 14px;
+    gap: 12px;
+    border-radius: 15px;
+  }
+  .mobile-performance-visual__head { gap: 9px; }
+  .mobile-performance-visual__head span { font-size: 13px; letter-spacing: .05em; }
+  .mobile-performance-visual__head strong {
+    font-size: clamp(26px, 7.6vw, 34px);
+    line-height: 1.05;
+  }
+  .mobile-ring { width: 76px; height: 76px; padding: 7px; }
+  .mobile-temperature { width: 42px; height: 78px; margin-right: 10px; }
+  .mobile-temperature__tube { left: 14px; width: 13px; height: 61px; }
+  .mobile-temperature__bulb { width: 24px; height: 24px; }
+  .mobile-fan { width: 72px; height: 72px; }
+  .mobile-fan__rotor { font-size: 46px; }
+  .mobile-network { width: 82px; min-height: 72px; }
+  .mobile-network > b { font-size: 11px; }
+}
+@media (max-width: 390px) {
+  .mobile-performance-visual { min-height: 124px; padding: 12px; }
+  .mobile-performance-visual__head strong { font-size: clamp(24px, 7.2vw, 30px); }
+  .mobile-ring { width: 70px; height: 70px; }
+  .mobile-fan { width: 68px; height: 68px; }
+  .mobile-network { width: 76px; }
+}
 </style>

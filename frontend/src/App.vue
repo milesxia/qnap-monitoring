@@ -847,7 +847,7 @@ function lineOption(series, unit, { min = null, max = null, style = 'line', show
       itemWidth: mobile ? 12 : 25,
       itemHeight: mobile ? 7 : 14,
     },
-    grid: { left: mobile ? 56 : 58, right: mobile ? 8 : 22, top: mobile ? 46 : 48, bottom: mobile ? 36 : 36 },
+    grid: { left: mobile ? 60 : 58, right: mobile ? 10 : 22, top: mobile ? 50 : 48, bottom: mobile ? 40 : 36 },
     xAxis: { type: 'time', axisLabel: { color: chartText, fontSize: chartFontSize, hideOverlap: true }, splitLine: { show: false } },
     yAxis,
     series: series.map(item => ({
@@ -1125,13 +1125,14 @@ onBeforeUnmount(() => {
         <div class="top-actions">
           <button type="button" class="top-nav-button" :class="{ active: page==='dashboard' }" @click="page='dashboard'">实时监控</button>
           <button type="button" class="top-nav-button" :class="{ active: page==='history' }" @click="page='history'">历史分析</button>
+          <!-- ALPHA10_MOBILE_UX_V3: mode control is always visible; RBAC only controls operability. -->
           <div class="top-mode-control" aria-label="Lite / Full 模式切换">
-            <span class="top-mode-control__label">模式</span>
-            <div v-if="canOperate" class="mode-switch top-mode-switch">
-              <button type="button" :class="{ selected: mode==='lite' }" @click="setMode('lite')">Lite</button>
-              <button type="button" :class="{ selected: mode==='full' }" @click="setMode('full')">Full</button>
+            <span class="top-mode-control__label">采集模式</span>
+            <div class="mode-switch top-mode-switch" :class="{ full: mode==='full', readonly: !canOperate }">
+              <button type="button" :disabled="!canOperate" :aria-pressed="mode==='lite'" :class="{ selected: mode==='lite' }" @click="setMode('lite')">Lite</button>
+              <button type="button" :disabled="!canOperate" :aria-pressed="mode==='full'" :class="{ selected: mode==='full' }" @click="setMode('full')">Full</button>
             </div>
-            <span v-else class="mode-pill top-mode-readonly" :class="{ full: mode==='full' }">{{ mode.toUpperCase() }}</span>
+            <small v-if="!canOperate" class="top-mode-readonly top-mode-hint">只读</small>
           </div>
           <button class="core-refresh-button" :disabled="coreRefreshing" @click="manualRefreshCore" title="立即重新采样 CPU、内存和主网络">
             <span class="refresh-icon" :class="{ spinning: coreRefreshing }">↻</span>
@@ -1216,7 +1217,7 @@ onBeforeUnmount(() => {
 
         <section class="panel dashboard-section dashboard-section--cpu"><div class="panel-title"><h2>CPU 与内存使用率趋势</h2><span>Lite 浏览器缓存最近约 10 分钟</span></div><div ref="realtimeCpuMemoryEl" class="chart"></div></section>
 
-        <div class="grid-2">
+        <div class="grid-2 dashboard-section-group dashboard-section-group--thermal">
           <section class="panel"><div class="panel-title"><h2>温度趋势</h2><span>CPU / 系统 / 实际硬盘</span></div><div ref="realtimeTemperatureEl" class="chart"></div></section>
           <section class="panel"><div class="panel-title"><h2>风扇转速趋势</h2><span>按实际检测结果动态显示</span></div><div ref="realtimeFanEl" class="chart"></div><div v-if="!summary?.fans?.length" class="empty overlay-empty">当前 NAS 未返回有效风扇 RPM</div></section>
         </div>
@@ -1243,7 +1244,7 @@ onBeforeUnmount(() => {
           </tbody></table></div><div v-if="!summary?.network_adapters?.length && !summary?.network_aggregates?.length" class="empty">当前未识别到可用网络通路。</div>
         </section>
 
-        <div class="section-label"><h2>硬盘与存储</h2><span>保持 V8.17 的宿主机、SNMP 与共享目录扫描来源</span></div>
+        <div class="section-label dashboard-section-label--storage"><h2>硬盘与存储</h2><span>保持 V8.17 的宿主机、SNMP 与共享目录扫描来源</span></div>
         <section class="panel dashboard-section dashboard-section--storage"><div class="panel-title"><h2>硬盘信息与数据卷</h2><span>{{ summary?.disk_inventory?.length || 0 }} 块物理硬盘</span></div>
           <div v-if="summary?.disk_inventory?.length" class="mobile-only-detail mobile-data-card-list mobile-disk-card-list">
             <article v-for="(disk, i) in summary?.disk_inventory || []" :key="`mobile-disk-${disk.disk_id}-${i}`" class="mobile-data-card">
@@ -1257,13 +1258,32 @@ onBeforeUnmount(() => {
         </section>
 
         <section class="panel dashboard-section dashboard-section--shares"><div class="panel-title"><h2>共享文件夹存储使用情况</h2><span>上次扫描：{{ formatTime(summary?.storage?.scan_timestamp) }}</span></div>
-          <div class="table-wrap"><table class="wide-table"><thead><tr><th>共享文件夹</th><th>占用空间</th><th>占总容量</th><th>计入已用</th><th>统计状态</th><th>实际路径</th></tr></thead><tbody>
+          <details v-if="summary?.shared_folders?.length" class="mobile-only-detail mobile-secondary-details mobile-share-details">
+            <summary>查看共享文件夹（{{ summary.shared_folders.length }}）</summary>
+            <div class="mobile-data-card-list">
+              <article v-for="(row, i) in summary.shared_folders" :key="`mobile-share-${row.share}-${i}`" class="mobile-data-card">
+                <div><strong>{{ row.share }}</strong><span>{{ row.scan_state==='normal' ? '统计正常' : '统计异常' }}</span></div>
+                <dl><div><dt>占用空间</dt><dd>{{ formatBytes(row.size_bytes) }}</dd></div><div><dt>占总容量</dt><dd>{{ formatNumber(row.percent_of_total,2) }}%</dd></div><div><dt>计入已用</dt><dd>{{ row.included==='yes' ? '是' : '否' }}</dd></div><div><dt>实际路径</dt><dd>{{ row.path || '—' }}</dd></div></dl>
+              </article>
+            </div>
+          </details>
+          <div class="table-wrap desktop-only-detail"><table class="wide-table"><thead><tr><th>共享文件夹</th><th>占用空间</th><th>占总容量</th><th>计入已用</th><th>统计状态</th><th>实际路径</th></tr></thead><tbody>
             <tr v-for="(row, i) in summary?.shared_folders || []" :key="`${row.share}-${i}`"><td>{{ row.share }}</td><td>{{ formatBytes(row.size_bytes) }}</td><td>{{ formatNumber(row.percent_of_total,2) }}%</td><td>{{ row.included==='yes' ? '是' : '否' }}</td><td>{{ row.scan_state==='normal' ? '正常' : '异常' }}</td><td class="path-cell" :title="row.path">{{ row.path }}</td></tr>
           </tbody></table></div><div v-if="!summary?.shared_folders?.length" class="empty">共享文件夹首次扫描中；大容量 NAS 的首次 du 统计可能需要较长时间。</div>
         </section>
 
         <section class="panel dashboard-section dashboard-section--process"><div class="panel-title"><h2>当前高负载进程（按 CPU 排序）</h2><span>Top {{ summary?.processes?.length || 0 }}</span></div>
-          <div class="table-wrap"><table class="wide-table"><thead><tr><th>进程</th><th>PID</th><th>用户</th><th>CPU</th><th>内存占比</th><th>常驻内存</th><th>线程</th><th>状态</th><th>命令摘要</th></tr></thead><tbody>
+          <details v-if="summary?.processes?.length" class="mobile-only-detail mobile-secondary-details mobile-process-details">
+            <summary>查看高负载进程（{{ summary.processes.length }}）</summary>
+            <div class="mobile-data-card-list">
+              <article v-for="row in summary.processes" :key="`mobile-process-${row.pid}-${row.process}`" class="mobile-data-card mobile-process-card">
+                <div><strong>{{ row.process }}</strong><span>PID {{ row.pid }} · {{ row.user }}</span></div>
+                <dl><div><dt>CPU</dt><dd>{{ formatNumber(row.cpu_percent) }}%</dd></div><div><dt>内存</dt><dd>{{ formatNumber(row.memory_percent) }}%</dd></div><div><dt>常驻内存</dt><dd>{{ formatBytes(row.rss_bytes) }}</dd></div><div><dt>状态</dt><dd>{{ row.state }}</dd></div></dl>
+                <p class="mobile-process-command">{{ row.command }}</p>
+              </article>
+            </div>
+          </details>
+          <div class="table-wrap desktop-only-detail"><table class="wide-table"><thead><tr><th>进程</th><th>PID</th><th>用户</th><th>CPU</th><th>内存占比</th><th>常驻内存</th><th>线程</th><th>状态</th><th>命令摘要</th></tr></thead><tbody>
             <tr v-for="row in summary?.processes || []" :key="`${row.pid}-${row.process}`"><td>{{ row.process }}</td><td>{{ row.pid }}</td><td>{{ row.user }}</td><td>{{ formatNumber(row.cpu_percent) }}%</td><td>{{ formatNumber(row.memory_percent) }}%</td><td>{{ formatBytes(row.rss_bytes) }}</td><td>{{ formatNumber(row.thread_count,0) }}</td><td>{{ row.state }}</td><td class="command-cell" :title="row.command">{{ row.command }}</td></tr>
           </tbody></table></div>
         </section>
@@ -1318,16 +1338,16 @@ onBeforeUnmount(() => {
         </section>
       </section>
 
-      <section v-else-if="page==='history'" class="content">
+      <section v-else-if="page==='history'" class="content history-content">
         <div class="panel history-head"><div><h2>历史分析</h2><p>{{ recording ? 'Full 正在持续写入历史数据。' : '当前为 Lite，已有历史仍可查看，但不会新增记录。' }}</p></div><div class="filters"><select v-model="historyRange"><option value="1h">1 小时</option><option value="6h">6 小时</option><option value="24h">24 小时</option><option value="7d">7 天</option><option value="30d">30 天</option></select></div></div>
 
-        <section class="panel"><div class="panel-title"><h2>CPU 与内存使用率趋势</h2></div><div ref="historyCpuMemoryEl" class="chart history-chart"></div><div v-if="!historyHasData(historyDashboard?.groups?.cpu_memory)" class="empty overlay-empty">当前范围暂无历史数据</div></section>
-        <div class="grid-2">
+        <section class="panel history-section history-section--cpu"><div class="panel-title"><h2>CPU 与内存使用率趋势</h2></div><div ref="historyCpuMemoryEl" class="chart history-chart"></div><div v-if="!historyHasData(historyDashboard?.groups?.cpu_memory)" class="empty overlay-empty">当前范围暂无历史数据</div></section>
+        <div class="grid-2 history-section history-section--thermal">
           <section class="panel"><div class="panel-title"><h2>温度趋势</h2></div><div ref="historyTemperatureEl" class="chart history-chart compact"></div><div v-if="!historyHasData(historyDashboard?.groups?.temperatures)" class="empty overlay-empty">暂无温度历史</div></section>
           <section class="panel"><div class="panel-title"><h2>风扇转速趋势</h2></div><div ref="historyFanEl" class="chart history-chart compact"></div><div v-if="!historyHasData(historyDashboard?.groups?.fans)" class="empty overlay-empty">暂无风扇历史</div></section>
         </div>
-        <section class="panel"><div class="panel-title"><h2>网络上传与下载趋势</h2></div><div ref="historyNetworkEl" class="chart history-chart"></div><div v-if="!historyHasData(historyDashboard?.groups?.network)" class="empty overlay-empty">暂无网络历史</div></section>
-        <section class="panel"><div class="panel-title"><h2>数据卷使用率趋势</h2><span>沿用 V8.17 shared-folder summary 口径</span></div><div ref="historyStorageEl" class="chart history-chart compact"></div><div v-if="!historyHasData(historyDashboard?.groups?.storage)" class="empty overlay-empty">暂无存储历史</div></section>
+        <section class="panel history-section history-section--network"><div class="panel-title"><h2>网络上传与下载趋势</h2></div><div ref="historyNetworkEl" class="chart history-chart"></div><div v-if="!historyHasData(historyDashboard?.groups?.network)" class="empty overlay-empty">暂无网络历史</div></section>
+        <section class="panel history-section history-section--storage"><div class="panel-title"><h2>数据卷使用率趋势</h2><span>沿用 V8.17 shared-folder summary 口径</span></div><div ref="historyStorageEl" class="chart history-chart compact"></div><div v-if="!historyHasData(historyDashboard?.groups?.storage)" class="empty overlay-empty">暂无存储历史</div></section>
 
         <div v-if="historyHasData(historyDashboard?.groups?.pcie_gpu) || historyHasData(historyDashboard?.groups?.pcie_temperature) || historyHasData(historyDashboard?.groups?.pcie_fan_percent) || historyHasData(historyDashboard?.groups?.pcie_power) || historyHasData(historyDashboard?.groups?.pcie_nic) || historyHasData(historyDashboard?.groups?.pcie_storage)" class="section-label"><h2>PCIe 扩展设备历史</h2><span>仅显示当前 Full 历史中实际存在的能力</span></div>
         <div class="grid-2">
@@ -1439,9 +1459,9 @@ onBeforeUnmount(() => {
     </main>
     <!-- ALPHA10_MOBILE_UX_HARDENING -->
     <nav class="mobile-bottom-nav" aria-label="手机端主导航">
-      <button type="button" :class="{ active: page==='dashboard' }" @click="page='dashboard'"><span>实时</span></button>
-      <button type="button" :class="{ active: page==='history' }" @click="page='history'"><span>历史</span></button>
-      <button type="button" :class="{ active: page==='settings' }" @click="openSettings('appearance')"><span>设置</span></button>
+      <button type="button" :class="{ active: page==='dashboard' }" @click="page='dashboard'"><b>●</b><span>实时</span></button>
+      <button type="button" :class="{ active: page==='history' }" @click="page='history'"><b>▥</b><span>历史</span></button>
+      <button type="button" :class="{ active: page==='settings' }" @click="openSettings('appearance')"><b>⚙</b><span>设置</span></button>
     </nav>
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>

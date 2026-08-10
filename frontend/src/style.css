@@ -1188,3 +1188,327 @@ td { color: #cbd5e1; max-width: 360px; overflow: hidden; text-overflow: ellipsis
   .mobile-data-card dl { grid-template-columns: minmax(0, 1fr); }
   .top-mode-switch { max-width: 160px; }
 }
+/* ALPHA10_MOBILE_UX_V3
+   Mobile layout benchmark: 16px base type, 18px panel titles, 48-52px controls,
+   58px bottom navigation, and at-a-glance monitoring before diagnostics. */
+@media (max-width: 768px) {
+  html { font-size: 16px; }
+  body { font-size: 16px; line-height: 1.55; }
+
+  .topbar {
+    min-height: 0;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px));
+    gap: 10px;
+  }
+  .topbar-brand { width: 100%; gap: 12px; }
+  .brand-mark.small { width: 46px; height: 46px; flex-basis: 46px; font-size: 14px; }
+  .topbar-brand h1 { max-width: none; font-size: 20px; line-height: 1.25; }
+  .topbar-brand p { display: block !important; margin-top: 3px; font-size: 13px; line-height: 1.35; }
+
+  .top-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 52px;
+    align-items: center;
+    gap: 10px;
+    overflow: visible;
+  }
+  .top-nav-button, .settings-button { display: none !important; }
+  .top-mode-control {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: auto minmax(170px, 1fr) auto;
+    align-items: center;
+    gap: 9px;
+  }
+  .top-mode-control__label { display: inline !important; color: var(--skin-muted); font-size: 13px; letter-spacing: 0; }
+  .top-mode-switch {
+    position: relative;
+    width: 100%;
+    max-width: none;
+    min-height: 52px;
+    padding: 4px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+  }
+  .top-mode-switch::before {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 4px;
+    bottom: 4px;
+    width: calc(50% - 4px);
+    border-radius: 9px;
+    background: var(--skin-accent);
+    transition: transform .22s ease;
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--skin-accent) 24%, transparent);
+  }
+  .top-mode-switch.full::before { transform: translateX(100%); }
+  .top-mode-switch button,
+  .top-mode-switch button:disabled {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 0;
+    background: transparent !important;
+    color: var(--skin-muted);
+    font-size: 15px;
+    font-weight: 850;
+    opacity: 1;
+  }
+  .top-mode-switch button.selected { color: #fff; }
+  .top-mode-switch.readonly { opacity: .82; }
+  .top-mode-switch.readonly button { cursor: not-allowed; }
+  .top-mode-hint { color: var(--skin-muted-2); font-size: 12px; }
+  .core-refresh-button {
+    grid-column: 2;
+    width: 52px;
+    min-width: 52px;
+    min-height: 52px;
+    padding: 0 !important;
+    justify-content: center;
+    border-radius: 12px;
+  }
+  .refresh-icon { font-size: 22px; }
+  .refresh-copy { display: none !important; }
+
+  .content,
+  :root[data-density="compact"] .content,
+  :root[data-density="spacious"] .content {
+    width: 100%;
+    padding: 16px 16px calc(118px + env(safe-area-inset-bottom, 0px));
+    gap: 14px;
+  }
+
+  .dashboard-content { display: grid; }
+  .dashboard-content > .mode-info { order: 0; }
+  .dashboard-content > .overview-grid { order: 1; }
+  .dashboard-content > .dashboard-section--cpu { order: 2; }
+  .dashboard-content > .dashboard-section--network { order: 3; }
+  .dashboard-content > .dashboard-section-group--thermal { order: 4; }
+  .dashboard-content > .dashboard-section-label--storage { order: 5; }
+  .dashboard-content > .dashboard-section--storage { order: 6; }
+  .dashboard-content > .dashboard-section--pcie { order: 7; }
+  .dashboard-content > .dashboard-section--shares { order: 8; }
+  .dashboard-content > .dashboard-section--process { order: 9; }
+  .dashboard-content > .dashboard-section--collectors { order: 10; }
+
+  .overview-grid,
+  .grid-2,
+  .cards.four,
+  .cards.three,
+  .collector-grid,
+  .hardware-grid,
+  .pcie-chart-grid,
+  .settings-responsive-grid,
+  .settings-choice-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .overview-grid, .grid-2, .cards, .pcie-chart-grid { gap: 14px; }
+
+  .overview-card,
+  :root[data-density="compact"] .overview-card,
+  :root[data-density="spacious"] .overview-card {
+    padding: 18px 16px;
+    border-radius: 16px;
+  }
+  .overview-card--device { order: 1; }
+  .overview-card--compute { order: 2; }
+  .overview-card--thermal { order: 3; }
+  .overview-card--network { order: 4; }
+  .overview-card--storage { order: 5; }
+  .overview-title { margin-bottom: 15px; font-size: 17px; line-height: 1.35; }
+  .overview-title small { font-size: 13px; }
+  .overview-card > strong,
+  :root[data-skin="wallboard"] .overview-card > strong {
+    font-size: 30px;
+    line-height: 1.12;
+    margin-bottom: 16px;
+  }
+  .kv-list { gap: 12px; }
+  .kv-list > div { gap: 4px; }
+  .kv-list span { font-size: 14px; line-height: 1.4; }
+  .kv-list strong, .kv-list b { font-size: 16px; line-height: 1.45; }
+
+  .desktop-performance-visuals { display: none !important; }
+  .mobile-performance-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .mobile-performance-grid.single { grid-template-columns: minmax(0, 1fr); }
+
+  .panel,
+  :root[data-density="compact"] .panel,
+  :root[data-density="spacious"] .panel {
+    padding: 18px 16px;
+    border-radius: 16px;
+  }
+  .panel-title { margin-bottom: 15px; gap: 6px 10px; }
+  .panel-title h2 { font-size: 18px; line-height: 1.35; }
+  .panel-title span { font-size: 13px; line-height: 1.45; }
+  .subpanel { padding: 15px 13px; border-radius: 13px; }
+  .subpanel .panel-title h3 { font-size: 16px; }
+
+  .mode-info {
+    padding: 12px 14px;
+    border: 1px solid var(--skin-border-soft);
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--skin-surface) 84%, transparent);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .mode-info strong { font-size: 15px; }
+  .sample-stamp { width: 100%; margin-left: 0; font-size: 13px; line-height: 1.45; }
+  .section-label { margin: 12px 0 0; font-size: 15px; }
+  .section-label h2 { margin: 0; font-size: 20px; line-height: 1.3; }
+  .section-label span { font-size: 13px; line-height: 1.45; }
+
+  :root,
+  :root[data-density="compact"],
+  :root[data-density="spacious"] {
+    --alpha7-chart-min: 300px;
+    --alpha7-chart-fluid: 82vw;
+    --alpha7-chart-max: 340px;
+    --alpha7-history-min: 330px;
+    --alpha7-history-fluid: 90vw;
+    --alpha7-history-max: 380px;
+  }
+  .chart,
+  :root[data-density] .chart {
+    min-height: 300px;
+    height: clamp(300px, 82vw, 340px);
+  }
+  .compact-chart,
+  :root[data-density] .compact-chart {
+    min-height: 285px;
+    height: clamp(285px, 78vw, 325px);
+  }
+  .history-chart,
+  :root[data-density] .history-chart,
+  :root[data-density] .history-chart.compact {
+    min-height: 330px;
+    height: clamp(330px, 90vw, 380px);
+  }
+
+  .history-content { display: grid; }
+  .history-content > .history-head { order: 0; }
+  .history-content > .history-section--cpu { order: 1; }
+  .history-content > .history-section--network { order: 2; }
+  .history-content > .history-section--thermal { order: 3; }
+  .history-content > .history-section--storage { order: 4; }
+  .history-head h2 { font-size: 21px; }
+  .history-head p { font-size: 14px; line-height: 1.5; }
+  .history-head select { min-height: 50px; font-size: 16px; }
+
+  .mobile-secondary-details { margin-top: 12px; border-radius: 13px; }
+  .mobile-secondary-details > summary {
+    min-height: 52px;
+    padding: 14px 15px;
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  .mobile-data-card-list { gap: 10px; padding: 11px; }
+  .mobile-disk-card-list { padding: 0; }
+  .mobile-data-card { padding: 14px; border-radius: 12px; }
+  .mobile-data-card > div:first-child strong { font-size: 16px; line-height: 1.35; }
+  .mobile-data-card > div:first-child span { font-size: 14px; line-height: 1.4; }
+  .mobile-data-card dl { gap: 8px; margin-top: 11px; }
+  .mobile-data-card dl > div { padding: 9px; }
+  .mobile-data-card dt { font-size: 12px; }
+  .mobile-data-card dd { font-size: 15px; line-height: 1.4; }
+  .mobile-process-command {
+    margin: 10px 0 0;
+    color: var(--skin-muted-2);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .pcie-device-card { padding: 15px; }
+  .pcie-device-card__head span,
+  .pcie-device-card__head b,
+  .pcie-device-card__meta span { font-size: 13px; }
+  .pcie-device-card__model { font-size: 17px; }
+  .pcie-device-stat-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+  .pcie-device-stat-grid > div { padding: 10px; }
+  .pcie-device-stat-grid span { font-size: 12px; }
+  .pcie-device-stat-grid strong { font-size: 16px; }
+  .pcie-device-no-metric { font-size: 14px; }
+  .pcie-chart-capabilities > span { min-height: 40px; padding: 7px 10px; font-size: 13px; }
+
+  .settings-center-head { gap: 12px; }
+  .settings-heading h2 { font-size: 24px; }
+  .settings-heading p { font-size: 14px; }
+  .settings-user strong { font-size: 15px; }
+  .settings-user small { font-size: 13px; }
+  .settings-tabs { gap: 9px; padding: 2px 0 4px; }
+  .settings-tabs > button { flex: 0 0 176px; min-height: 70px; padding: 13px 14px; }
+  .settings-tabs strong { font-size: 15px; }
+  .settings-tabs small { font-size: 13px; line-height: 1.4; }
+  .settings-choice-card { min-height: 78px; padding: 14px; }
+  .settings-choice-card strong { font-size: 15px; }
+  .settings-choice-card small { font-size: 13px; }
+  label { font-size: 15px; }
+  input, select { min-height: 50px; font-size: 16px; }
+  .primary, .ghost, .danger { min-height: 48px; font-size: 15px; }
+
+  .metric-card { min-height: 96px; padding: 16px; }
+  .metric-card span { font-size: 14px; }
+  .metric-card strong, .metric-card strong.smaller { font-size: 24px; }
+
+  .hardware-item { min-height: 58px; padding: 13px 14px; }
+  .hardware-item span { font-size: 14px; }
+  .hardware-item strong { font-size: 16px; }
+  .collector { min-height: 62px; padding: 13px 14px; }
+  .collector strong { font-size: 15px; }
+  .collector small { font-size: 13px; }
+
+  th, td,
+  :root[data-density="compact"] th,
+  :root[data-density="compact"] td,
+  :root[data-density="spacious"] th,
+  :root[data-density="spacious"] td {
+    padding: 13px 11px;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .mobile-bottom-nav {
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: max(9px, env(safe-area-inset-bottom, 0px));
+    gap: 7px;
+    padding: 7px;
+    border-radius: 18px;
+  }
+  .mobile-bottom-nav button {
+    min-height: 58px;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 2px;
+    font-size: 14px;
+    line-height: 1.15;
+    border-radius: 12px;
+  }
+  .mobile-bottom-nav button b { font-size: 17px; line-height: 1; font-weight: 700; }
+  .mobile-bottom-nav button span { font-size: 13px; font-weight: 800; }
+  .toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); font-size: 15px; }
+}
+
+@media (max-width: 390px) {
+  .content,
+  :root[data-density="compact"] .content,
+  :root[data-density="spacious"] .content { padding-left: 13px; padding-right: 13px; }
+  .topbar { padding-left: max(13px, env(safe-area-inset-left, 0px)); padding-right: max(13px, env(safe-area-inset-right, 0px)); }
+  .top-mode-control { grid-template-columns: minmax(0, 1fr); }
+  .top-mode-control__label, .top-mode-hint { display: none !important; }
+  .mobile-performance-grid { gap: 9px; }
+  .overview-card, .panel { padding-left: 14px; padding-right: 14px; }
+  .pcie-device-stat-grid { grid-template-columns: minmax(0,1fr); }
+}
