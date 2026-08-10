@@ -17,7 +17,7 @@ CONFIG = (ROOT / 'app/config.py').read_text(encoding='utf-8')
 class Alpha10VisualTests(unittest.TestCase):
     def test_version_consistency(self):
         for text in (DOCKERFILE, COMPOSE, WORKFLOW, PACKAGE, LOCK, CONFIG):
-            self.assertIn('9.0.0-alpha.10', text)
+            self.assertIn('10.0.0-alpha.1', text)
 
     def test_gauge_maps_left_top_right(self):
         self.assertIn('ALPHA10_GAUGE_ALIGNMENT', METRIC)
@@ -30,9 +30,9 @@ class Alpha10VisualTests(unittest.TestCase):
     def test_mobile_visual_is_independent_component(self):
         self.assertIn("import MobilePerformanceVisual from './components/MobilePerformanceVisual.vue'", APP)
         self.assertGreaterEqual(APP.count('<MobilePerformanceVisual'), 7)
-        self.assertIn('variant="temperature"', APP)
-        self.assertIn('variant="fan"', APP)
-        self.assertIn('variant="network"', APP)
+        self.assertIn(":mode=\"effectiveOverviewMode('temperature')\"", APP)
+        self.assertIn('kind="fan"', APP)
+        self.assertIn('kind="network"', APP)
         self.assertIn('desktop-performance-visuals', APP)
         self.assertIn('mobile-performance-grid', APP)
         self.assertIn('@media (prefers-reduced-motion: reduce)', MOBILE)

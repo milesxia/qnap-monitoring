@@ -60,7 +60,7 @@ class Alpha8DashboardTemplateTests(unittest.TestCase):
     def test_version_and_multiarch_frontend_build_are_correct(self):
         for relative in ['frontend/package.json', 'Dockerfile', 'docker-compose.yml', '.github/workflows/build-and-push.yml']:
             text = (ROOT / relative).read_text(encoding='utf-8')
-            self.assertIn('9.0.0-alpha.10', text)
+            self.assertIn('10.0.0-alpha.1', text)
         dockerfile = (ROOT / 'Dockerfile').read_text(encoding='utf-8')
         self.assertIn('FROM --platform=$BUILDPLATFORM node:${NODE_VERSION} AS frontend-build', dockerfile)
 

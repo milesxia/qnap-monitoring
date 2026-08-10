@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
@@ -17,6 +19,49 @@ class LoginBody(BaseModel):
 class ChangePasswordBody(BaseModel):
     current_password: str = Field(min_length=1, max_length=256)
     new_password: str = Field(min_length=10, max_length=256)
+
+
+class AppearancePreferencesBody(BaseModel):
+    preferences: dict[str, Any] = Field(default_factory=dict)
+
+
+_ALLOWED_SKINS = {"classic", "tech", "light", "glass", "wallboard"}
+_ALLOWED_DENSITIES = {"compact", "standard", "spacious"}
+_ALLOWED_LAYOUTS = {"auto", "wide", "focus"}
+_ALLOWED_OVERVIEW_MODES = {"number", "ring", "gauge", "bar", "led", "lcd"}
+_ALLOWED_CHART_MODES = {"line", "area", "smooth", "bar", "step"}
+
+
+def _clean_mode_map(raw: Any, allowed: set[str], max_items: int = 32) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        return {}
+    cleaned: dict[str, str] = {}
+    for key, value in list(raw.items())[:max_items]:
+        if isinstance(key, str) and isinstance(value, str) and value in allowed:
+            cleaned[key[:64]] = value
+    return cleaned
+
+
+def normalize_appearance_preferences(raw: dict[str, Any]) -> dict[str, Any]:
+    skin = raw.get("skin") if raw.get("skin") in _ALLOWED_SKINS else "classic"
+    density = raw.get("density") if raw.get("density") in _ALLOWED_DENSITIES else "standard"
+    layout = raw.get("layout") if raw.get("layout") in _ALLOWED_LAYOUTS else "auto"
+    dashboard_template = raw.get("dashboardTemplate")
+    if not isinstance(dashboard_template, str) or not dashboard_template.strip():
+        dashboard_template = "p03-classic-panel"
+    custom_templates = raw.get("customTemplates")
+    if not isinstance(custom_templates, list):
+        custom_templates = []
+    custom_templates = [item for item in custom_templates[:24] if isinstance(item, dict)]
+    return {
+        "skin": skin,
+        "density": density,
+        "layout": layout,
+        "dashboardTemplate": dashboard_template[:96],
+        "widgetOverrides": _clean_mode_map(raw.get("widgetOverrides"), _ALLOWED_OVERVIEW_MODES),
+        "chartOverrides": _clean_mode_map(raw.get("chartOverrides"), _ALLOWED_CHART_MODES),
+        "customTemplates": custom_templates,
+    }
 
 
 def public_user(user: dict) -> dict:
@@ -65,6 +110,28 @@ def logout(request: Request, response: Response, user=Depends(current_user)):
 @router.get("/me")
 def me(user=Depends(current_user)):
     return {"user": public_user(user)}
+
+
+
+
+@router.get("/appearance")
+def appearance_preferences(request: Request, user=Depends(current_user)):
+    return request.app.state.app_db.get_user_preferences(user["id"])
+
+
+@router.put("/appearance")
+def update_appearance_preferences(body: AppearancePreferencesBody, request: Request, user=Depends(current_user)):
+    cleaned = normalize_appearance_preferences(body.preferences)
+    try:
+        result = request.app.state.app_db.set_user_preferences(user["id"], cleaned)
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    request.app.state.app_db.audit(
+        user,
+        "update_appearance",
+        {"skin": cleaned["skin"], "density": cleaned["density"], "layout": cleaned["layout"], "dashboardTemplate": cleaned["dashboardTemplate"]},
+    )
+    return result
 
 
 @router.post("/change-password")

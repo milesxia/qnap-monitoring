@@ -19,10 +19,11 @@ class Alpha6AppearanceTests(unittest.TestCase):
         self.assertIn('[data-density="compact"]', style)
         self.assertIn('[data-density="spacious"]', style)
 
-    def test_appearance_is_per_browser_and_chart_colors_follow_skin(self):
+    def test_appearance_is_account_synced_with_browser_cache_and_chart_colors_follow_skin(self):
         app = APP.read_text(encoding="utf-8")
         self.assertIn("localStorage.setItem(appearanceStorageKey()", app)
-        self.assertIn("localStorage.getItem(appearanceStorageKey()", app)
+        self.assertIn("api('/api/auth/appearance'", app)
+        self.assertIn("refreshAppearanceFromServer", app)
         self.assertIn("document.documentElement", app)
         self.assertIn("chartCssVar('--chart-text'", app)
         self.assertIn("chartCssVar('--chart-grid'", app)

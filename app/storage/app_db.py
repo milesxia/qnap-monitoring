@@ -64,6 +64,11 @@ class AppDB:
                     value TEXT NOT NULL,
                     updated_at INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS user_preferences (
+                    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                    payload TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS audit_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER,
@@ -163,6 +168,47 @@ class AppDB:
                 (key, value, now),
             )
             conn.commit()
+
+
+    def get_user_preferences(self, user_id: int) -> dict[str, Any]:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload,updated_at FROM user_preferences WHERE user_id=?",
+                (user_id,),
+            ).fetchone()
+            if not row:
+                return {"preferences": {}, "updated_at": 0, "configured": False}
+            try:
+                payload = json.loads(row["payload"])
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+            return {
+                "preferences": payload,
+                "updated_at": int(row["updated_at"] or 0),
+                "configured": True,
+            }
+
+    def set_user_preferences(self, user_id: int, preferences: dict[str, Any]) -> dict[str, Any]:
+        payload = json.dumps(preferences, ensure_ascii=False, separators=(",", ":"))
+        if len(payload.encode("utf-8")) > 65536:
+            raise ValueError("appearance preferences exceed 64 KiB")
+        with self._lock, self._connect() as conn:
+            previous = conn.execute("SELECT updated_at FROM user_preferences WHERE user_id=?", (user_id,)).fetchone()
+            now = max(int(time.time()), (int(previous[0]) + 1) if previous else 0)
+            conn.execute(
+                """
+                INSERT INTO user_preferences(user_id,payload,updated_at)
+                VALUES(?,?,?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    payload=excluded.payload,
+                    updated_at=excluded.updated_at
+                """,
+                (user_id, payload, now),
+            )
+            conn.commit()
+        return {"preferences": preferences, "updated_at": now, "configured": True}
 
     def list_users(self) -> list[dict[str, Any]]:
         with self._lock, self._connect() as conn:

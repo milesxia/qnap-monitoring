@@ -5,6 +5,7 @@ import MetricVisual from './components/MetricVisual.vue'
 import MobilePerformanceVisual from './components/MobilePerformanceVisual.vue'
 import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS } from './dashboardTemplates.js'
 import './dashboardTemplates.css'
+import './mobile.css'
 
 const user = ref(null)
 const page = ref('dashboard')
@@ -26,7 +27,7 @@ const realtimePoints = reactive([])
 
 const APPEARANCE_TEXT = {
   title: '\u770b\u677f\u76ae\u80a4',
-  subtitle: '\u4ec5\u4fdd\u5b58\u5728\u5f53\u524d\u6d4f\u89c8\u5668\uff0c\u4e0d\u5f71\u54cd\u5176\u4ed6\u7528\u6237',
+  subtitle: '\u4e0e\u5f53\u524d\u8d26\u53f7\u540c\u6b65\uff0c\u7535\u8111\u3001\u624b\u673a\u548c\u5e73\u677f\u5171\u7528\u540c\u4e00\u5916\u89c2',
   reset: '\u6062\u590d\u9ed8\u8ba4',
   density: '\u4fe1\u606f\u5bc6\u5ea6',
 }
@@ -135,19 +136,38 @@ function appearanceStorageKey() {
   return `qnap-monitoring:appearance:${identity}`
 }
 
-function applyAppearanceToDom() {
-  const root = document.documentElement
-  root.dataset.skin = skin.value
-  root.dataset.density = density.value
-  root.dataset.layout = layout.value
-  root.dataset.dashboardTemplate = templatePreview.value || dashboardTemplate.value
+let appearanceRemoteUpdatedAt = 0
+let appearanceSyncTimer = 0
+let appearanceApplyingRemote = false
+
+function appearancePayload() {
+  return {
+    skin: skin.value,
+    density: density.value,
+    layout: layout.value,
+    dashboardTemplate: dashboardTemplate.value,
+    widgetOverrides: { ...(widgetOverrides.value || {}) },
+    chartOverrides: { ...(chartOverrides.value || {}) },
+    customTemplates: [...(customTemplates.value || [])],
+  }
 }
 
-function loadAppearance() {
-  let saved = null
+function readAppearanceCache() {
   try {
-    saved = JSON.parse(localStorage.getItem(appearanceStorageKey()) || 'null')
+    const saved = JSON.parse(localStorage.getItem(appearanceStorageKey()) || 'null')
+    return saved && typeof saved === 'object' ? saved : null
+  } catch {
+    return null
+  }
+}
+
+function writeAppearanceCache(payload, updatedAt = Date.now()) {
+  try {
+    localStorage.setItem(appearanceStorageKey(), JSON.stringify({ ...payload, _updatedAt: updatedAt }))
   } catch {}
+}
+
+function applyAppearancePayload(saved) {
   customTemplates.value = Array.isArray(saved?.customTemplates)
     ? saved.customTemplates.filter(item => item && item.id && item.visuals && item.charts)
     : []
@@ -158,27 +178,110 @@ function loadAppearance() {
   templatePreviewSnapshot = null
   widgetOverrides.value = saved?.widgetOverrides && typeof saved.widgetOverrides === 'object' ? saved.widgetOverrides : {}
   chartOverrides.value = saved?.chartOverrides && typeof saved.chartOverrides === 'object' ? saved.chartOverrides : {}
-  const savedSkin = saved?.skin
-  const savedDensity = saved?.density
-  const savedLayout = saved?.layout
-  skin.value = SKINS.some(item => item.id === savedSkin) ? savedSkin : 'classic'
-  density.value = DENSITIES.some(item => item.id === savedDensity) ? savedDensity : 'standard'
-  layout.value = LAYOUTS.some(item => item.id === savedLayout) ? savedLayout : 'auto'
+  skin.value = SKINS.some(item => item.id === saved?.skin) ? saved.skin : 'classic'
+  density.value = DENSITIES.some(item => item.id === saved?.density) ? saved.density : 'standard'
+  layout.value = LAYOUTS.some(item => item.id === saved?.layout) ? saved.layout : 'auto'
+}
+
+function updateBrowserThemeColor() {
+  if (typeof document === 'undefined') return
+  let meta = document.querySelector('meta[name="theme-color"]')
+  if (!meta) {
+    meta = document.createElement('meta')
+    meta.setAttribute('name', 'theme-color')
+    document.head.appendChild(meta)
+  }
+  const colors = { classic: '#08111f', tech: '#01070d', light: '#f3f6fb', glass: '#0c1126', wallboard: '#020708' }
+  meta.setAttribute('content', colors[skin.value] || colors.classic)
+  document.documentElement.style.colorScheme = skin.value === 'light' ? 'light' : 'dark'
+}
+
+function applyAppearanceToDom() {
+  const root = document.documentElement
+  root.dataset.skin = skin.value
+  root.dataset.density = density.value
+  root.dataset.layout = layout.value
+  root.dataset.dashboardTemplate = templatePreview.value || dashboardTemplate.value
+  updateBrowserThemeColor()
+}
+
+async function syncAppearanceNow() {
+  if (!user.value || appearanceApplyingRemote) return
+  const payload = appearancePayload()
+  try {
+    const result = await api('/api/auth/appearance', {
+      method: 'PUT',
+      body: JSON.stringify({ preferences: payload }),
+    })
+    appearanceRemoteUpdatedAt = Number(result?.updated_at || appearanceRemoteUpdatedAt || 0)
+    writeAppearanceCache(payload, appearanceRemoteUpdatedAt * 1000 || Date.now())
+  } catch (error) {
+    console.warn('appearance sync failed', error)
+  }
+}
+
+function queueAppearanceSync() {
+  if (typeof window === 'undefined' || !user.value || appearanceApplyingRemote) return
+  if (appearanceSyncTimer) window.clearTimeout(appearanceSyncTimer)
+  appearanceSyncTimer = window.setTimeout(() => {
+    appearanceSyncTimer = 0
+    syncAppearanceNow()
+  }, 220)
+}
+
+async function loadAppearance() {
+  const cached = readAppearanceCache()
+  let selected = cached
+  let remote = null
+  try {
+    remote = await api('/api/auth/appearance')
+  } catch (error) {
+    console.warn('appearance load fallback to browser cache', error)
+  }
+
+  if (remote?.configured && remote.preferences) {
+    selected = remote.preferences
+    appearanceRemoteUpdatedAt = Number(remote.updated_at || 0)
+  }
+
+  appearanceApplyingRemote = true
+  applyAppearancePayload(selected)
   applyAppearanceToDom()
+  appearanceApplyingRemote = false
+  writeAppearanceCache(appearancePayload(), appearanceRemoteUpdatedAt * 1000 || Date.now())
+
+  // V10 migration: the first authenticated browser carrying a V9 local preference
+  // seeds the account profile only when the server has no preference yet.
+  if (!remote?.configured && cached) await syncAppearanceNow()
 }
 
 function saveAppearance() {
+  const payload = appearancePayload()
+  writeAppearanceCache(payload)
+  queueAppearanceSync()
+}
+
+async function refreshAppearanceFromServer() {
+  if (!user.value || appearanceApplyingRemote) return
   try {
-    localStorage.setItem(appearanceStorageKey(), JSON.stringify({
-      skin: skin.value,
-      density: density.value,
-      layout: layout.value,
-      dashboardTemplate: dashboardTemplate.value,
-      widgetOverrides: widgetOverrides.value,
-      chartOverrides: chartOverrides.value,
-      customTemplates: customTemplates.value,
-    }))
-  } catch {}
+    const remote = await api('/api/auth/appearance')
+    const updatedAt = Number(remote?.updated_at || 0)
+    if (!remote?.configured || updatedAt <= appearanceRemoteUpdatedAt) return
+    appearanceRemoteUpdatedAt = updatedAt
+    appearanceApplyingRemote = true
+    applyAppearancePayload(remote.preferences)
+    applyAppearanceToDom()
+    writeAppearanceCache(appearancePayload(), updatedAt * 1000)
+    appearanceApplyingRemote = false
+    await refreshMountedChartsForAppearance()
+  } catch (error) {
+    console.warn('appearance refresh failed', error)
+    appearanceApplyingRemote = false
+  }
+}
+
+function handleAppearanceVisibility() {
+  if (document.visibilityState === 'visible') refreshAppearanceFromServer()
 }
 
 function nextChartFrame() {
@@ -439,7 +542,7 @@ async function bootstrap() {
   try {
     const data = await api('/api/auth/me')
     user.value = data.user
-    loadAppearance()
+    await loadAppearance()
     await refreshAll()
   } catch {
     user.value = null
@@ -454,7 +557,7 @@ async function login() {
     const data = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(loginForm) })
     user.value = data.user
     loginForm.password = ''
-    loadAppearance()
+    await loadAppearance()
     await refreshAll()
   } catch (error) {
     loginError.value = error.message
@@ -1090,12 +1193,17 @@ onMounted(async () => {
   observeChartElements()
   timer = window.setInterval(() => { if (user.value && !coreRefreshing.value) { refreshSummary(); refreshSystem() } }, 5000)
   window.addEventListener('resize', resizeCharts)
+  window.addEventListener('focus', refreshAppearanceFromServer)
+  document.addEventListener('visibilitychange', handleAppearanceVisibility)
 })
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
   if (chartResizeFrame) cancelAnimationFrame(chartResizeFrame)
   chartResizeObserver?.disconnect()
   window.removeEventListener('resize', resizeCharts)
+  window.removeEventListener('focus', refreshAppearanceFromServer)
+  document.removeEventListener('visibilitychange', handleAppearanceVisibility)
+  if (appearanceSyncTimer) window.clearTimeout(appearanceSyncTimer)
   Object.values(charts).forEach(chart => chart?.dispose())
 })
 </script>
@@ -1120,7 +1228,7 @@ onBeforeUnmount(() => {
       <header class="topbar">
         <div class="topbar-brand">
           <span class="brand-mark small">QM</span>
-          <div><h1>{{ summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p>{{ summary?.device?.model || 'QNAP NAS' }} · QNAP Monitoring V9</p></div>
+          <div><h1>{{ summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p>{{ summary?.device?.model || 'QNAP NAS' }} · QNAP Monitoring V10</p></div>
         </div>
         <div class="top-actions">
           <button type="button" class="top-nav-button" :class="{ active: page==='dashboard' }" @click="page='dashboard'">实时监控</button>
@@ -1135,11 +1243,11 @@ onBeforeUnmount(() => {
             <small v-if="!canOperate" class="top-mode-readonly top-mode-hint">只读</small>
           </div>
           <button class="core-refresh-button" :disabled="coreRefreshing" @click="manualRefreshCore" title="立即重新采样 CPU、内存和主网络">
-            <span class="refresh-icon" :class="{ spinning: coreRefreshing }">↻</span>
+            <span class="refresh-icon" :class="{ spinning: coreRefreshing }"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5"/><path d="M19 11a7.5 7.5 0 1 0 .2 4"/></svg></span>
             <span class="refresh-copy">{{ coreRefreshing ? '刷新中' : '刷新实时数据' }}</span>
           </button>
           <button type="button" class="settings-button" :class="{ active: page==='settings' }" @click="openSettings('appearance')">
-            <span class="settings-icon">⚙</span><span class="settings-copy">设置</span>
+            <span class="settings-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg></span><span class="settings-copy">设置</span>
           </button>
         </div>
       </header>
@@ -1171,8 +1279,8 @@ onBeforeUnmount(() => {
               <MetricVisual :mode="effectiveOverviewMode('memory')" label="MEM" :value="summary?.memory?.percent" :display="`${formatNumber(summary?.memory?.percent)}%`" />
             </div>
             <div class="mobile-performance-grid">
-              <MobilePerformanceVisual variant="ring" label="CPU" :value="summary?.cpu_percent" :display="`${formatNumber(summary?.cpu_percent)}%`" />
-              <MobilePerformanceVisual variant="ring" label="MEM" :value="summary?.memory?.percent" :display="`${formatNumber(summary?.memory?.percent)}%`" />
+              <MobilePerformanceVisual :mode="effectiveOverviewMode('cpu')" kind="cpu" label="CPU" :value="summary?.cpu_percent" :display="`${formatNumber(summary?.cpu_percent)}%`" />
+              <MobilePerformanceVisual :mode="effectiveOverviewMode('memory')" kind="memory" label="MEM" :value="summary?.memory?.percent" :display="`${formatNumber(summary?.memory?.percent)}%`" />
             </div>
             <div class="kv-list"><div><span>内存使用率</span><b>{{ formatNumber(summary?.memory?.percent) }}%</b></div><div><span>已用 / 总内存</span><b>{{ formatBytes(summary?.memory?.used_bytes) }} / {{ formatBytes(summary?.memory?.total_bytes) }}</b></div><div><span>可用内存</span><b>{{ formatBytes(summary?.memory?.available_bytes) }}</b></div></div>
           </article>
@@ -1184,8 +1292,8 @@ onBeforeUnmount(() => {
               <MetricVisual :mode="effectiveOverviewMode('fan')" label="FAN" :value="maxFanRpm" :max="Math.max(3000, maxFanRpm || 0)" :display="maxFanRpm ? `${Math.round(maxFanRpm)} RPM` : '\u2014'" />
             </div>
             <div class="mobile-performance-grid">
-              <MobilePerformanceVisual variant="temperature" label="CPU TEMP" :value="summary?.cpu_temperature" :max="100" :display="`${formatNumber(summary?.cpu_temperature)}\u00b0C`" />
-              <MobilePerformanceVisual variant="fan" label="FAN" :value="maxFanRpm" :max="Math.max(3000, maxFanRpm || 0)" :display="maxFanRpm ? `${Math.round(maxFanRpm)} RPM` : '\u2014'" />
+              <MobilePerformanceVisual :mode="effectiveOverviewMode('temperature')" kind="temperature" label="CPU TEMP" :value="summary?.cpu_temperature" :max="100" :display="`${formatNumber(summary?.cpu_temperature)}\u00b0C`" />
+              <MobilePerformanceVisual :mode="effectiveOverviewMode('fan')" kind="fan" label="FAN" :value="maxFanRpm" :max="Math.max(3000, maxFanRpm || 0)" :display="maxFanRpm ? `${Math.round(maxFanRpm)} RPM` : '\u2014'" />
             </div>
             <div class="kv-list"><div><span>系统温度</span><b>{{ formatNumber(summary?.system_temperature) }}°C</b></div><div><span>硬盘最高温度</span><b>{{ maxDiskTemp ? `${formatNumber(maxDiskTemp)}°C` : '—' }}</b></div><div><span>最高风扇转速</span><b>{{ maxFanRpm ? `${Math.round(maxFanRpm)} RPM` : '—' }}</b></div></div>
           </article>
@@ -1196,7 +1304,7 @@ onBeforeUnmount(() => {
               <MetricVisual :mode="effectiveOverviewMode('storage')" label="STORAGE" :value="summary?.storage?.used_percent" :display="storageReady ? `${formatNumber(summary?.storage?.used_percent)}%` : '\u68c0\u6d4b\u4e2d'" />
             </div>
             <div class="mobile-performance-grid single">
-              <MobilePerformanceVisual variant="ring" label="STORAGE" :value="summary?.storage?.used_percent" :display="storageReady ? `${formatNumber(summary?.storage?.used_percent)}%` : '\u68c0\u6d4b\u4e2d'" />
+              <MobilePerformanceVisual :mode="effectiveOverviewMode('storage')" kind="storage" label="STORAGE" :value="summary?.storage?.used_percent" :display="storageReady ? `${formatNumber(summary?.storage?.used_percent)}%` : '\u68c0\u6d4b\u4e2d'" />
             </div>
             <div class="kv-list"><div><span>总容量</span><b>{{ formatBytes(summary?.storage?.total_bytes) }}</b></div><div><span>已用 / 剩余</span><b>{{ formatBytes(summary?.storage?.used_bytes) }} / {{ formatBytes(summary?.storage?.free_bytes) }}</b></div><div><span>共享文件夹</span><b>{{ summary?.storage?.share_count ?? '—' }}</b></div></div>
           </article>
@@ -1208,8 +1316,8 @@ onBeforeUnmount(() => {
               <MetricVisual :mode="effectiveOverviewMode('network')" label="TX" :value="summary?.network?.tx_bps" :display="formatRate(summary?.network?.tx_bps)" />
             </div>
             <div class="mobile-performance-grid">
-              <MobilePerformanceVisual variant="network" direction="down" label="RX" :value="summary?.network?.rx_bps" :display="formatRate(summary?.network?.rx_bps)" />
-              <MobilePerformanceVisual variant="network" direction="up" label="TX" :value="summary?.network?.tx_bps" :display="formatRate(summary?.network?.tx_bps)" />
+              <MobilePerformanceVisual :mode="effectiveOverviewMode('network')" kind="network" direction="down" label="RX" :value="summary?.network?.rx_bps" :display="formatRate(summary?.network?.rx_bps)" />
+              <MobilePerformanceVisual :mode="effectiveOverviewMode('network')" kind="network" direction="up" label="TX" :value="summary?.network?.tx_bps" :display="formatRate(summary?.network?.tx_bps)" />
             </div>
             <div class="kv-list"><div><span>当前上传</span><b>↑ {{ formatRate(summary?.network?.tx_bps) }}</b></div><div><span>当前通路</span><b>{{ networkMainLabel(summary?.network) }}</b></div><div><span>链路信息</span><b>{{ networkLinkInfo(summary?.network) }}</b></div></div>
           </article>
@@ -1414,7 +1522,7 @@ onBeforeUnmount(() => {
 
           <section class="panel">
             <div class="panel-title"><h2>配色主题</h2><span>{{ currentSkin.name }}</span></div>
-            <p class="muted">配色主题只改变当前浏览器的显示效果，不改变任何采集与历史数据。</p>
+            <p class="muted">配色主题会同步到当前账号的电脑、手机和平板，不改变任何采集与历史数据。</p>
             <div class="settings-choice-grid">
               <button v-for="item in SKINS" :key="item.id" type="button" class="settings-choice-card" :class="{ active: skin===item.id }" @click="setSkin(item.id)">
                 <span class="skin-preview large" :data-preview="item.id"></span>
@@ -1457,11 +1565,11 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </main>
-    <!-- ALPHA10_MOBILE_UX_HARDENING -->
+    <!-- V10_UNIFIED_RESPONSIVE_NAV -->
     <nav class="mobile-bottom-nav" aria-label="手机端主导航">
-      <button type="button" :class="{ active: page==='dashboard' }" @click="page='dashboard'"><b>●</b><span>实时</span></button>
-      <button type="button" :class="{ active: page==='history' }" @click="page='history'"><b>▥</b><span>历史</span></button>
-      <button type="button" :class="{ active: page==='settings' }" @click="openSettings('appearance')"><b>⚙</b><span>设置</span></button>
+      <button type="button" :class="{ active: page==='dashboard' }" @click="page='dashboard'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg></span><span>实时</span></button>
+      <button type="button" :class="{ active: page==='history' }" @click="page='history'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M22 19H2"/></svg></span><span>历史</span></button>
+      <button type="button" :class="{ active: page==='settings' }" @click="openSettings('appearance')"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg></span><span>设置</span></button>
     </nav>
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>

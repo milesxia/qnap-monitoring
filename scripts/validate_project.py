@@ -133,4 +133,4 @@ if errors:
         print(f" - {error}")
     raise SystemExit(1)
 
-print("QNAP Monitoring V9 validation passed")
+print("QNAP Monitoring V10 validation passed")

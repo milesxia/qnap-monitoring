@@ -1,12 +1,12 @@
-name: Build and Push QNAP Monitoring V9
+name: Build and Push QNAP Monitoring V10
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Docker image version, e.g. 9.0.0-alpha.10
+        description: Docker image version, e.g. 10.0.0-alpha.1
         required: true
-        default: "9.0.0-alpha.10"
+        default: "10.0.0-alpha.1"
       also_latest:
         description: Also push the latest tag
         required: true
@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: qnap-monitoring-v9-${{ github.ref }}
+  group: qnap-monitoring-v10-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -76,7 +76,7 @@ jobs:
           tags: ${{ steps.docker_tags.outputs.tags }}
           build-args: |
             APP_VERSION=${{ inputs.version }}
-          cache-from: type=gha,scope=qnap-monitoring-v9
-          cache-to: type=gha,mode=max,scope=qnap-monitoring-v9
+          cache-from: type=gha,scope=qnap-monitoring-v10
+          cache-to: type=gha,mode=max,scope=qnap-monitoring-v10
           provenance: mode=max
           sbom: true
