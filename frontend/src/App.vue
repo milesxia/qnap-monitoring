@@ -838,9 +838,16 @@ function lineOption(series, unit, { min = null, max = null, style = 'line', show
   if (max != null) yAxis.max = max
   return {
     animation: false,
-    tooltip: { trigger: 'axis' },
-    legend: { type: 'scroll', textStyle: { color: chartText, fontSize: chartFontSize }, top: mobile ? 5 : 3 },
-    grid: { left: mobile ? 62 : 58, right: mobile ? 12 : 22, top: mobile ? 54 : 48, bottom: mobile ? 42 : 36 },
+    tooltip: { trigger: 'axis', confine: mobile },
+    legend: {
+      type: 'scroll',
+      textStyle: { color: chartText, fontSize: chartFontSize },
+      top: mobile ? 2 : 3,
+      itemGap: mobile ? 8 : 10,
+      itemWidth: mobile ? 12 : 25,
+      itemHeight: mobile ? 7 : 14,
+    },
+    grid: { left: mobile ? 56 : 58, right: mobile ? 8 : 22, top: mobile ? 46 : 48, bottom: mobile ? 36 : 36 },
     xAxis: { type: 'time', axisLabel: { color: chartText, fontSize: chartFontSize, hideOverlap: true }, splitLine: { show: false } },
     yAxis,
     series: series.map(item => ({
@@ -1118,6 +1125,14 @@ onBeforeUnmount(() => {
         <div class="top-actions">
           <button type="button" class="top-nav-button" :class="{ active: page==='dashboard' }" @click="page='dashboard'">实时监控</button>
           <button type="button" class="top-nav-button" :class="{ active: page==='history' }" @click="page='history'">历史分析</button>
+          <div class="top-mode-control" aria-label="Lite / Full 模式切换">
+            <span class="top-mode-control__label">模式</span>
+            <div v-if="canOperate" class="mode-switch top-mode-switch">
+              <button type="button" :class="{ selected: mode==='lite' }" @click="setMode('lite')">Lite</button>
+              <button type="button" :class="{ selected: mode==='full' }" @click="setMode('full')">Full</button>
+            </div>
+            <span v-else class="mode-pill top-mode-readonly" :class="{ full: mode==='full' }">{{ mode.toUpperCase() }}</span>
+          </div>
           <button class="core-refresh-button" :disabled="coreRefreshing" @click="manualRefreshCore" title="立即重新采样 CPU、内存和主网络">
             <span class="refresh-icon" :class="{ spinning: coreRefreshing }">↻</span>
             <span class="refresh-copy">{{ coreRefreshing ? '刷新中' : '刷新实时数据' }}</span>
@@ -1207,17 +1222,36 @@ onBeforeUnmount(() => {
         </div>
 
         <section class="panel dashboard-section dashboard-section--network"><div class="panel-title"><h2>网络上传与下载趋势</h2><span>{{ networkMainLabel(summary?.network) }} · 自动识别当前连通通路</span></div><div ref="realtimeNetworkEl" class="chart"></div>
-          <div v-if="summary?.network_aggregates?.length" class="table-wrap"><table><thead><tr><th>角色</th><th>聚合接口</th><th>状态</th><th>聚合模式</th><th>成员</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody>
+          <details v-if="(summary?.network_adapters?.length || 0) + (summary?.network_aggregates?.length || 0)" class="mobile-only-detail mobile-secondary-details mobile-network-details">
+            <summary>查看网络接口明细（{{ (summary?.network_adapters?.length || 0) + (summary?.network_aggregates?.length || 0) }}）</summary>
+            <div class="mobile-data-card-list">
+              <article v-for="(row, i) in summary?.network_aggregates || []" :key="`mobile-agg-${row.interface}-${i}`" class="mobile-data-card">
+                <div><strong>{{ row.interface }}</strong><span>{{ row.is_primary ? '主聚合通路' : '链路聚合' }}</span></div>
+                <dl><div><dt>状态</dt><dd>{{ row.link_state || (row.link_up ? 'up' : 'down') }}</dd></div><div><dt>成员</dt><dd>{{ networkAggregateMembers(row) }}</dd></div><div><dt>下载</dt><dd>↓ {{ formatRate(row.rx_bps) }}</dd></div><div><dt>上传</dt><dd>↑ {{ formatRate(row.tx_bps) }}</dd></div></dl>
+              </article>
+              <article v-for="(row, i) in summary?.network_adapters || []" :key="`mobile-net-${row.interface}-${i}`" class="mobile-data-card">
+                <div><strong>{{ row.adapter || `Adapter ${i+1}` }}</strong><span>{{ row.interface }}</span></div>
+                <dl><div><dt>状态</dt><dd>{{ row.link_state || (row.link_up ? 'up' : 'down') }}</dd></div><div><dt>链路</dt><dd>{{ row.speed_mbps ? `${formatNumber(row.speed_mbps,0)} Mbps` : '—' }}</dd></div><div><dt>下载</dt><dd>↓ {{ formatRate(row.rx_bps) }}</dd></div><div><dt>上传</dt><dd>↑ {{ formatRate(row.tx_bps) }}</dd></div></dl>
+              </article>
+            </div>
+          </details>
+          <div v-if="summary?.network_aggregates?.length" class="table-wrap desktop-only-detail"><table><thead><tr><th>角色</th><th>聚合接口</th><th>状态</th><th>聚合模式</th><th>成员</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody>
             <tr v-for="(row, i) in summary.network_aggregates" :key="`${row.interface}-${i}`"><td>{{ row.is_primary ? '主通路' : '聚合接口' }}</td><td>{{ row.interface }}</td><td>{{ row.link_state || (row.link_up ? 'up' : 'down') }}</td><td>{{ row.bond_mode || '—' }}</td><td>{{ networkAggregateMembers(row) }}</td><td>↓ {{ formatRate(row.rx_bps) }}</td><td>↑ {{ formatRate(row.tx_bps) }}</td></tr>
           </tbody></table></div>
-          <div class="table-wrap"><table><thead><tr><th>QTS 对应</th><th>物理接口</th><th>状态</th><th>所属聚合</th><th>链路</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody>
+          <div class="table-wrap desktop-only-detail"><table><thead><tr><th>QTS 对应</th><th>物理接口</th><th>状态</th><th>所属聚合</th><th>链路</th><th>当前下载</th><th>当前上传</th></tr></thead><tbody>
             <tr v-for="(row, i) in summary?.network_adapters || []" :key="`${row.interface}-${i}`"><td>{{ row.adapter || `Adapter ${i+1}` }}</td><td>{{ row.interface }}</td><td>{{ row.link_state || (row.link_up ? 'up' : 'down') }}</td><td>{{ row.aggregate || '—' }}</td><td>{{ row.speed_mbps ? `${formatNumber(row.speed_mbps,0)} Mbps` : '—' }}</td><td>↓ {{ formatRate(row.rx_bps) }}</td><td>↑ {{ formatRate(row.tx_bps) }}</td></tr>
           </tbody></table></div><div v-if="!summary?.network_adapters?.length && !summary?.network_aggregates?.length" class="empty">当前未识别到可用网络通路。</div>
         </section>
 
         <div class="section-label"><h2>硬盘与存储</h2><span>保持 V8.17 的宿主机、SNMP 与共享目录扫描来源</span></div>
         <section class="panel dashboard-section dashboard-section--storage"><div class="panel-title"><h2>硬盘信息与数据卷</h2><span>{{ summary?.disk_inventory?.length || 0 }} 块物理硬盘</span></div>
-          <div class="table-wrap"><table><thead><tr><th>槽位</th><th>型号</th><th>容量</th><th>健康度</th><th>当前温度</th></tr></thead><tbody>
+          <div v-if="summary?.disk_inventory?.length" class="mobile-only-detail mobile-data-card-list mobile-disk-card-list">
+            <article v-for="(disk, i) in summary?.disk_inventory || []" :key="`mobile-disk-${disk.disk_id}-${i}`" class="mobile-data-card">
+              <div><strong>硬盘 {{ disk.disk_id || i+1 }}</strong><span>{{ disk.disk_model || '未知型号' }}</span></div>
+              <dl><div><dt>容量</dt><dd>{{ formatBytes(disk.capacity_bytes) }}</dd></div><div><dt>健康</dt><dd>{{ diskHealth(disk.status) }}</dd></div><div><dt>温度</dt><dd>{{ formatNumber((summary?.disks || []).find(t => String(t.disk_id)===String(disk.disk_id))?.temperature) }}°C</dd></div></dl>
+            </article>
+          </div>
+          <div class="table-wrap desktop-only-detail"><table><thead><tr><th>槽位</th><th>型号</th><th>容量</th><th>健康度</th><th>当前温度</th></tr></thead><tbody>
             <tr v-for="(disk, i) in summary?.disk_inventory || []" :key="`${disk.disk_id}-${i}`"><td>{{ disk.disk_id || i+1 }}</td><td>{{ disk.disk_model || '—' }}</td><td>{{ formatBytes(disk.capacity_bytes) }}</td><td>{{ diskHealth(disk.status) }}</td><td>{{ formatNumber((summary?.disks || []).find(t => String(t.disk_id)===String(disk.disk_id))?.temperature) }}°C</td></tr>
           </tbody></table></div><div v-if="!summary?.disk_inventory?.length" class="empty">硬盘清单正在通过原有 SNMP 任务识别，首次启动可能需要等待重试。</div>
         </section>
@@ -1236,10 +1270,18 @@ onBeforeUnmount(() => {
 
         <section class="panel dashboard-section dashboard-section--pcie"><div class="panel-title"><h2>PCIe / GPU / NVMe</h2><span>只展示当前 NAS 实际检测到的能力</span></div>
           <div class="pcie-accessory-visualization">
-            <div class="pcie-accessory-guide-head"><strong>PCIe 可视化类型</strong><span>仅根据 NAS 实际暴露的指标绘图</span></div>
-            <div class="pcie-accessory-guide">
-              <article v-for="item in PCIE_ACCESSORY_GUIDE" :key="item.id"><strong>{{ item.name }}</strong><small>{{ item.examples }}</small><span>{{ item.chart }}</span></article>
+            <div class="desktop-only-detail">
+              <div class="pcie-accessory-guide-head"><strong>PCIe 可视化类型</strong><span>仅根据 NAS 实际暴露的指标绘图</span></div>
+              <div class="pcie-accessory-guide">
+                <article v-for="item in PCIE_ACCESSORY_GUIDE" :key="item.id"><strong>{{ item.name }}</strong><small>{{ item.examples }}</small><span>{{ item.chart }}</span></article>
+              </div>
             </div>
+            <details class="mobile-only-detail mobile-secondary-details pcie-guide-mobile">
+              <summary>支持的 PCIe 可视化类型</summary>
+              <div class="pcie-accessory-guide">
+                <article v-for="item in PCIE_ACCESSORY_GUIDE" :key="`mobile-${item.id}`"><strong>{{ item.name }}</strong><small>{{ item.examples }}</small><span>{{ item.chart }}</span></article>
+              </div>
+            </details>
             <div class="pcie-chart-capabilities"><span v-for="item in pcieChartCapabilities" :key="item.id" :class="{ available: item.available }"><i></i>{{ item.label }}{{ item.available ? ' 已检测' : ' 无可绘制指标' }}</span></div>
           </div>
           <div v-if="summary?.pcie_devices?.length" class="pcie-device-card-grid">
@@ -1252,7 +1294,7 @@ onBeforeUnmount(() => {
             </article>
           </div>
 
-          <div class="table-wrap" v-if="summary?.pcie_devices?.length"><table><thead><tr><th>槽位</th><th>类型</th><th>设备</th><th>驱动</th><th>状态</th></tr></thead><tbody><tr v-for="(row, i) in summary.pcie_devices" :key="`${row.bdf}-${i}`"><td>{{ row.slot || '—' }}</td><td>{{ row.category || '—' }}</td><td>{{ row.model || '—' }}</td><td>{{ row.driver || '—' }}</td><td>{{ row.status || '—' }}</td></tr></tbody></table></div>
+          <div class="table-wrap desktop-only-detail" v-if="summary?.pcie_devices?.length"><table><thead><tr><th>槽位</th><th>类型</th><th>设备</th><th>驱动</th><th>状态</th></tr></thead><tbody><tr v-for="(row, i) in summary.pcie_devices" :key="`${row.bdf}-${i}`"><td>{{ row.slot || '—' }}</td><td>{{ row.category || '—' }}</td><td>{{ row.model || '—' }}</td><td>{{ row.driver || '—' }}</td><td>{{ row.status || '—' }}</td></tr></tbody></table></div>
           <div v-else class="empty">当前 NAS 未识别到需要展示的 PCIe 扩展设备；该区域不会预设不存在的 GPU/NVMe。</div>
 
           <div class="grid-2 pcie-chart-grid" v-if="summary?.pcie_devices?.length">
@@ -1268,7 +1310,11 @@ onBeforeUnmount(() => {
         </section>
 
         <section class="panel dashboard-section dashboard-section--collectors"><div class="panel-title"><h2>采集器状态</h2><span>{{ summary?.sample_metric_count || 0 }} 个实时指标</span></div>
-          <div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div>
+          <div class="collector-grid desktop-only-detail"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div>
+          <details class="mobile-only-detail mobile-secondary-details mobile-collector-details">
+            <summary>展开采集器状态</summary>
+            <div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="`mobile-${name}`" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div>
+          </details>
         </section>
       </section>
 
@@ -1391,6 +1437,12 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </main>
+    <!-- ALPHA10_MOBILE_UX_HARDENING -->
+    <nav class="mobile-bottom-nav" aria-label="手机端主导航">
+      <button type="button" :class="{ active: page==='dashboard' }" @click="page='dashboard'"><span>实时</span></button>
+      <button type="button" :class="{ active: page==='history' }" @click="page='history'"><span>历史</span></button>
+      <button type="button" :class="{ active: page==='settings' }" @click="openSettings('appearance')"><span>设置</span></button>
+    </nav>
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
 </template>
