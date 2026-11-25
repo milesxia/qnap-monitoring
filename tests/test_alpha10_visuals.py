@@ -17,7 +17,7 @@ CONFIG = (ROOT / 'app/config.py').read_text(encoding='utf-8')
 class Alpha10VisualTests(unittest.TestCase):
     def test_version_consistency(self):
         for text in (DOCKERFILE, COMPOSE, WORKFLOW, PACKAGE, LOCK, CONFIG):
-            self.assertIn('10.0.0-alpha.1', text)
+            self.assertIn('10.0.0-alpha.2', text)
 
     def test_gauge_maps_left_top_right(self):
         self.assertIn('ALPHA10_GAUGE_ALIGNMENT', METRIC)

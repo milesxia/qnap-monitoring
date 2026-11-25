@@ -1,6 +1,6 @@
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:10.0.0-alpha.1
+    image: milesxia/qnap-monitoring:10.0.0-alpha.2
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true

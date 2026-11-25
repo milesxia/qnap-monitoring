@@ -17,7 +17,7 @@ class Settings:
     retention_days: int = max(1, int(os.environ.get("QNAP_HISTORY_RETENTION_DAYS", "30")))
     raw_retention_hours: int = max(1, int(os.environ.get("QNAP_RAW_RETENTION_HOURS", "24")))
     web_port: int = int(os.environ.get("QNAP_WEB_PORT", "3000"))
-    version: str = os.environ.get("QNAP_MONITORING_VERSION", "10.0.0-alpha.1")
+    version: str = os.environ.get("QNAP_MONITORING_VERSION", "10.0.0-alpha.2")
 
     @property
     def app_db(self) -> Path:

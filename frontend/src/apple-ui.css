@@ -1,0 +1,271 @@
+/* V10 Alpha.2 - Apple-inspired Liquid Glass and motion layer.
+   Content remains opaque and readable; glass is reserved for controls and navigation. */
+
+:root {
+  --v10-motion-fast: 150ms;
+  --v10-motion-base: 220ms;
+  --v10-motion-slow: 340ms;
+  --v10-motion-ease: cubic-bezier(.2, .75, .25, 1);
+  --v10-motion-spring: cubic-bezier(.2, .9, .25, 1.18);
+  --v10-glass-blur: 22px;
+  --v10-glass-saturation: 170%;
+  --v10-glass-border: color-mix(in srgb, var(--skin-border) 78%, white 22%);
+  --v10-glass-surface: color-mix(in srgb, var(--skin-surface-strong) 84%, transparent);
+}
+
+html { scroll-behavior: smooth; }
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+button, input, select, textarea { font: inherit; }
+button, a, summary, select { -webkit-tap-highlight-color: transparent; }
+
+/* Floating system toolbar */
+.topbar {
+  position: sticky;
+  top: 8px;
+  z-index: 40;
+  margin: 8px 12px 0;
+  border: 1px solid var(--v10-glass-border);
+  border-radius: 22px;
+  background: var(--v10-glass-surface);
+  box-shadow: var(--skin-shadow);
+  transition: background var(--v10-motion-base) var(--v10-motion-ease),
+              border-color var(--v10-motion-base) var(--v10-motion-ease),
+              box-shadow var(--v10-motion-base) var(--v10-motion-ease);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .topbar,
+  .mobile-bottom-nav,
+  .mobile-secondary-details,
+  .toast,
+  [role="dialog"],
+  .settings-tabs > button {
+    -webkit-backdrop-filter: blur(var(--v10-glass-blur)) saturate(var(--v10-glass-saturation));
+    backdrop-filter: blur(var(--v10-glass-blur)) saturate(var(--v10-glass-saturation));
+  }
+}
+
+.topbar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(145deg, color-mix(in srgb, white 12%, transparent), transparent 42%);
+  opacity: .55;
+}
+.topbar > * { position: relative; z-index: 1; }
+.topbar-brand h1 { letter-spacing: -.035em; font-weight: 760; }
+.topbar-brand p { letter-spacing: .01em; }
+
+/* Controls: tactile press, clear focus and a soft selected state */
+.top-nav-button,
+.settings-button,
+.core-refresh-button,
+.mode-switch,
+.mode-switch button,
+.primary,
+.ghost,
+.danger,
+.settings-tabs > button,
+.mobile-bottom-nav button {
+  transition: color var(--v10-motion-fast) var(--v10-motion-ease),
+              background-color var(--v10-motion-fast) var(--v10-motion-ease),
+              border-color var(--v10-motion-fast) var(--v10-motion-ease),
+              box-shadow var(--v10-motion-fast) var(--v10-motion-ease),
+              transform var(--v10-motion-fast) var(--v10-motion-spring);
+}
+
+.top-nav-button,
+.settings-button,
+.core-refresh-button,
+.mode-switch,
+.settings-tabs > button {
+  border-color: var(--v10-glass-border);
+  background: color-mix(in srgb, var(--skin-surface-strong) 78%, transparent);
+}
+
+.mode-switch { border-radius: 999px; padding: 4px; }
+.mode-switch button { border-radius: 999px; }
+.mode-switch button.selected,
+.top-nav-button.active {
+  box-shadow: 0 5px 18px color-mix(in srgb, var(--skin-accent) 26%, transparent),
+              inset 0 1px 0 color-mix(in srgb, white 20%, transparent);
+}
+
+button:active,
+.settings-tabs > button:active,
+.mobile-bottom-nav button:active { transform: scale(.965); }
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--skin-accent);
+  outline-offset: 3px;
+}
+
+/* Opaque content surfaces with subtle depth */
+.overview-card,
+.panel,
+.mobile-data-card,
+.pcie-device-card,
+.history-head {
+  border-color: var(--skin-border);
+  box-shadow: var(--skin-shadow);
+  transition: transform var(--v10-motion-base) var(--v10-motion-spring),
+              border-color var(--v10-motion-base) var(--v10-motion-ease),
+              box-shadow var(--v10-motion-base) var(--v10-motion-ease),
+              background-color var(--v10-motion-base) var(--v10-motion-ease);
+}
+
+.overview-card,
+.panel {
+  background-image: linear-gradient(145deg,
+    color-mix(in srgb, white 3.5%, transparent),
+    transparent 42%);
+}
+
+:root[data-skin="glass"] .overview-card,
+:root[data-skin="glass"] .panel,
+:root[data-skin="glass"] .mobile-data-card,
+:root[data-skin="glass"] .pcie-device-card {
+  border-color: color-mix(in srgb, var(--skin-border) 68%, white 32%);
+  background-color: color-mix(in srgb, var(--skin-surface-strong) 91%, transparent);
+}
+
+.overview-title,
+.panel-title h2,
+.settings-heading h2,
+.history-head h2 { letter-spacing: -.025em; }
+.overview-card strong,
+.kv-list strong,
+.mobile-data-card dd,
+.mobile-performance-visual__value-main,
+.metric-value,
+.overview-value {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  letter-spacing: -.035em;
+}
+
+.panel-title { transition: border-color var(--v10-motion-base) var(--v10-motion-ease); }
+.mobile-secondary-details { transition: border-color var(--v10-motion-base) var(--v10-motion-ease), background-color var(--v10-motion-base) var(--v10-motion-ease); }
+.mobile-secondary-details > summary { transition: color var(--v10-motion-fast) var(--v10-motion-ease); }
+.mobile-secondary-details[open] > summary { color: var(--skin-accent); }
+
+/* Small-area motion only; no continuous animation on the whole dashboard */
+.content,
+.history-content {
+  animation: v10-apple-page-in 280ms var(--v10-motion-ease) both;
+}
+.overview-card { animation: v10-apple-card-in 360ms var(--v10-motion-ease) both; }
+.overview-grid .overview-card:nth-child(2) { animation-delay: 35ms; }
+.overview-grid .overview-card:nth-child(3) { animation-delay: 70ms; }
+.overview-grid .overview-card:nth-child(4) { animation-delay: 105ms; }
+.overview-grid .overview-card:nth-child(5) { animation-delay: 140ms; }
+
+@keyframes v10-apple-page-in {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes v10-apple-card-in {
+  from { opacity: 0; transform: translateY(9px) scale(.992); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes v10-apple-refresh {
+  to { transform: rotate(360deg); }
+}
+
+.refresh-icon.spinning { animation: v10-apple-refresh 850ms linear infinite; }
+.mobile-nav-icon svg,
+.refresh-icon svg,
+.settings-icon svg { transition: transform var(--v10-motion-base) var(--v10-motion-spring); }
+.mobile-bottom-nav button.active .mobile-nav-icon svg { transform: translateY(-1px) scale(1.06); }
+
+/* Inputs and settings: consistent rounded, quiet controls */
+input, select, textarea,
+.history-head select {
+  border-color: var(--skin-border);
+  border-radius: 12px;
+  transition: border-color var(--v10-motion-fast) var(--v10-motion-ease),
+              box-shadow var(--v10-motion-fast) var(--v10-motion-ease),
+              background-color var(--v10-motion-fast) var(--v10-motion-ease);
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--skin-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--skin-accent) 18%, transparent);
+}
+.settings-tabs > button { border-radius: 15px; }
+.settings-tabs > button.active,
+.settings-tabs > button[aria-selected="true"] {
+  border-color: color-mix(in srgb, var(--skin-accent) 60%, var(--skin-border));
+  box-shadow: 0 7px 22px color-mix(in srgb, var(--skin-accent) 13%, transparent);
+}
+
+/* Keep charts crisp; ECharts owns the data animation and tooltip content. */
+.chart, .history-chart, .compact-chart { border-radius: 14px; }
+.echarts-tooltip,
+.echarts-tooltip *,
+[ class*="tooltip" ] { font-variant-numeric: tabular-nums; }
+
+/* Scrollbars should be quiet without hiding the affordance. */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--skin-muted) 45%, transparent) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { border-radius: 999px; background: color-mix(in srgb, var(--skin-muted) 40%, transparent); }
+*::-webkit-scrollbar-track { background: transparent; }
+
+@media (hover: hover) and (pointer: fine) {
+  .overview-card:hover,
+  .panel:hover,
+  .mobile-data-card:hover,
+  .pcie-device-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--skin-accent) 38%, var(--skin-border));
+    box-shadow: var(--skin-shadow);
+  }
+  .top-nav-button:hover,
+  .settings-button:hover,
+  .core-refresh-button:hover,
+  .settings-tabs > button:hover { transform: translateY(-1px); }
+}
+
+@media (max-width: 768px) {
+  :root { --v10-glass-blur: 18px; }
+  .topbar { width: auto; margin: 8px 10px 0; border-radius: 19px; }
+  .overview-card, .panel, .mobile-data-card, .pcie-device-card { border-radius: 18px; }
+  .mobile-bottom-nav { border-radius: 22px; background: color-mix(in srgb, var(--skin-surface-strong) 88%, transparent); }
+  .mobile-bottom-nav button { border-radius: 15px; }
+  .content, .history-content { animation-duration: 220ms; }
+  .overview-card { animation-duration: 300ms; }
+}
+
+@media (max-width: 390px) {
+  .topbar { margin-left: 8px; margin-right: 8px; }
+  .mobile-bottom-nav { left: max(9px, env(safe-area-inset-left, 0px)); right: max(9px, env(safe-area-inset-right, 0px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .topbar, .mobile-bottom-nav, .mobile-secondary-details, .toast, [role="dialog"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: var(--skin-surface-strong) !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .topbar, .overview-card, .panel, .mobile-bottom-nav, .mobile-data-card {
+    border-width: 2px;
+    border-color: var(--skin-text);
+  }
+}

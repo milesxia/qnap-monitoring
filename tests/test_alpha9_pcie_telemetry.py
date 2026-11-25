@@ -15,7 +15,7 @@ TELEGRAF = (ROOT / 'exporters/qnap-pcie-exporter/telegraf.conf').read_text(encod
 class Alpha9PcieTelemetryTests(unittest.TestCase):
     def test_release_line_has_advanced_to_v10_alpha1(self):
         for text in (DOCKERFILE, COMPOSE, WORKFLOW, PACKAGE, LOCK):
-            self.assertIn('10.0.0-alpha.1', text)
+            self.assertIn('10.0.0-alpha.2', text)
         self.assertNotIn('10.0.0-rc.', PACKAGE)
 
     def test_pcie_helper_is_not_recursive(self):

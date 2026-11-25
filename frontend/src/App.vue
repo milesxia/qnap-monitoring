@@ -6,6 +6,7 @@ import MobilePerformanceVisual from './components/MobilePerformanceVisual.vue'
 import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS } from './dashboardTemplates.js'
 import './dashboardTemplates.css'
 import './mobile.css'
+import './apple-ui.css'
 
 const user = ref(null)
 const page = ref('dashboard')
@@ -940,7 +941,11 @@ function lineOption(series, unit, { min = null, max = null, style = 'line', show
   if (min != null) yAxis.min = min
   if (max != null) yAxis.max = max
   return {
-    animation: false,
+    animation: !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+    animationDuration: mobile ? 260 : 320,
+    animationDurationUpdate: mobile ? 160 : 210,
+    animationEasing: 'cubicOut',
+    animationEasingUpdate: 'cubicOut',
     tooltip: { trigger: 'axis', confine: mobile },
     legend: {
       type: 'scroll',

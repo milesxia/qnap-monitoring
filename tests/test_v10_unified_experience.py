@@ -15,7 +15,7 @@ DB = (ROOT / "app/storage/app_db.py").read_text(encoding="utf-8")
 class V10UnifiedExperienceTests(unittest.TestCase):
     def test_version_starts_v10(self):
         for rel in ["Dockerfile", "docker-compose.yml", ".github/workflows/build-and-push.yml", "frontend/package.json", "frontend/package-lock.json", "app/config.py"]:
-            self.assertIn("10.0.0-alpha.1", (ROOT / rel).read_text(encoding="utf-8"))
+            self.assertIn("10.0.0-alpha.2", (ROOT / rel).read_text(encoding="utf-8"))
         self.assertIn("QNAP Monitoring V10", APP)
 
     def test_account_appearance_sync_is_server_backed_with_local_cache(self):

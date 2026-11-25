@@ -4,6 +4,15 @@ QNAP Monitoring 是面向 **QNAP NAS 通用场景** 的单容器系统资源看�
 
 V10 使用 FastAPI + Vue 3 + ECharts 提供统一 Web 看板，彻底移除 Grafana / Prometheus Server。现有 QNAP Exporter、Host Exporter、Realtime Exporter、Process Exporter、PCIe Exporter、Fan Exporter 继续作为底层采集器。
 
+## 10.0.0-alpha.2：Apple 风格 Liquid Glass 视觉与动效升级
+
+- 导航栏、顶部工具栏和浮动控件增加克制的 Liquid Glass 材质，数据卡片保持清晰可读。
+- 增加页面入场、卡片交互、按钮反馈和图表更新的统一动效规则。
+- ECharts 使用短过渡动画，并遵循操作系统的减少动态效果设置。
+- 增加减少透明度和高对比度回退方案。
+- 保留现有五套主题、Dashboard 模板、账号外观同步、Lite / Full 逻辑和所有监控采集器。
+- 不增加 UI 框架或运行时依赖。
+
 ## 10.0.0-alpha.1：统一桌面 / 手机 / 平板体验
 
 V10 从 V9 Alpha.10 稳定采集基线继续演进，首版重点统一跨设备的视觉与交互：
@@ -51,7 +60,7 @@ Full 历史分析覆盖 V8.17 的主要趋势图：CPU 与内存使用率、温�
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:10.0.0-alpha.1
+    image: milesxia/qnap-monitoring:10.0.0-alpha.2
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true
