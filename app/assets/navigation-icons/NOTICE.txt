@@ -1,0 +1,42 @@
+QNAP Monitoring navigation icon catalog
+Catalog version: 2026-11-26.1
+
+This offline bundle contains 41 third-party brand/service icons and 4 original
+generic symbols. The application does not download these assets at runtime.
+
+1. Simple Icons 16.38.1
+Source package: https://registry.npmjs.org/simple-icons/-/simple-icons-16.38.1.tgz
+Collection copyright/license: Simple Icons contributors, CC0-1.0.
+See licenses/simple-icons-CC0-1.0.txt and licenses/simple-icons-DISCLAIMER.md.
+37 SVGs have been selected from the package. Their per-brand source links, brand
+guidelines, any available brand-specific license metadata, and SHA-256 digests
+are preserved in catalog.json. Collection CC0 is not a representation that all
+brands grant CC0 rights in their trademarks or underlying artwork.
+
+2. Dashboard Icons
+Source: https://github.com/homarr-labs/dashboard-icons
+Pinned commit: 23fc02e7710a66e0c774989f6e78372e9b6c2e15
+Copyright (c) 2024 Bjorn Lammers, Meier Lukas, Thomas Camlong and Homarr Labs.
+Collection license: Apache-2.0. Full notice and license are preserved in
+licenses/dashboard-icons-Apache-2.0.txt. Prowlarr, Navidrome, PhotoPrism SVGs and
+Lucky PNG are included. The source repository's identification-use notice and
+third-party trademarks continue to apply.
+
+3. Asset processing
+SVG class/inline styles were expanded into explicit presentation attributes.
+Navidrome's optional rotate animation was removed to keep the cached logo static.
+No brand paths were redrawn. Lucky PNG is byte-for-byte identical to its pinned
+source. Original source and packaged-file hashes are both recorded per asset.
+
+4. Original generic symbols
+service, container, database, and network are original project symbols released
+under CC0-1.0. They are labeled is_generic=true and do not represent official
+logos of unidentified applications.
+
+All product names, trademarks, and registered trademarks remain the property
+of their respective owners. Logos identify the corresponding applications;
+their inclusion does not imply affiliation or endorsement.
+
+Rebuild: python3 build_catalog.py --lock asset_sources.lock.json --output <dir>
+This optional maintainer command downloads pinned, hash-verified upstream data.
+It is not executed during installation or normal application startup.

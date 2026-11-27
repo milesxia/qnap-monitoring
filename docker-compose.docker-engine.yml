@@ -1,0 +1,14 @@
+# Optional local Docker Engine integration.
+# Apply together with the base file only after reviewing the socket security note.
+services:
+  qnap-monitoring:
+    environment:
+      QNAP_DOCKER_ENABLED: "true"
+      QNAP_DOCKER_MUTATIONS_ENABLED: "false"
+      QNAP_DOCKER_SOCKET_PATH: /var/run/docker.sock
+      QNAP_DOCKER_HTTP_TIMEOUT: "3"
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        read_only: true

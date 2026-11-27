@@ -7,11 +7,33 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, dashboard, history, system, users
+from app.api import auth, dashboard, docker, history, system, users, compose
+from app.api import notifications as notification_api
+from app.api import integrations as integrations_api
+from app.api import security_center as security_center_api
 from app.collectors.manager import CollectorManager
 from app.config import settings
 from app.storage.app_db import AppDB
+from app.storage.docker_db import DockerDB
+from app.services.docker_tasks import DockerTaskManager
+from app.services.module_registry import ModuleRegistry
+from app.services.docker_engine import DockerEngineClient
+from app.services.docker_container_ops import DockerContainerOperations
+from app.services.docker_image_ops import DockerImageOperations
+from app.services.docker_network_volume_ops import DockerNetworkVolumeOperations
+from app.services.compose_discovery import ComposeProjectDiscovery
+from app.services.compose_editor import ComposeProjectEditor
+from app.services.compose_operations import ComposeProjectOperations
+from app.services.compose_service_operations import ComposeServiceOperations
 from app.storage.metrics_db import MetricsDB
+from app.api.navigation import router as navigation_router
+from app.api.addressing import router as addressing_router
+from app.api.navigation_discovery_state import router as navigation_discovery_state_router
+from app.api.navigation_identity import router as navigation_identity_router
+from app.api.automation import router as automation_router
+from app.services.automation_scheduler import AutomationScheduler
+from app.api.automation_updates import router as automation_updates_router
+from app.services.automation_update_manager import AutomationUpdateManager
 
 
 @asynccontextmanager
@@ -20,17 +42,85 @@ async def lifespan(app: FastAPI):
     app.state.config = settings
     app.state.app_db = AppDB(settings.app_db, settings.default_mode, settings.admin_user, settings.admin_password)
     app.state.metrics_db = MetricsDB(settings.metrics_db, settings.raw_retention_hours, settings.retention_days)
+    app.state.docker_db = DockerDB(settings.app_db)
+    app.state.docker_tasks = DockerTaskManager(settings.app_db)
+    app.state.docker_engine = DockerEngineClient.from_environment()
+    app.state.docker_container_operations = DockerContainerOperations(app.state.docker_engine)
+    app.state.docker_container_operations.register(app.state.docker_tasks)
+    app.state.docker_image_operations = DockerImageOperations(app.state.docker_engine)
+    app.state.docker_image_operations.register(app.state.docker_tasks)
+    app.state.docker_network_volume_operations = DockerNetworkVolumeOperations(app.state.docker_engine)
+    app.state.docker_network_volume_operations.register(app.state.docker_tasks)
+    app.state.compose_discovery = ComposeProjectDiscovery.from_environment()
+    app.state.compose_editor = ComposeProjectEditor.from_environment()
+    app.state.compose_operations = ComposeProjectOperations.from_environment(app.state.docker_engine, app.state.compose_discovery, app.state.compose_editor)
+    app.state.compose_operations.register(app.state.docker_tasks)
+    app.state.compose_service_operations = ComposeServiceOperations.from_environment(app.state.compose_operations)
+    app.state.compose_service_operations.register(app.state.docker_tasks)
+    app.state.module_registry = ModuleRegistry()
+    app.state.module_registry.register(
+        "docker_database",
+        start=app.state.docker_db.initialize,
+        healthcheck=app.state.docker_db.schema_status,
+        critical=True,
+        metadata={"kind": "sqlite", "scope": "v11"},
+    )
+    app.state.module_registry.register(
+        "docker_tasks",
+        start=app.state.docker_tasks.start,
+        stop=app.state.docker_tasks.stop,
+        healthcheck=lambda: {"running": app.state.docker_tasks.running},
+        dependencies=("docker_database",),
+        critical=True,
+        metadata={"kind": "background-worker", "workers": 1},
+    )
+    app.state.module_registry.register(
+        "docker_engine",
+        start=app.state.docker_engine.start,
+        stop=app.state.docker_engine.stop,
+        healthcheck=app.state.docker_engine.configuration_status,
+        dependencies=("docker_database",),
+        critical=False,
+        metadata={"kind": "docker-engine", "transport": "unix-socket", "access": "read-only"},
+    )
     app.state.app_db.cleanup_sessions()
     app.state.collectors = CollectorManager(
         app.state.metrics_db,
         lambda: app.state.app_db.get_setting("mode", settings.default_mode),
     )
-    await app.state.collectors.start()
-    yield
-    await app.state.collectors.stop()
+    await app.state.module_registry.start_all()
+    try:
+        await app.state.collectors.start()
+        yield
+    finally:
+        try:
+            await app.state.collectors.stop()
+        finally:
+            await app.state.module_registry.stop_all()
 
 
 app = FastAPI(title="QNAP Monitoring", version=settings.version, lifespan=lifespan, docs_url=None, redoc_url=None)
+
+_qnap_original_lifespan_context = app.router.lifespan_context
+
+@asynccontextmanager
+async def _qnap_automation_lifespan(app):
+    async with _qnap_original_lifespan_context(app):
+        scheduler = None
+        try:
+            scheduler = AutomationScheduler.from_app(app)
+            app.state.automation_scheduler = scheduler
+            await scheduler.start()
+        except Exception as exc:
+            app.state.automation_scheduler = None
+            app.state.automation_scheduler_error = type(exc).__name__
+        try:
+            yield
+        finally:
+            if scheduler is not None:
+                await scheduler.stop()
+
+app.router.lifespan_context = _qnap_automation_lifespan
 
 
 @app.middleware("http")
@@ -52,9 +142,22 @@ def health():
 
 app.include_router(auth.router)
 app.include_router(dashboard.router)
+app.include_router(docker.router)
+app.include_router(compose.router)
 app.include_router(history.router)
 app.include_router(system.router)
 app.include_router(users.router)
+app.include_router(notification_api.router)
+app.include_router(integrations_api.router)
+app.include_router(security_center_api.router)
+app.include_router(navigation_router)
+app.include_router(addressing_router)
+app.include_router(navigation_discovery_state_router)
+app.include_router(navigation_identity_router)
+
+app.include_router(automation_router)
+
+app.include_router(automation_updates_router)
 
 frontend = settings.frontend_dir
 assets = frontend / "assets"
@@ -81,3 +184,76 @@ def spa(path: str):
     if not index_file.exists():
         return JSONResponse(status_code=503, content={"detail": "frontend not built"})
     return FileResponse(index_file)
+
+# T06.2 automation update manager integration
+_qnap_t062_original_lifespan_context = app.router.lifespan_context
+@asynccontextmanager
+async def _qnap_t062_automation_update_lifespan(app):
+    async with _qnap_t062_original_lifespan_context(app):
+        manager = None
+        try:
+            manager = AutomationUpdateManager.from_app(app)
+            manager.register(app.state.docker_tasks)
+            app.state.automation_update_manager = manager
+            await manager.start()
+            app.state.automation_update_manager_error = None
+        except Exception as exc:
+            app.state.automation_update_manager = None
+            app.state.automation_update_manager_error = type(exc).__name__
+        try:
+            yield
+        finally:
+            if manager is not None:
+                await manager.stop()
+app.router.lifespan_context = _qnap_t062_automation_update_lifespan
+
+
+# QNAP_MONITORING_T071_INTEGRATIONS
+_qnap_t071_original_lifespan_context = app.router.lifespan_context
+
+@asynccontextmanager
+async def _qnap_t071_integration_lifespan(app):
+    async with _qnap_t071_original_lifespan_context(app):
+        integration_manager = None
+
+        async def _qnap_t071_notify(event_type, payload):
+            from app.services.notification_manager import NotificationManager
+            notification_manager = getattr(app.state, "notification_manager", None)
+            if notification_manager is None:
+                notification_manager = NotificationManager(settings.app_db, settings.data_dir)
+                app.state.notification_manager = notification_manager
+            notification_manager.ensure_worker()
+            await notification_manager.emit(event_type, payload)
+
+        try:
+            from app.services.integration_engine.manager import IntegrationManager
+            integration_manager = IntegrationManager(
+                settings.data_dir,
+                local_qnap_provider=lambda: app.state.collectors.summary(),
+                event_callback=_qnap_t071_notify,
+            )
+            app.state.integration_manager = integration_manager
+            await integration_manager.start()
+            app.state.integration_manager_error = None
+        except Exception as exc:
+            app.state.integration_manager = None
+            app.state.integration_manager_error = type(exc).__name__
+
+        try:
+            yield
+        finally:
+            if integration_manager is not None:
+                await integration_manager.stop()
+
+app.router.lifespan_context = _qnap_t071_integration_lifespan
+
+# QNAP_MONITORING_T072_SECURITY_CENTER
+from app.services.security_center.runtime import install_security_center
+install_security_center(app, settings)
+# QNAP_MONITORING_T07_REPAIR_REMOTE_NODES
+from app.api import remote_nodes as remote_nodes_api
+from app.services.remote_nodes.audit_api import router as remote_audit_router
+from app.services.remote_nodes.runtime import install_remote_nodes
+app.include_router(remote_nodes_api.router)
+app.include_router(remote_audit_router)
+install_remote_nodes(app, settings)

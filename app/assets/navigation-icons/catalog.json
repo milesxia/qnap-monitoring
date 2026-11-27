@@ -1,0 +1,1560 @@
+{
+  "schema_version": 1,
+  "catalog_version": "2026-11-26.1",
+  "icons": [
+    {
+      "id": "docker",
+      "slug": "docker",
+      "title": "Docker",
+      "category": "containers",
+      "aliases": [
+        "容器",
+        "docker"
+      ],
+      "image_repositories": [
+        "docker",
+        "docker.io/library/docker",
+        "library/docker"
+      ],
+      "file": "icons/docker.svg",
+      "source_url": "https://www.docker.com/company/newsroom/media-resources",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/docker.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#2496ED",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "9b2dd970ed71371c79a3f5ce38fa3787f528d99d7ef13dc5867a1891c6c67d2f",
+      "source_sha256": "65571291c261ef869c31540a38f3ca0f0ee3bb73f179c172211c8860f19a6359",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "portainer",
+      "slug": "portainer",
+      "title": "Portainer",
+      "category": "containers",
+      "aliases": [
+        "portainer"
+      ],
+      "image_repositories": [
+        "portainer/portainer-ce",
+        "portainer/portainer-ee",
+        "portainer/agent"
+      ],
+      "file": "icons/portainer.svg",
+      "source_url": "https://www.portainer.io",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/portainer.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#13BEF9",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "a8cb018f8ec71f2e9ae55ff6bd07ff05081c746d3923ccb25f91c0227ce3ac94",
+      "source_sha256": "7142fc6474862dd841b89910961851ff5717b5a0ac42ec935c921fc11b485a97",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "emby",
+      "slug": "emby",
+      "title": "Emby",
+      "category": "media",
+      "aliases": [
+        "emby"
+      ],
+      "image_repositories": [
+        "emby/embyserver",
+        "emby/embyserver_arm64v8",
+        "linuxserver/emby",
+        "lscr.io/linuxserver/emby"
+      ],
+      "file": "icons/emby.svg",
+      "source_url": "https://emby.media",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/emby.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#52B54B",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "681ef4a354eb8f257420d30d6edc41376d4dcac87bc70598b74d68fa8d4a829e",
+      "source_sha256": "f7552ef158518580d3430d65cd9aca015c62862f59b43adc9f0b8a584051be4f",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "jellyfin",
+      "slug": "jellyfin",
+      "title": "Jellyfin",
+      "category": "media",
+      "aliases": [
+        "jellyfin"
+      ],
+      "image_repositories": [
+        "jellyfin/jellyfin",
+        "ghcr.io/jellyfin/jellyfin",
+        "linuxserver/jellyfin",
+        "lscr.io/linuxserver/jellyfin"
+      ],
+      "file": "icons/jellyfin.svg",
+      "source_url": "https://jellyfin.org/docs/general/contributing/branding.html",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/jellyfin.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://jellyfin.org/docs/general/contributing/branding.html",
+      "brand_color": "#00A4DC",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "2029106f0b48caaffd0b56052aeb32f3de8988481572990141dedd06bfa0f975",
+      "source_sha256": "244d6b19135189140acff6f8c1c7937a3064912b48229ab75f26f7e37124bb92",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "plex",
+      "slug": "plex",
+      "title": "Plex",
+      "category": "media",
+      "aliases": [
+        "plex",
+        "plex media server"
+      ],
+      "image_repositories": [
+        "plexinc/pms-docker",
+        "linuxserver/plex",
+        "lscr.io/linuxserver/plex"
+      ],
+      "file": "icons/plex.svg",
+      "source_url": "https://brand.plex.tv",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/plex.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://brand.plex.tv",
+      "brand_color": "#EBAF00",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "e28a99e66f99d0b0f78def21b23df2ca008a93ab84d9b8e5ef515494189a3cf4",
+      "source_sha256": "129500c2bda2175c95402d12e0a96642de61a2561d45a4d9719edc8abd43c8ea",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "qbittorrent",
+      "slug": "qbittorrent",
+      "title": "qBittorrent",
+      "category": "downloads",
+      "aliases": [
+        "qbittorrent",
+        "qbittorrent-nox"
+      ],
+      "image_repositories": [
+        "linuxserver/qbittorrent",
+        "lscr.io/linuxserver/qbittorrent",
+        "qbittorrentofficial/qbittorrent-nox"
+      ],
+      "file": "icons/qbittorrent.svg",
+      "source_url": "https://github.com/qbittorrent/qBittorrent/blob/73028f9930d9ab9d89edb60ed4aedb66d75669d9/src/icons/qbittorrent-tray-light.svg",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/qbittorrent.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#2F67BA",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "271998f715649192669c271bc6a48bc0af7baf4fe7efcfbb20d9f1246f8133f2",
+      "source_sha256": "9db209b98f94fe19679c358dfe6c1c8d3e7c06bb84d94ec6da777d47ce262e0a",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "transmission",
+      "slug": "transmission",
+      "title": "Transmission",
+      "category": "downloads",
+      "aliases": [
+        "transmission"
+      ],
+      "image_repositories": [
+        "linuxserver/transmission",
+        "lscr.io/linuxserver/transmission",
+        "haugene/transmission-openvpn"
+      ],
+      "file": "icons/transmission.svg",
+      "source_url": "https://github.com/transmission/transmission/blob/7c9e04d035f3f75a8124e83d612701824487eb4e/gtk/icons/hicolor_apps_symbolic_transmission-symbolic.svg",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/transmission.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#D70008",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "2ae8b4e6892d26c010898f3c3214b743426177f5c3698870937960262d2be76f",
+      "source_sha256": "17eb4ef8dbe807f4252d75631b345c83bf862584a5fe9f923afc9a4e693a2753",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "sonarr",
+      "slug": "sonarr",
+      "title": "Sonarr",
+      "category": "media",
+      "aliases": [
+        "sonarr"
+      ],
+      "image_repositories": [
+        "linuxserver/sonarr",
+        "lscr.io/linuxserver/sonarr",
+        "ghcr.io/hotio/sonarr"
+      ],
+      "file": "icons/sonarr.svg",
+      "source_url": "https://github.com/Sonarr/Sonarr/blob/913b845faadc3c9fc005abfba815426743d01bdf/Logo/Sonarr.svg",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/sonarr.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#2596BE",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "f1c79eff6b36e6a317bcc31660e3809f19364ac7be0e217d93a178ec9706b552",
+      "source_sha256": "0bf0e7fa74c46aead412ef81d1deda757695b241a278f580fc10fc38d1417ef8",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "radarr",
+      "slug": "radarr",
+      "title": "Radarr",
+      "category": "media",
+      "aliases": [
+        "radarr"
+      ],
+      "image_repositories": [
+        "linuxserver/radarr",
+        "lscr.io/linuxserver/radarr",
+        "ghcr.io/hotio/radarr"
+      ],
+      "file": "icons/radarr.svg",
+      "source_url": "https://github.com/Radarr/Radarr/blob/5f624a147bb62d37b731d9a0ae02bfd338793962/Logo/Radarr.svg",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/radarr.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#FFCB3D",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "a07c73d39dcb4bedb7a11bc26a7effeeafa7cbdd8f6343088e1276eac21dfa15",
+      "source_sha256": "db528bf2beb132279d5d5254ba0a0fc81705ce82a6b67faba972b70c2be9c849",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "home-assistant",
+      "slug": "homeassistant",
+      "title": "Home Assistant",
+      "category": "automation",
+      "aliases": [
+        "homeassistant",
+        "home-assistant",
+        "hass"
+      ],
+      "image_repositories": [
+        "homeassistant/home-assistant",
+        "ghcr.io/home-assistant/home-assistant"
+      ],
+      "file": "icons/home-assistant.svg",
+      "source_url": "https://github.com/home-assistant/assets/blob/0f69676da79c3881e7dfca6d6c0a5739f88273d8/logo/home-assistant-logo.zip",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/homeassistant.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://design.home-assistant.io/#brand/logo",
+      "brand_color": "#18BCF2",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "e4b83f2f57d7021e2115013dd0cbcbfa521fbe30e33182d63db4b46a74589267",
+      "source_sha256": "fed294bba289ad605cd4cab2df98dd239f52d40e5cb8e03c9487c649a6a62957",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "immich",
+      "slug": "immich",
+      "title": "Immich",
+      "category": "photos",
+      "aliases": [
+        "immich",
+        "immich-server"
+      ],
+      "image_repositories": [
+        "ghcr.io/immich-app/immich-server",
+        "ghcr.io/immich-app/immich-machine-learning"
+      ],
+      "file": "icons/immich.svg",
+      "source_url": "https://github.com/immich-app/immich/blob/25c9b779e4d19bc34551f8b137266a459e0d70e1/design/immich-logo.svg",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/immich.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#4250AF",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "d0873a00097836dbc0b9b051e138cecb132140a1a7bc3a01cf7003f1eaf3d3fe",
+      "source_sha256": "2f16cff9669af283a8f9f35b18fb3cd640daf0e70a1410e517f6d17369e8a735",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "nextcloud",
+      "slug": "nextcloud",
+      "title": "Nextcloud",
+      "category": "storage",
+      "aliases": [
+        "nextcloud"
+      ],
+      "image_repositories": [
+        "nextcloud",
+        "library/nextcloud",
+        "nextcloud/all-in-one",
+        "linuxserver/nextcloud",
+        "lscr.io/linuxserver/nextcloud"
+      ],
+      "file": "icons/nextcloud.svg",
+      "source_url": "https://nextcloud.com/press/",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/nextcloud.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://nextcloud.com/trademarks/",
+      "brand_color": "#0082C9",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "7086b9ed40dd467267053ed15504e9d147863bbc6360b3c931302ca946060ad5",
+      "source_sha256": "523a9295f2e3a8be7904e9e914ad030a4ae13597421f9ee81122be705b2e60be",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "syncthing",
+      "slug": "syncthing",
+      "title": "Syncthing",
+      "category": "storage",
+      "aliases": [
+        "syncthing"
+      ],
+      "image_repositories": [
+        "syncthing/syncthing",
+        "linuxserver/syncthing",
+        "lscr.io/linuxserver/syncthing"
+      ],
+      "file": "icons/syncthing.svg",
+      "source_url": "https://github.com/syncthing/syncthing/blob/bdfd0f0548d2f6fc4b5500690dbd383baa3b0561/assets/logo-only.svg",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/syncthing.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#0891D1",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "a7354ddb32cc71140dab941236ee58f7f7f51e11b3efb314e01a05e7fc56460d",
+      "source_sha256": "a4cd115caa7a2bd849cfc4088efe7967d26a0982113dbbe02041ea014479ccbd",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "adguard-home",
+      "slug": "adguard",
+      "title": "AdGuard Home",
+      "category": "network",
+      "aliases": [
+        "adguard",
+        "adguardhome",
+        "adguard-home"
+      ],
+      "image_repositories": [
+        "adguard/adguardhome"
+      ],
+      "file": "icons/adguard-home.svg",
+      "source_url": "https://adguard.com/en/media-materials.html",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/adguard.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#68BC71",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "0cbe42672e69915703c0b2b681b37b9aebfaca0f73b295d67b86e51e5bc7dbe8",
+      "source_sha256": "f84e09836ad10d2df83b4e3c8e4d7d7a6904d314fa50f95deaa4ad56328f29ce",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "pi-hole",
+      "slug": "pihole",
+      "title": "Pi-hole",
+      "category": "network",
+      "aliases": [
+        "pihole",
+        "pi-hole"
+      ],
+      "image_repositories": [
+        "pihole/pihole"
+      ],
+      "file": "icons/pi-hole.svg",
+      "source_url": "https://docs.pi-hole.net",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/pihole.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://pi-hole.net/trademark-rules-and-brand-guidelines/",
+      "brand_color": "#96060C",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "079d1edc5d3475f5585743f67a3e85416cd567071ad54a0e989463baf3f9ca59",
+      "source_sha256": "e0a6b2488737911ba8649d4cafba1b46d5ca6a223c0adf76c1b01826c375fe36",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "nginx",
+      "slug": "nginx",
+      "title": "NGINX",
+      "category": "network",
+      "aliases": [
+        "nginx"
+      ],
+      "image_repositories": [
+        "nginx",
+        "library/nginx",
+        "nginxinc/nginx-unprivileged"
+      ],
+      "file": "icons/nginx.svg",
+      "source_url": "https://www.nginx.com/press/",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/nginx.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://www.nginx.com/press/",
+      "brand_color": "#009639",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "7f461dff9a1ac853770e351b4aa1907a8a78b113caf144140a70af105fed673d",
+      "source_sha256": "236d53b2b746706df75e2a01668cb84e6f3fc7c8923a9ce824f8534db007a438",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "traefik",
+      "slug": "traefikproxy",
+      "title": "Traefik",
+      "category": "network",
+      "aliases": [
+        "traefik",
+        "traefik-proxy"
+      ],
+      "image_repositories": [
+        "traefik",
+        "library/traefik"
+      ],
+      "file": "icons/traefik.svg",
+      "source_url": "https://traefik.io/traefik",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/traefikproxy.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#24A1C1",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "1f999b14d04c60baf2c88e1ecfc4d4cc4bbdb92cebd4abd4ca6ff0b78d4f56db",
+      "source_sha256": "fd1d5e98ac50b22efb35ba9955f81c2f7c202cf977e8335d92a7b13f3bb4fd8a",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "caddy",
+      "slug": "caddy",
+      "title": "Caddy",
+      "category": "network",
+      "aliases": [
+        "caddy"
+      ],
+      "image_repositories": [
+        "caddy",
+        "library/caddy"
+      ],
+      "file": "icons/caddy.svg",
+      "source_url": "https://caddyserver.com",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/caddy.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#1F88C0",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "0b3fa3e591f33be666a978ccc1c1591a8474775e3305e28cf94360ba97cc621a",
+      "source_sha256": "3ce50619d72dd473413d0b774f8956691b36f7224f3850a08e23b4da1f69f3ff",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "postgresql",
+      "slug": "postgresql",
+      "title": "PostgreSQL",
+      "category": "database",
+      "aliases": [
+        "postgres",
+        "postgresql"
+      ],
+      "image_repositories": [
+        "postgres",
+        "library/postgres",
+        "postgresql",
+        "bitnami/postgresql"
+      ],
+      "file": "icons/postgresql.svg",
+      "source_url": "https://wiki.postgresql.org/wiki/Logo",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/postgresql.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://www.postgresql.org/about/policies/trademarks/",
+      "brand_color": "#4169E1",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "ab05e8175ced9be78a27656d36e2fe783438949786136974251353b1c84d63cc",
+      "source_sha256": "c8ccadbd88c9312c2ad3734c4861b31d3485ce179ee91d64793143f83cfa745c",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "mariadb",
+      "slug": "mariadb",
+      "title": "MariaDB",
+      "category": "database",
+      "aliases": [
+        "mariadb"
+      ],
+      "image_repositories": [
+        "mariadb",
+        "library/mariadb",
+        "bitnami/mariadb",
+        "linuxserver/mariadb",
+        "lscr.io/linuxserver/mariadb"
+      ],
+      "file": "icons/mariadb.svg",
+      "source_url": "https://mariadb.com/about-us/logos/",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/mariadb.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://mariadb.com/about-us/logos/",
+      "brand_color": "#003545",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "a46e8cf19179af027ddb4fac48526b8f4817947f4b8df75423364bf6abb05db0",
+      "source_sha256": "477435746bb2024048c7b71529f615fb70d7e679618f37bac49f78fd07e67dfe",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "mysql",
+      "slug": "mysql",
+      "title": "MySQL",
+      "category": "database",
+      "aliases": [
+        "mysql"
+      ],
+      "image_repositories": [
+        "mysql",
+        "library/mysql",
+        "mysql/mysql-server",
+        "bitnami/mysql"
+      ],
+      "file": "icons/mysql.svg",
+      "source_url": "https://www.mysql.com/about/legal/logos.html",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/mysql.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://www.mysql.com/about/legal/logos.html",
+      "brand_color": "#4479A1",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "49ad9a036c2d74691be6d7ef17d63f81ea8ab7521751d1a6b38cd7383ebc19e8",
+      "source_sha256": "67c144cc3e44ad14062a3f20ebe29c5e7eeb2c2c9c0f43cf48d87fe6291a8b2d",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "redis",
+      "slug": "redis",
+      "title": "Redis",
+      "category": "database",
+      "aliases": [
+        "redis"
+      ],
+      "image_repositories": [
+        "redis",
+        "library/redis",
+        "redis/redis-stack",
+        "redis/redis-stack-server",
+        "bitnami/redis"
+      ],
+      "file": "icons/redis.svg",
+      "source_url": "https://redis.io/brand-guidelines",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/redis.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://redis.io/brand-guidelines",
+      "brand_color": "#FF4438",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "44b56786506205206b7b1b677de7902ff4187d6634f6e619869118019b9ad618",
+      "source_sha256": "428b86deb14c8bdacdcdf75987fe454f367bcd078a7e4ae3f84de29aa5bdf136",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "mongodb",
+      "slug": "mongodb",
+      "title": "MongoDB",
+      "category": "database",
+      "aliases": [
+        "mongo",
+        "mongodb"
+      ],
+      "image_repositories": [
+        "mongo",
+        "library/mongo",
+        "mongodb/mongodb-community-server",
+        "bitnami/mongodb"
+      ],
+      "file": "icons/mongodb.svg",
+      "source_url": "https://www.mongodb.com/pressroom",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/mongodb.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#47A248",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "dfafee65dc968b306a78454e94a26bf7727bc244cf5327b9ba22731f38711469",
+      "source_sha256": "6698757ee85997e8167b2eacaff8395d6987954185488f2e90b88ef387fec6c7",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "grafana",
+      "slug": "grafana",
+      "title": "Grafana",
+      "category": "monitoring",
+      "aliases": [
+        "grafana"
+      ],
+      "image_repositories": [
+        "grafana/grafana",
+        "grafana/grafana-oss",
+        "grafana/grafana-enterprise"
+      ],
+      "file": "icons/grafana.svg",
+      "source_url": "https://grafana.com",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/grafana.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#F46800",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "2de6190f504217fdd938af75db68f7f91e9acbe016a5befa3bff00f1b48b1893",
+      "source_sha256": "e6da4ab998d25d509e27ce8a1f1afcb2d549907569b6fb1e4065890877cffefa",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "prometheus",
+      "slug": "prometheus",
+      "title": "Prometheus",
+      "category": "monitoring",
+      "aliases": [
+        "prometheus"
+      ],
+      "image_repositories": [
+        "prom/prometheus",
+        "quay.io/prometheus/prometheus"
+      ],
+      "file": "icons/prometheus.svg",
+      "source_url": "https://prometheus.io",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/prometheus.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#E6522C",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "45133f5e53c10d1648dc741355893121c9876357d936d8c27c74787431985225",
+      "source_sha256": "6dd2480e57936b879f7626b7c71dcd51163da700d8510843516a66316bf8f379",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "minio",
+      "slug": "minio",
+      "title": "MinIO",
+      "category": "storage",
+      "aliases": [
+        "minio"
+      ],
+      "image_repositories": [
+        "minio/minio",
+        "quay.io/minio/minio"
+      ],
+      "file": "icons/minio.svg",
+      "source_url": "https://min.io",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/minio.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://min.io/logo",
+      "brand_color": "#C72E49",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "d35ddf3e1dabba54b3c83b69ccdbdabe23b9cf7eb980263c457953adf8ee5ffd",
+      "source_sha256": "2367d2631b71093061d589e4ec8de7853b35c0f46ba88285387ba192553004b0",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "vaultwarden",
+      "slug": "vaultwarden",
+      "title": "Vaultwarden",
+      "category": "security",
+      "aliases": [
+        "vaultwarden",
+        "bitwardenrs"
+      ],
+      "image_repositories": [
+        "vaultwarden/server",
+        "bitwardenrs/server"
+      ],
+      "file": "icons/vaultwarden.svg",
+      "source_url": "https://github.com/dani-garcia/vaultwarden/blob/44e9e1a58ed37bf4b352bb499fd3e97adcd3b26b/resources/vaultwarden-icon.svg",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/vaultwarden.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#000000",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "a3a981da10d4e273a97e4a46d2e0e98b895fdcb11f38732acf8bfa054ddef091",
+      "source_sha256": "150f5e30aeea8d7bffb1e8df9904f71875060331cd8e8bcdeba8f3e0fb55abac",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "gitea",
+      "slug": "gitea",
+      "title": "Gitea",
+      "category": "development",
+      "aliases": [
+        "gitea"
+      ],
+      "image_repositories": [
+        "gitea/gitea",
+        "docker.gitea.com/gitea"
+      ],
+      "file": "icons/gitea.svg",
+      "source_url": "https://github.com/go-gitea/gitea/blob/e0c753e770a64cda5e3900aa1da3d7e1f3263c9a/assets/logo.svg",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/gitea.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#609926",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "f5dd387b2d29ac6c79f9b359502ab7cd98718335a4d653e9c23d8b51f0ab3933",
+      "source_sha256": "4a7b0c24de5e146f84664eb3a16331c1c08012ae572b88c5e4c63b9591ecb299",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "uptime-kuma",
+      "slug": "uptimekuma",
+      "title": "Uptime Kuma",
+      "category": "monitoring",
+      "aliases": [
+        "uptime-kuma",
+        "uptimekuma"
+      ],
+      "image_repositories": [
+        "louislam/uptime-kuma"
+      ],
+      "file": "icons/uptime-kuma.svg",
+      "source_url": "https://uptime.kuma.pet",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/uptimekuma.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#5CDD8B",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "a3fdff6c99d978d80e48141c24da32e434e52eb424300c3b00344335e3bde6f1",
+      "source_sha256": "c851fba020f5c1b33df30e73827ad1139556102a6a9fc56818b69a1ab7974499",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "nginx-proxy-manager",
+      "slug": "nginxproxymanager",
+      "title": "Nginx Proxy Manager",
+      "category": "network",
+      "aliases": [
+        "nginx-proxy-manager",
+        "npm"
+      ],
+      "image_repositories": [
+        "jc21/nginx-proxy-manager",
+        "jlesage/nginx-proxy-manager"
+      ],
+      "file": "icons/nginx-proxy-manager.svg",
+      "source_url": "https://github.com/NginxProxyManager/nginx-proxy-manager/blob/2a06384a4aa597777931d38cef49cf89540392e6/docs/.vuepress/public/logo.svg",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/nginxproxymanager.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#F15833",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "d2f297141249e8bfdbd0064f7793728768f1cf8170bdfe44fef6463c7d466b24",
+      "source_sha256": "b6542677f415a4acb7b35081ea61abd5e87acbc7d2edc8c88d20fed770ba1710",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "node-red",
+      "slug": "nodered",
+      "title": "Node-RED",
+      "category": "automation",
+      "aliases": [
+        "node-red",
+        "nodered"
+      ],
+      "image_repositories": [
+        "nodered/node-red",
+        "nodered/node-red-docker"
+      ],
+      "file": "icons/node-red.svg",
+      "source_url": "https://nodered.org/about/resources/",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/nodered.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#8F0000",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "01ff4c2fd07405bdb42f2a0993ef89bac32842e29fd89583b5bfaaa75739c420",
+      "source_sha256": "3704244efe4b3d7d11574c3c48ca09fa85c4b8ca51bd6be1fb0fa5bb9e88c7be",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "gitlab",
+      "slug": "gitlab",
+      "title": "GitLab",
+      "category": "development",
+      "aliases": [
+        "gitlab"
+      ],
+      "image_repositories": [
+        "gitlab/gitlab-ce",
+        "gitlab/gitlab-ee"
+      ],
+      "file": "icons/gitlab.svg",
+      "source_url": "https://about.gitlab.com/press/press-kit/",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/gitlab.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://about.gitlab.com/handbook/marketing/corporate-marketing/brand-activation/trademark-guidelines/",
+      "brand_color": "#FC6D26",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "09e6a83dbe64b2c47b82ad04d27b74e8342e889715e3721244678cfe698217b0",
+      "source_sha256": "c7c39058bd1b6f9f40334383bd5136bb8c5ba5e6a24200f2d1f18365e2526e28",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "cloudflared",
+      "slug": "cloudflare",
+      "title": "Cloudflared",
+      "category": "network",
+      "aliases": [
+        "cloudflared",
+        "cloudflare-tunnel"
+      ],
+      "image_repositories": [
+        "cloudflare/cloudflared"
+      ],
+      "file": "icons/cloudflared.svg",
+      "source_url": "https://www.cloudflare.com/logo/",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/cloudflare.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": "https://www.cloudflare.com/trademark/",
+      "brand_color": "#F38020",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "4d3c9630f23c266bc56c4d71663ca468120a2019a848614b72fca4eb0894cadb",
+      "source_sha256": "408096d99907fd99e0863cb5d73f77a72537c6a85fd8d5e2704178a83a891f08",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "homebridge",
+      "slug": "homebridge",
+      "title": "Homebridge",
+      "category": "automation",
+      "aliases": [
+        "homebridge"
+      ],
+      "image_repositories": [
+        "homebridge/homebridge",
+        "oznu/homebridge"
+      ],
+      "file": "icons/homebridge.svg",
+      "source_url": "https://github.com/homebridge/branding/blob/6ef3a1685e79f79a2ecdcc83824e53775ec0475d/logos/homebridge-silhouette-round-black.svg",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/homebridge.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#491F59",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "2bca5f991a63e72090fb6b2ba385544fc1ace563fa994a924bebaa71359cfc08",
+      "source_sha256": "f1a7ac34f93946be9ff299585f306eac142b17bb379dfe16ba27c2b32366dbb7",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "frigate",
+      "slug": "frigate",
+      "title": "Frigate",
+      "category": "security",
+      "aliases": [
+        "frigate"
+      ],
+      "image_repositories": [
+        "ghcr.io/blakeblackshear/frigate"
+      ],
+      "file": "icons/frigate.svg",
+      "source_url": "https://frigate.video",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/frigate.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#000000",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "39e34a9a5c57fb2a050ca750e5e2e19fac9cc13985e447b954e7dc42be9578df",
+      "source_sha256": "f5417be24a30facd5312d35829394f6668bfd1017b3187d21d06af7c379c6524",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "netdata",
+      "slug": "netdata",
+      "title": "Netdata",
+      "category": "monitoring",
+      "aliases": [
+        "netdata"
+      ],
+      "image_repositories": [
+        "netdata/netdata"
+      ],
+      "file": "icons/netdata.svg",
+      "source_url": "https://www.netdata.cloud",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/netdata.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#00AB44",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "81740980c7c9519fcb5082bc384626b085598679d2ac4088b03908510c81d179",
+      "source_sha256": "1e052145752750f4acc76f8f457521ababf8431dd79e0c312e42dff96e0985cd",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "watchtower",
+      "slug": "watchtower",
+      "title": "Watchtower",
+      "category": "containers",
+      "aliases": [
+        "watchtower"
+      ],
+      "image_repositories": [
+        "containrrr/watchtower"
+      ],
+      "file": "icons/watchtower.svg",
+      "source_url": "https://containrrr.dev/watchtower",
+      "asset_source_url": "https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/watchtower.svg",
+      "collection": "Simple Icons",
+      "collection_version": "16.38.1",
+      "author": "Simple Icons contributors",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#416271",
+      "is_generic": false,
+      "modifications": [
+        "SVG root role attribute removed; SVG serialized as static XML; logo path geometry unchanged."
+      ],
+      "sha256": "0aec89029d1d719fa6adedc5fbdf821f54ceddd79ac93b49a9dcde8338f1f704",
+      "source_sha256": "45fde57fcd4db47dfc3ae46f6e436eb65c8c5609859691e59a2dd4576daa327d",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "prowlarr",
+      "slug": "prowlarr",
+      "title": "Prowlarr",
+      "category": "media",
+      "aliases": [
+        "prowlarr"
+      ],
+      "image_repositories": [
+        "linuxserver/prowlarr",
+        "lscr.io/linuxserver/prowlarr",
+        "ghcr.io/hotio/prowlarr"
+      ],
+      "file": "icons/prowlarr.svg",
+      "source_url": "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/23fc02e7710a66e0c774989f6e78372e9b6c2e15/svg/prowlarr.svg",
+      "brand_source_url": "https://prowlarr.com",
+      "collection": "Dashboard Icons",
+      "collection_version": "23fc02e7710a66e0c774989f6e78372e9b6c2e15",
+      "author": "Dashboard Icons contributors",
+      "license": {
+        "spdx": "Apache-2.0",
+        "url": "https://github.com/homarr-labs/dashboard-icons/blob/23fc02e7710a66e0c774989f6e78372e9b6c2e15/LICENSE"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#FFB73A",
+      "is_generic": false,
+      "modifications": [
+        "Class styles and inline styles expanded to presentation attributes; XML whitespace/version attributes removed; logo path geometry unchanged."
+      ],
+      "mime_type": "image/svg+xml",
+      "sha256": "6846477b6e22f383684c38e7411b13dcd5234f10f1185236c69580ab4cac54ba",
+      "source_sha256": "cd7736bcef6550ad853e59d4d7205f96e9db8ae44be957ca5b7eae7046f5bc67"
+    },
+    {
+      "id": "navidrome",
+      "slug": "navidrome",
+      "title": "Navidrome",
+      "category": "media",
+      "aliases": [
+        "navidrome"
+      ],
+      "image_repositories": [
+        "deluan/navidrome"
+      ],
+      "file": "icons/navidrome.svg",
+      "source_url": "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/23fc02e7710a66e0c774989f6e78372e9b6c2e15/svg/navidrome.svg",
+      "brand_source_url": "https://www.navidrome.org",
+      "collection": "Dashboard Icons",
+      "collection_version": "23fc02e7710a66e0c774989f6e78372e9b6c2e15",
+      "author": "Dashboard Icons contributors",
+      "license": {
+        "spdx": "Apache-2.0",
+        "url": "https://github.com/homarr-labs/dashboard-icons/blob/23fc02e7710a66e0c774989f6e78372e9b6c2e15/LICENSE"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#0086CB",
+      "is_generic": false,
+      "modifications": [
+        "Class styles and inline styles expanded to presentation attributes; XML whitespace/version attributes removed; logo path geometry unchanged.",
+        "Upstream rotation animation removed; static first-frame logo preserved."
+      ],
+      "mime_type": "image/svg+xml",
+      "sha256": "2893dc80ad84ac17919aa074c633d5d2a7e9bcede8341f831a80bcc8df904a28",
+      "source_sha256": "cd8911581c1173c0696dadaeb02f9bb2eb1ff3b6bdf5c64c49b90f7cb70274cf"
+    },
+    {
+      "id": "photoprism",
+      "slug": "photoprism",
+      "title": "PhotoPrism",
+      "category": "photos",
+      "aliases": [
+        "photoprism"
+      ],
+      "image_repositories": [
+        "photoprism/photoprism"
+      ],
+      "file": "icons/photoprism.svg",
+      "source_url": "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/23fc02e7710a66e0c774989f6e78372e9b6c2e15/svg/photoprism.svg",
+      "brand_source_url": "https://www.photoprism.app",
+      "collection": "Dashboard Icons",
+      "collection_version": "23fc02e7710a66e0c774989f6e78372e9b6c2e15",
+      "author": "Dashboard Icons contributors",
+      "license": {
+        "spdx": "Apache-2.0",
+        "url": "https://github.com/homarr-labs/dashboard-icons/blob/23fc02e7710a66e0c774989f6e78372e9b6c2e15/LICENSE"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#3395EE",
+      "is_generic": false,
+      "modifications": [
+        "Class styles and inline styles expanded to presentation attributes; XML whitespace/version attributes removed; logo path geometry unchanged."
+      ],
+      "mime_type": "image/svg+xml",
+      "sha256": "1284d44050c0f157e83ad742636517b150187138af21f8e41928905cef691d9e",
+      "source_sha256": "71a0103298dcef3ce8ca27c2d3375bd80804f7962efe74848205944bdcc5f001"
+    },
+    {
+      "id": "lucky",
+      "slug": "lucky",
+      "title": "Lucky",
+      "category": "network",
+      "aliases": [
+        "lucky"
+      ],
+      "image_repositories": [
+        "gdy666/lucky",
+        "gdy666/lucky-docker",
+        "superng6/lucky"
+      ],
+      "file": "icons/lucky.png",
+      "source_url": "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/23fc02e7710a66e0c774989f6e78372e9b6c2e15/png/lucky.png",
+      "brand_source_url": "https://lucky666.cn",
+      "collection": "Dashboard Icons",
+      "collection_version": "23fc02e7710a66e0c774989f6e78372e9b6c2e15",
+      "author": "Dashboard Icons contributors",
+      "license": {
+        "spdx": "Apache-2.0",
+        "url": "https://github.com/homarr-labs/dashboard-icons/blob/23fc02e7710a66e0c774989f6e78372e9b6c2e15/LICENSE"
+      },
+      "license_scope": "collection",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#F5A623",
+      "is_generic": false,
+      "modifications": [],
+      "mime_type": "image/png",
+      "sha256": "bcbaccad79240da30850e6199c502ebc89953ccdafe143ed10d2190dc22d339c",
+      "source_sha256": "bcbaccad79240da30850e6199c502ebc89953ccdafe143ed10d2190dc22d339c"
+    },
+    {
+      "id": "service",
+      "slug": "service",
+      "title": "通用服务",
+      "category": "generic",
+      "aliases": [
+        "service",
+        "application",
+        "app",
+        "服务",
+        "应用"
+      ],
+      "image_repositories": [],
+      "file": "icons/service.svg",
+      "source_url": "",
+      "collection": "QNAP Monitoring generic symbols",
+      "collection_version": "1",
+      "author": "QNAP Monitoring project",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "asset",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#64748B",
+      "is_generic": true,
+      "modifications": [],
+      "sha256": "2874ab1d0555a50a12c981bf2926319985ae7a59f8cc07db832e7d977881df3d",
+      "source_sha256": "519cac55c10b268167dfb603d258458c631dd4cca48d7deba45ef11bd6c5c756",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "container",
+      "slug": "container",
+      "title": "通用容器",
+      "category": "generic",
+      "aliases": [
+        "container",
+        "容器"
+      ],
+      "image_repositories": [],
+      "file": "icons/container.svg",
+      "source_url": "",
+      "collection": "QNAP Monitoring generic symbols",
+      "collection_version": "1",
+      "author": "QNAP Monitoring project",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "asset",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#64748B",
+      "is_generic": true,
+      "modifications": [],
+      "sha256": "6d4baa1b6053f40656283e39a89229e7c367dc054266916d15a05b507f208df7",
+      "source_sha256": "9471a270306dda200cec3761edda12d163a1adedda4a4e06ba4e816c3c2a0dc4",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "database",
+      "slug": "database",
+      "title": "通用数据库",
+      "category": "generic",
+      "aliases": [
+        "database",
+        "db",
+        "数据库"
+      ],
+      "image_repositories": [],
+      "file": "icons/database.svg",
+      "source_url": "",
+      "collection": "QNAP Monitoring generic symbols",
+      "collection_version": "1",
+      "author": "QNAP Monitoring project",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "asset",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#64748B",
+      "is_generic": true,
+      "modifications": [],
+      "sha256": "9d42c69e48680bbccbf4abbd15af794eaefd05166ff986b5861e7b0c968f32f0",
+      "source_sha256": "2eea0bdf63017788f84044096f69d8d60383ba3dfea44453b77fc7f04a4e641a",
+      "mime_type": "image/svg+xml"
+    },
+    {
+      "id": "network",
+      "slug": "network",
+      "title": "通用网络",
+      "category": "generic",
+      "aliases": [
+        "network",
+        "proxy",
+        "网络",
+        "代理"
+      ],
+      "image_repositories": [],
+      "file": "icons/network.svg",
+      "source_url": "",
+      "collection": "QNAP Monitoring generic symbols",
+      "collection_version": "1",
+      "author": "QNAP Monitoring project",
+      "license": {
+        "spdx": "CC0-1.0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      },
+      "license_scope": "asset",
+      "brand_license": null,
+      "brand_guidelines": null,
+      "brand_color": "#64748B",
+      "is_generic": true,
+      "modifications": [],
+      "sha256": "5ef7582ab8e3385d301eb26c8e34e0b83b6d4085f0485d27f1868499096d1645",
+      "source_sha256": "6befc2fbd4e4269d61cfa5db2b7367dc24cde4c8ef69b0b465090a4b63f70443",
+      "mime_type": "image/svg+xml"
+    }
+  ]
+}

@@ -4,11 +4,11 @@ ARG PYTHON_VERSION=3.13-alpine
 
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION} AS frontend-build
 WORKDIR /src
-COPY frontend/package.json ./package.json
+COPY frontend/package.json frontend/package-lock.json ./
 COPY frontend/vite.config.js ./vite.config.js
 COPY frontend/index.html ./index.html
 COPY frontend/src ./src
-RUN npm install --no-audit --no-fund \
+RUN npm ci --no-audit --no-fund \
     && npm run build
 
 FROM telegraf:${TELEGRAF_VERSION} AS telegraf

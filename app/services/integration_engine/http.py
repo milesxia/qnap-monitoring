@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+import base64
+import http.client
+import json
+import math
+import re
+import ssl
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from http.cookiejar import CookieJar
+from typing import Any
+
+from app.services.integration_engine.security import (
+    IntegrationSecurityError, guarded_connection, safe_path, validate_request_url,
+)
+
+
+class IntegrationError(RuntimeError):
+    def __init__(self, code: str, message: str, status_code: int = 502):
+        super().__init__(message)
+        self.code = code
+        self.status_code = status_code
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def join_url(base_url: str, path: str) -> str:
+    safe = safe_path(path)
+    return base_url.rstrip("/") + safe
+
+
+class GuardedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = guarded_connection
+
+
+class GuardedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = guarded_connection
+
+
+class GuardedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(GuardedHTTPConnection, req)
+
+
+class GuardedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, verify_tls: bool):
+        context = ssl.create_default_context() if verify_tls else ssl._create_unverified_context()
+        context.set_alpn_protocols(["http/1.1"])
+        super().__init__(context=context)
+
+    def https_open(self, req):
+        return self.do_open(GuardedHTTPSConnection, req, context=self._context)
+
+
+def _opener(verify_tls: bool = True, cookie_jar: CookieJar | None = None):
+    handlers: list[Any] = [urllib.request.ProxyHandler({}), NoRedirect(),
+                          GuardedHTTPHandler(), GuardedHTTPSHandler(verify_tls)]
+    if cookie_jar is not None:
+        handlers.append(urllib.request.HTTPCookieProcessor(cookie_jar))
+    return urllib.request.build_opener(*handlers)
+
+
+def request_bytes(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+    data: bytes | None = None,
+    timeout: float = 8.0,
+    verify_tls: bool = True,
+    max_bytes: int = 1_500_000,
+    cookie_jar: CookieJar | None = None,
+    accepted_statuses: set[int] | None = None,
+) -> tuple[int, dict[str, str], bytes]:
+    try:
+        validate_request_url(url)
+        request = urllib.request.Request(url, data=data, headers=headers or {}, method=method.upper())
+        with _opener(verify_tls, cookie_jar).open(request, timeout=max(2.0, min(float(timeout), 60.0))) as response:
+            body = response.read(max_bytes + 1)
+            if len(body) > max_bytes:
+                raise IntegrationError("upstream_response_too_large", "Upstream response exceeded the configured size limit")
+            return int(response.status), dict(response.headers.items()), body
+    except urllib.error.HTTPError as exc:
+        if accepted_statuses and exc.code in accepted_statuses:
+            body = exc.read(max_bytes + 1)
+            if len(body) > max_bytes:
+                raise IntegrationError("upstream_response_too_large", "Upstream response exceeded the configured size limit") from exc
+            return int(exc.code), dict(exc.headers.items()), body
+        if exc.code in {301, 302, 303, 307, 308}:
+            raise IntegrationError("upstream_redirect_rejected", "Upstream redirected the request; redirects are not followed") from exc
+        raise IntegrationError("upstream_http_error", f"Upstream returned HTTP {exc.code}") from exc
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, TimeoutError):
+            raise IntegrationError("upstream_timeout", "Upstream request timed out") from exc
+        raise IntegrationError("upstream_unreachable", "Could not reach the configured service") from exc
+    except TimeoutError as exc:
+        raise IntegrationError("upstream_timeout", "Upstream request timed out") from exc
+    except IntegrationError:
+        raise
+    except IntegrationSecurityError as exc:
+        raise IntegrationError(str(exc), "The configured upstream address is not allowed", 422) from exc
+    except Exception as exc:
+        raise IntegrationError("upstream_request_failed", "Upstream request failed") from exc
+
+
+def request_json(base_url: str, path: str, *, method: str = "GET", headers: dict[str, str] | None = None,
+                 data: Any = None, timeout: float = 8.0, verify_tls: bool = True, max_bytes: int = 1_500_000,
+                 query: dict[str, Any] | None = None) -> Any:
+    url = join_url(base_url, path)
+    if query:
+        separator = "&" if "?" in url else "?"
+        url += separator + urllib.parse.urlencode(query, doseq=True)
+    body = None
+    request_headers = {"Accept": "application/json", "User-Agent": "QNAP-Monitoring/11 T07.1"}
+    request_headers.update(headers or {})
+    if data is not None:
+        body = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode()
+        request_headers.setdefault("Content-Type", "application/json")
+    _, _, raw = request_bytes(url, method=method, headers=request_headers, data=body, timeout=timeout,
+                              verify_tls=verify_tls, max_bytes=max_bytes)
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise IntegrationError("invalid_upstream_json", "Upstream returned invalid JSON") from exc
+
+
+def request_text(base_url: str, path: str, *, headers: dict[str, str] | None = None, timeout: float = 8.0,
+                 verify_tls: bool = True, max_bytes: int = 1_500_000, query: dict[str, Any] | None = None) -> str:
+    url = join_url(base_url, path)
+    if query:
+        separator = "&" if "?" in url else "?"
+        url += separator + urllib.parse.urlencode(query, doseq=True)
+    request_headers = {"Accept": "text/plain, application/xml, */*", "User-Agent": "QNAP-Monitoring/11 T07.1"}
+    request_headers.update(headers or {})
+    _, _, raw = request_bytes(url, headers=request_headers, timeout=timeout, verify_tls=verify_tls, max_bytes=max_bytes)
+    return raw.decode("utf-8", errors="replace")
+
+
+def basic_auth(username: str, password: str) -> str:
+    token = base64.b64encode(f"{username}:{password}".encode()).decode()
+    return "Basic " + token
+
+
+def parse_xml(raw: str) -> ET.Element:
+    try:
+        return ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise IntegrationError("invalid_upstream_xml", "Upstream returned invalid XML") from exc
+
+
+def bounded_list(value: Any, limit: int = 100) -> list[Any]:
+    if isinstance(value, list):
+        return value[:limit]
+    if isinstance(value, dict):
+        return list(value.values())[:limit]
+    return []
+
+
+def safe_json(value: Any, depth: int = 0) -> Any:
+    if depth > 8:
+        return "[depth-limited]"
+    if isinstance(value, dict):
+        result = {}
+        for key, item in list(value.items())[:200]:
+            key_text = str(key)[:100]
+            if re.search(r"(?i)(token|api[_-]?key|password|passphrase|secret|authorization|cookie|credential|auth[_-]?sid|private[_-]?key|access[_-]?key|^(?:sid|pwd|session[_-]?id|session[_-]?key)$)", key_text):
+                continue
+            result[key_text] = safe_json(item, depth + 1)
+        return result
+    if isinstance(value, list):
+        return [safe_json(v, depth + 1) for v in value[:200]]
+    if isinstance(value, str):
+        text = re.sub(r"(?i)([?&](?:token|api_key|apikey|password|pwd|access_token|sid|authsid|qtoken|sessionid|session_id|secret)=)[^&#\s]+", r"\1[redacted]", value)
+        text = re.sub(r"(?i)(https?://)[^/@\s]+:[^/@\s]+@", r"\1[redacted]@", text)
+        return text[:2000]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    return str(value)[:500]

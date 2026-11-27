@@ -1,0 +1,21 @@
+# Docker build context. The Dockerfile only COPYs frontend sources,
+# requirements.txt, app/, exporters/, config/ and
+# scripts/container-entrypoint.sh; everything below is excluded.
+.git
+.github
+.pytest_cache
+**/__pycache__
+**/*.py[cod]
+.env
+.env.*
+*.zip
+*.tar.gz
+qnap-monitoring-v*
+payload
+.qnap-monitoring-backups
+.qnap-monitoring-logs
+frontend/node_modules
+frontend/dist
+tests
+docs
+remote-agent
