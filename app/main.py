@@ -159,32 +159,6 @@ app.include_router(automation_router)
 
 app.include_router(automation_updates_router)
 
-frontend = settings.frontend_dir
-assets = frontend / "assets"
-if assets.exists():
-    app.mount("/assets", StaticFiles(directory=assets), name="assets")
-
-
-@app.get("/")
-def index():
-    index_file = frontend / "index.html"
-    if not index_file.exists():
-        return JSONResponse(status_code=503, content={"detail": "frontend not built"})
-    return FileResponse(index_file)
-
-
-@app.get("/{path:path}")
-def spa(path: str):
-    if path.startswith("api/"):
-        return JSONResponse(status_code=404, content={"detail": "not found"})
-    candidate = frontend / path
-    if candidate.is_file() and frontend in candidate.resolve().parents:
-        return FileResponse(candidate)
-    index_file = frontend / "index.html"
-    if not index_file.exists():
-        return JSONResponse(status_code=503, content={"detail": "frontend not built"})
-    return FileResponse(index_file)
-
 # T06.2 automation update manager integration
 _qnap_t062_original_lifespan_context = app.router.lifespan_context
 @asynccontextmanager
@@ -257,3 +231,32 @@ from app.services.remote_nodes.runtime import install_remote_nodes
 app.include_router(remote_nodes_api.router)
 app.include_router(remote_audit_router)
 install_remote_nodes(app, settings)
+
+# SPA fallback stays last: GET /{path:path} matches every path, so any API
+# GET route registered after it (remote nodes, agent job polling, audit
+# export) would be answered by the fallback with 404 instead.
+frontend = settings.frontend_dir
+assets = frontend / "assets"
+if assets.exists():
+    app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+
+@app.get("/")
+def index():
+    index_file = frontend / "index.html"
+    if not index_file.exists():
+        return JSONResponse(status_code=503, content={"detail": "frontend not built"})
+    return FileResponse(index_file)
+
+
+@app.get("/{path:path}")
+def spa(path: str):
+    if path.startswith("api/"):
+        return JSONResponse(status_code=404, content={"detail": "not found"})
+    candidate = frontend / path
+    if candidate.is_file() and frontend in candidate.resolve().parents:
+        return FileResponse(candidate)
+    index_file = frontend / "index.html"
+    if not index_file.exists():
+        return JSONResponse(status_code=503, content={"detail": "frontend not built"})
+    return FileResponse(index_file)
