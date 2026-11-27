@@ -27,7 +27,7 @@ class RemoteNodeManager:
     async def start(self):
         if self._worker is None or self._worker.done():
             self._stop.clear()
-            self._worker = asyncio.create_task(self._run(), name="qnap-remote-node-manager")
+            self._worker = asyncio.create_task(self._heartbeat_monitor_loop(), name="qnap-remote-node-manager")
 
     async def stop(self):
         self._stop.set()
@@ -39,7 +39,7 @@ class RemoteNodeManager:
                 pass
             self._worker = None
 
-    async def _run(self):
+    async def _heartbeat_monitor_loop(self):
         while not self._stop.is_set():
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=30)
