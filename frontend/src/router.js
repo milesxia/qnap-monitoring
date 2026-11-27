@@ -1,0 +1,33 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import DashboardApp from './App.vue'
+import { ADMIN_MODULES } from './admin/modules.js'
+
+// The admin shell is split into its own chunks so the dashboard bundle
+// does not grow.
+const AdminShell = () => import('./admin/AdminShell.vue')
+const AdminOverview = () => import('./admin/AdminOverview.vue')
+const AdminModulePending = () => import('./admin/AdminModulePending.vue')
+
+export const routes = [
+  { path: '/', name: 'dashboard', component: DashboardApp },
+  {
+    path: '/admin',
+    component: AdminShell,
+    children: [
+      { path: '', name: 'admin-overview', component: AdminOverview, meta: { title: '概览' } },
+      ...ADMIN_MODULES.map((module) => ({
+        path: module.path,
+        name: `admin-${module.key}`,
+        component: AdminModulePending,
+        meta: { title: module.title, moduleKey: module.key },
+      })),
+    ],
+  },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
+]
+
+export default createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior: () => ({ top: 0 }),
+})

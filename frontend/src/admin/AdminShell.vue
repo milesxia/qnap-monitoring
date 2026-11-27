@@ -1,0 +1,111 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, watchEffect } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { apiGet } from '../lib/api.js'
+import { ROLE_NAMES, useSession } from '../lib/session.js'
+import { ADMIN_GROUPS, moduleByKey } from './modules.js'
+import './admin.css'
+
+const SKINS = ['classic', 'tech', 'light', 'glass', 'wallboard']
+const route = useRoute()
+const router = useRouter()
+const { user, status, error, load, logout, hasRole } = useSession()
+const originalTitle = document.title
+
+const pageTitle = computed(() => route.meta?.title || '管理后台')
+const canEnter = computed(() => hasRole('operator'))
+const roleName = computed(() => ROLE_NAMES[user.value?.role] || user.value?.role || '')
+
+watchEffect(() => {
+  document.title = `${pageTitle.value} - QNAP Monitoring 管理后台`
+})
+
+// Opening /admin directly skips the dashboard, which normally applies the
+// saved skin; apply it here so both pages look the same.
+async function applySavedSkin() {
+  if (document.documentElement.dataset.skin) return
+  try {
+    const data = await apiGet('/api/auth/appearance')
+    const prefs = data?.preferences || data || {}
+    if (SKINS.includes(prefs.skin)) document.documentElement.dataset.skin = prefs.skin
+  } catch {
+    // The default skin tokens in style.css still apply.
+  }
+}
+
+async function signOut() {
+  await logout()
+  router.push('/')
+}
+
+onMounted(async () => {
+  await load()
+  if (status.value === 'ready') applySavedSkin()
+})
+
+onBeforeUnmount(() => {
+  document.title = originalTitle
+})
+</script>
+
+<template>
+  <div class="admin-root">
+    <div v-if="status === 'idle' || status === 'loading'" class="admin-center">
+      <div class="spinner" role="status" aria-label="正在加载"></div>
+    </div>
+
+    <div v-else-if="status === 'signed-out'" class="admin-center">
+      <section class="admin-gate">
+        <h1>请先登录</h1>
+        <p>管理后台和看板使用同一个账号。登录看板后，从顶栏的“管理后台”进入。</p>
+        <div class="admin-actions"><RouterLink class="admin-button primary" to="/">前往登录</RouterLink></div>
+      </section>
+    </div>
+
+    <div v-else-if="status === 'error'" class="admin-center">
+      <section class="admin-gate">
+        <h1>无法读取登录状态</h1>
+        <p>{{ error }}</p>
+        <div class="admin-actions">
+          <button type="button" class="admin-button primary" @click="load">重试</button>
+          <RouterLink class="admin-button" to="/">返回看板</RouterLink>
+        </div>
+      </section>
+    </div>
+
+    <div v-else-if="!canEnter" class="admin-center">
+      <section class="admin-gate">
+        <h1>需要运维或管理员权限</h1>
+        <p>当前账号 {{ user.username }} 的角色是{{ roleName }}，只能使用看板。如需进入管理后台，请联系管理员调整角色。</p>
+        <div class="admin-actions"><RouterLink class="admin-button primary" to="/">返回看板</RouterLink></div>
+      </section>
+    </div>
+
+    <div v-else class="admin-layout">
+      <aside class="admin-sidebar">
+        <RouterLink to="/admin" class="admin-brand"><span class="brand-mark small">QM</span><span>管理后台</span></RouterLink>
+        <nav aria-label="管理后台">
+          <div class="admin-nav-group">
+            <RouterLink to="/admin" class="admin-nav-link" active-class="" exact-active-class="active">概览</RouterLink>
+          </div>
+          <div v-for="group in ADMIN_GROUPS" :key="group.title" class="admin-nav-group">
+            <h2>{{ group.title }}</h2>
+            <RouterLink v-for="key in group.items" :key="key" :to="`/admin/${moduleByKey[key].path}`" class="admin-nav-link" active-class="active">{{ moduleByKey[key].title }}</RouterLink>
+          </div>
+        </nav>
+        <div class="admin-sidebar-foot"><RouterLink to="/" class="admin-nav-link">返回看板</RouterLink></div>
+      </aside>
+      <div class="admin-main">
+        <header class="admin-topbar">
+          <h1>{{ pageTitle }}</h1>
+          <div class="admin-account">
+            <span class="admin-account-name"><strong>{{ user.username }}</strong><small>{{ roleName }}</small></span>
+            <button type="button" class="admin-button" @click="signOut">退出登录</button>
+          </div>
+        </header>
+        <p v-if="user.must_change_password" class="admin-notice" role="status">这个账号仍在使用初始密码。请在看板设置中的“我的账号”里修改。</p>
+        <main class="admin-content"><RouterView /></main>
+      </div>
+    </div>
+  </div>
+</template>

@@ -1238,6 +1238,7 @@ onBeforeUnmount(() => {
         <div class="top-actions">
           <button type="button" class="top-nav-button" :class="{ active: page==='dashboard' }" @click="page='dashboard'">实时监控</button>
           <button type="button" class="top-nav-button" :class="{ active: page==='history' }" @click="page='history'">历史分析</button>
+          <button v-if="canOperate" type="button" class="top-nav-button" @click="$router.push('/admin')">管理后台</button>
           <!-- ALPHA10_MOBILE_UX_V3: mode control is always visible; RBAC only controls operability. -->
           <div class="top-mode-control" aria-label="Lite / Full 模式切换">
             <span class="top-mode-control__label">采集模式</span>
