@@ -525,7 +525,7 @@ async function api(path, options = {}) {
   })
   let data = {}
   try { data = await response.json() } catch {}
-  if (response.status === 401) {
+  if (response.status === 401 && path !== '/api/auth/login') {
     user.value = null
     throw new Error('登录状态已失效')
   }
@@ -574,15 +574,24 @@ async function logout() {
 
 async function changePassword() {
   try {
+    const wasForced = Boolean(user.value?.must_change_password)
     const data = await api('/api/auth/change-password', { method: 'POST', body: JSON.stringify(passwordForm) })
     user.value = data.user
     passwordForm.current_password = ''
     passwordForm.new_password = ''
+    if (wasForced) {
+      closeSettings()
+      await refreshAll()
+    }
     flash('密码已修改')
   } catch (error) { flash(error.message) }
 }
 
 async function refreshAll() {
+  if (user.value?.must_change_password) {
+    openSettings('account')
+    return
+  }
   await Promise.all([refreshSummary(), refreshSystem()])
   if (isAdmin.value) await loadUsers()
   if (page.value === 'history') await loadHistoryDashboard()
@@ -1196,7 +1205,7 @@ onMounted(async () => {
   await bootstrap()
   await nextTick()
   observeChartElements()
-  timer = window.setInterval(() => { if (user.value && !coreRefreshing.value) { refreshSummary(); refreshSystem() } }, 5000)
+  timer = window.setInterval(() => { if (user.value && !user.value.must_change_password && !coreRefreshing.value) { refreshSummary(); refreshSystem() } }, 5000)
   window.addEventListener('resize', resizeCharts)
   window.addEventListener('focus', refreshAppearanceFromServer)
   document.addEventListener('visibilitychange', handleAppearanceVisibility)

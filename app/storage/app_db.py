@@ -13,6 +13,16 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
 PH = PasswordHasher()
+# Checked against when the username is unknown, so the response time does
+# not reveal which accounts exist.
+_DUMMY_HASH = PH.hash(secrets.token_urlsafe(24))
+
+
+def _burn_password_check(password: str) -> None:
+    try:
+        PH.verify(_DUMMY_HASH, password)
+    except Exception:
+        pass
 ROLES = {"viewer", "operator", "admin"}
 
 
@@ -100,6 +110,7 @@ class AppDB:
         with self._lock, self._connect() as conn:
             row = conn.execute("SELECT * FROM users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
             if not row or not row["enabled"]:
+                _burn_password_check(password)
                 return None
             try:
                 PH.verify(row["password_hash"], password)

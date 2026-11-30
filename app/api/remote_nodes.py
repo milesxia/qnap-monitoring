@@ -380,7 +380,7 @@ async def ssh_terminal(websocket: WebSocket, node_id: str):
     token = websocket.cookies.get("qnap_session")
     db = getattr(websocket.app.state, "app_db", None)
     user = db.user_from_session(token) if db is not None and token else None
-    if not user or user.get("role") != "admin":
+    if not user or user.get("role") != "admin" or user.get("must_change_password"):
         await websocket.close(code=4401)
         return
     origin = websocket.headers.get("origin", "")

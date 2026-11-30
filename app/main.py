@@ -99,7 +99,7 @@ async def lifespan(app: FastAPI):
             await app.state.module_registry.stop_all()
 
 
-app = FastAPI(title="QNAP Monitoring", version=settings.version, lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="QNAP Monitoring", version=settings.version, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url="/openapi.json" if settings.openapi_enabled else None)
 
 _qnap_original_lifespan_context = app.router.lifespan_context
 

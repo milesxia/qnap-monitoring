@@ -74,6 +74,14 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
+    <div v-else-if="user.must_change_password" class="admin-center">
+      <section class="admin-gate">
+        <h1>请先修改初始密码</h1>
+        <p>为保护面板安全，账号仍在使用初始密码时无法进入管理后台。请先在看板中设置新密码。</p>
+        <div class="admin-actions"><RouterLink class="admin-button primary" to="/">去修改密码</RouterLink></div>
+      </section>
+    </div>
+
     <div v-else-if="!canEnter" class="admin-center">
       <section class="admin-gate">
         <h1>需要运维或管理员权限</h1>
@@ -104,7 +112,6 @@ onBeforeUnmount(() => {
             <button type="button" class="admin-button" @click="signOut">退出登录</button>
           </div>
         </header>
-        <p v-if="user.must_change_password" class="admin-notice" role="status">这个账号仍在使用初始密码。请在看板设置中的“我的账号”里修改。</p>
         <main class="admin-content"><RouterView /></main>
       </div>
     </div>

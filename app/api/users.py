@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.auth.dependencies import require_role
+from app.auth.login_guard import guard_for
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -61,6 +62,7 @@ def reset_password(user_id: int, body: ResetPasswordBody, request: Request, user
     except KeyError:
         raise HTTPException(status_code=404, detail="用户不存在")
     request.app.state.app_db.set_password(user_id, body.password, must_change=True)
+    guard_for(request.app).clear_account(target["username"])
     request.app.state.app_db.audit(user, "reset_password", {"target": target["username"]})
     return {"ok": True}
 

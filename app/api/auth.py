@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from app.auth.dependencies import COOKIE_NAME, current_user
+from app.auth.login_guard import client_address, describe_wait, guard_for, request_is_https
 from app.config import settings
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -75,14 +76,14 @@ def public_user(user: dict) -> dict:
     }
 
 
-def set_cookie(response: Response, token: str) -> None:
+def set_cookie(response: Response, token: str, request: Request | None = None) -> None:
     ttl = settings.session_hours * 3600
     response.set_cookie(
         COOKIE_NAME,
         token,
         max_age=ttl,
         httponly=True,
-        secure=settings.cookie_secure,
+        secure=settings.cookie_secure or (request is not None and request_is_https(request)),
         samesite="strict",
         path="/",
     )
@@ -90,12 +91,24 @@ def set_cookie(response: Response, token: str) -> None:
 
 @router.post("/login")
 def login(body: LoginBody, request: Request, response: Response):
-    user = request.app.state.app_db.authenticate(body.username.strip(), body.password)
+    db = request.app.state.app_db
+    guard = guard_for(request.app)
+    username = body.username.strip()
+    address = client_address(request)
+    wait = guard.retry_after(username, address)
+    if wait:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=f"登录失败次数过多，请在 {describe_wait(wait)} 后再试。", headers={"Retry-After": str(wait)})
+    user = db.authenticate(username, body.password)
     if not user:
+        locked = guard.record_failure(username, address)
+        db.audit(None, "login_failed", {"username": username[:64], "address": address, "locked_seconds": locked})
+        if locked:
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=f"登录失败次数过多，请在 {describe_wait(locked)} 后再试。", headers={"Retry-After": str(locked)})
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户名或密码错误")
-    token = request.app.state.app_db.create_session(user["id"], settings.session_hours * 3600)
-    set_cookie(response, token)
-    request.app.state.app_db.audit(user, "login")
+    guard.record_success(username)
+    token = db.create_session(user["id"], settings.session_hours * 3600)
+    set_cookie(response, token, request)
+    db.audit(user, "login", {"address": address})
     return {"user": public_user(user)}
 
 
@@ -136,12 +149,23 @@ def update_appearance_preferences(body: AppearancePreferencesBody, request: Requ
 
 @router.post("/change-password")
 def change_password(body: ChangePasswordBody, request: Request, response: Response, user=Depends(current_user)):
-    verified = request.app.state.app_db.authenticate(user["username"], body.current_password)
+    db = request.app.state.app_db
+    guard = guard_for(request.app)
+    address = client_address(request)
+    wait = guard.retry_after(user["username"], address)
+    if wait:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=f"密码错误次数过多，请在 {describe_wait(wait)} 后再试。", headers={"Retry-After": str(wait)})
+    verified = db.authenticate(user["username"], body.current_password)
     if not verified or verified["id"] != user["id"]:
+        locked = guard.record_failure(user["username"], address)
+        db.audit(user, "change_password_failed", {"address": address, "locked_seconds": locked})
         raise HTTPException(status_code=400, detail="当前密码不正确")
-    request.app.state.app_db.set_password(user["id"], body.new_password, must_change=False)
-    token = request.app.state.app_db.create_session(user["id"], settings.session_hours * 3600)
-    set_cookie(response, token)
-    updated = request.app.state.app_db.get_user(user["id"])
-    request.app.state.app_db.audit(updated, "change_password")
+    if body.new_password == body.current_password:
+        raise HTTPException(status_code=400, detail="新密码不能与当前密码相同")
+    guard.record_success(user["username"])
+    db.set_password(user["id"], body.new_password, must_change=False)
+    token = db.create_session(user["id"], settings.session_hours * 3600)
+    set_cookie(response, token, request)
+    updated = db.get_user(user["id"])
+    db.audit(updated, "change_password", {"address": address})
     return {"user": public_user(updated)}
