@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
             <td class="hide-narrow mono">{{ item.image }}</td>
             <td class="hide-narrow mono">{{ formatPorts(item.ports) }}</td>
             <td class="hide-narrow">{{ formatRelative(item.created) }}</td>
-            <td @click.stop>
+            <td class="cell-actions" @click.stop>
               <div class="row-actions">
                 <template v-if="item.state === 'running'">
                   <button type="button" class="admin-button small" :disabled="!canAct(item, 'restart')" @click="runAction(item, 'restart')">{{ busy[item.id] === 'restart' ? '正在重启' : '重启' }}</button>
