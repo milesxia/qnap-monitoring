@@ -1,0 +1,491 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { apiGet, apiPost, apiRequest } from '../../lib/api.js'
+import { confirmAction } from '../../lib/confirm.js'
+import { formatBytes, formatDateTime, formatRelative, shortId } from '../../lib/format.js'
+import { waitForAgentJob } from '../../lib/jobs.js'
+import { useSession } from '../../lib/session.js'
+import { notify } from '../../lib/toast.js'
+import AdminDialog from '../components/AdminDialog.vue'
+
+const ACTIONS = { start: '启动', stop: '停止', restart: '重启' }
+const ACTION_NOTES = { start: '容器将被启动。', stop: '容器停止后，它提供的服务将无法访问。', restart: '容器会先停止再启动，期间服务短暂中断。' }
+const KEY_FILES = { 'ssh-ed25519': 'ed25519', 'ecdsa-sha2-nistp256': 'ecdsa', 'ecdsa-sha2-nistp384': 'ecdsa', 'ecdsa-sha2-nistp521': 'ecdsa', 'ssh-rsa': 'rsa', 'rsa-sha2-256': 'rsa', 'rsa-sha2-512': 'rsa' }
+const REFRESH_MS = 20000
+
+const { hasRole } = useSession()
+const isAdmin = computed(() => hasRole('admin'))
+const canOperate = computed(() => hasRole('operator'))
+
+const nodes = ref([])
+const loaded = ref(false)
+const listError = ref('')
+const refreshing = ref(false)
+const showRevoked = ref(false)
+const current = ref(null)
+const view = ref('containers')
+const remote = reactive({ loading: false, error: '', containers: [], compose: [], info: null })
+const busy = ref({})
+const logView = reactive({ open: false, title: '', text: '', loading: false })
+const addOpen = ref(false)
+const addBusy = ref(false)
+const addError = ref('')
+const form = reactive(blankForm())
+const verify = reactive({ open: false, node: null, probe: null, typed: '', busy: false, error: '', result: null })
+const enroll = reactive({ open: false, name: '', ttl: 900, busy: false, error: '', result: null })
+const panelUrl = window.location.origin
+let timer = null
+
+const visibleNodes = computed(() => nodes.value.filter((node) => showRevoked.value || !node.revoked_at))
+const revokedCount = computed(() => nodes.value.filter((node) => node.revoked_at).length)
+const summaryText = computed(() => {
+  const active = nodes.value.filter((node) => !node.revoked_at)
+  if (!loaded.value) return '正在读取远程节点…'
+  if (!active.length) return '还没有接入远程主机。'
+  const online = active.filter((node) => nodeState(node).tone === 'ok').length
+  return `${active.length} 个节点，${online} 个在线。`
+})
+const typedMatches = computed(() => Boolean(verify.probe) && verify.typed.trim() === verify.probe.fingerprint)
+const keyCommand = computed(() => `ssh-keygen -lf /etc/ssh/ssh_host_${KEY_FILES[verify.probe?.key_type] || 'ed25519'}_key.pub`)
+const enrollCommand = computed(() => (enroll.result ? `python3 agent.py enroll --panel-url ${panelUrl} --token ${enroll.result.token}` : ''))
+const httpPanel = window.location.protocol !== 'https:'
+
+function blankForm() {
+  return { name: '', host: '', port: 22, username: '', auth_method: 'key', private_key: '', passphrase: '', password: '', docker_binary: 'docker', mutations_enabled: false, roots: '/share/Container' }
+}
+
+function nodeState(node) {
+  if (node.revoked_at) return { tone: 'muted', label: '已吊销' }
+  if (node.transport === 'ssh') {
+    if (!node.host_key_fingerprint) return { tone: 'warn', label: '待核对指纹' }
+    if (node.last_error_code) return { tone: 'error', label: '连接异常' }
+    return node.status === 'online' ? { tone: 'ok', label: '在线' } : { tone: 'muted', label: '已配置' }
+  }
+  return node.status === 'online' ? { tone: 'ok', label: '在线' } : { tone: 'warn', label: '离线' }
+}
+
+function nodeAddress(node) {
+  if (node.transport === 'ssh') return `${node.username}@${node.host}:${node.port}`
+  return [node.host, node.agent_platform, node.agent_arch].filter(Boolean).join('  ')
+}
+
+const nodeApi = {
+  containers: (id) => apiGet(`/api/nodes/${id}/docker/containers`),
+  summary: (id) => apiGet(`/api/nodes/${id}/docker/summary`),
+  compose: (id) => apiGet(`/api/nodes/${id}/compose/projects`),
+  logs: (id, container) => apiGet(`/api/nodes/${id}/docker/containers/${container}/logs?tail=200`),
+  action: (id, container, action) => apiPost(`/api/nodes/${id}/docker/containers/${container}/actions/${action}`, { confirm: true }),
+}
+
+async function viaNode(node, request) {
+  return waitForAgentJob(node.node_id, await request)
+}
+
+async function loadNodes() {
+  refreshing.value = true
+  try {
+    const data = await apiGet('/api/nodes')
+    nodes.value = data?.items || []
+    listError.value = ''
+    if (current.value) current.value = nodes.value.find((node) => node.node_id === current.value.node_id) || null
+  } catch (failure) {
+    listError.value = failure.message
+  } finally {
+    refreshing.value = false
+    loaded.value = true
+  }
+}
+
+function openNode(node) {
+  current.value = node
+  view.value = 'containers'
+  Object.assign(remote, { containers: [], compose: [], info: null, error: '' })
+  loadView()
+}
+
+async function loadView() {
+  const node = current.value
+  if (!node || node.revoked_at) return
+  if (node.transport === 'ssh' && !node.host_key_fingerprint) {
+    remote.error = '先核对并信任这台主机的 SSH 指纹，才能读取它的数据。'
+    return
+  }
+  remote.loading = true
+  remote.error = ''
+  try {
+    if (view.value === 'containers') remote.containers = (await viaNode(node, nodeApi.containers(node.node_id)))?.items || []
+    else if (view.value === 'compose') remote.compose = (await viaNode(node, nodeApi.compose(node.node_id)))?.items || []
+    else remote.info = (await viaNode(node, nodeApi.summary(node.node_id)))?.docker_info || null
+  } catch (failure) {
+    remote.error = failure.message
+  } finally {
+    remote.loading = false
+  }
+}
+
+function setView(key) {
+  view.value = key
+  loadView()
+}
+
+async function remoteAction(item, action) {
+  const node = current.value
+  const name = item.Names || shortId(item.ID)
+  const ok = await confirmAction({ title: `在 ${node.name} 上${ACTIONS[action]} ${name}？`, message: ACTION_NOTES[action], confirmLabel: ACTIONS[action], danger: action === 'stop' })
+  if (!ok) return
+  busy.value = { ...busy.value, [item.ID]: action }
+  try {
+    await viaNode(node, nodeApi.action(node.node_id, item.ID, action))
+    notify(`已在 ${node.name} 上${ACTIONS[action]} ${name}`, 'ok')
+  } catch (failure) {
+    notify(`${ACTIONS[action]} ${name} 失败：${failure.message}`, 'error')
+  } finally {
+    const next = { ...busy.value }
+    delete next[item.ID]
+    busy.value = next
+    loadView()
+  }
+}
+
+async function openLogs(item) {
+  const node = current.value
+  Object.assign(logView, { open: true, title: `${item.Names} 的最近日志`, text: '', loading: true })
+  try {
+    const data = await viaNode(node, nodeApi.logs(node.node_id, item.ID))
+    const text = typeof data?.logs === 'string' ? data.logs : (data?.lines || []).map((line) => line.text || line).join('\n')
+    logView.text = text || '暂无日志输出。'
+  } catch (failure) {
+    logView.text = `读取日志失败：${failure.message}`
+  } finally {
+    logView.loading = false
+  }
+}
+
+async function testNode(node) {
+  try {
+    const result = await apiPost(`/api/nodes/${node.node_id}/ssh/test`)
+    if (result?.docker_available) notify(`${node.name} 连接正常，Docker 可用`, 'ok')
+    else notify(`${node.name} 已连上，但没有找到可用的 Docker，请检查 Docker 命令路径。`, 'warn')
+  } catch (failure) {
+    notify(`${node.name} 连接失败：${failure.message}`, 'error')
+  }
+  await loadNodes()
+}
+
+async function toggleMutations(node) {
+  const enable = !node.mutations_enabled
+  if (enable) {
+    const ok = await confirmAction({ title: `允许在 ${node.name} 上执行写操作？`, message: '开启后，运维和管理员可以在这台主机上启动、停止和重启容器。面板还需要设置 QNAP_REMOTE_MUTATIONS_ENABLED=true 才会真正生效。', confirmLabel: '允许写操作' })
+    if (!ok) return
+  }
+  try {
+    await apiRequest(`/api/nodes/${node.node_id}`, { method: 'PATCH', body: { mutations_enabled: enable } })
+    notify(enable ? `已允许 ${node.name} 执行写操作` : `已关闭 ${node.name} 的写操作`, 'ok')
+  } catch (failure) {
+    notify(`修改失败：${failure.message}`, 'error')
+  }
+  await loadNodes()
+}
+
+async function revokeNode(node) {
+  const message = node.transport === 'agent'
+    ? '吊销后，这个 Agent 的密钥立即失效，排队中的任务会被取消。需要重新注册才能再次接入。'
+    : '吊销后，保存的 SSH 凭据会被清除，节点无法再连接。需要重新添加才能再次接入。'
+  const ok = await confirmAction({ title: `吊销节点 ${node.name}？`, message, confirmLabel: '吊销', danger: true })
+  if (!ok) return
+  try {
+    await apiRequest(`/api/nodes/${node.node_id}`, { method: 'DELETE' })
+    notify(`已吊销 ${node.name}`, 'ok')
+    current.value = null
+  } catch (failure) {
+    notify(`吊销失败：${failure.message}`, 'error')
+  }
+  await loadNodes()
+}
+
+function openAdd() {
+  Object.assign(form, blankForm())
+  addError.value = ''
+  addOpen.value = true
+}
+
+function closeAdd() {
+  addOpen.value = false
+  Object.assign(form, blankForm())
+}
+
+async function submitAdd() {
+  addBusy.value = true
+  addError.value = ''
+  const roots = form.roots.split(',').map((value) => value.trim()).filter(Boolean)
+  const body = { name: form.name.trim(), host: form.host.trim(), port: Number(form.port) || 22, username: form.username.trim(), auth_method: form.auth_method, docker_binary: form.docker_binary.trim() || 'docker', mutations_enabled: form.mutations_enabled, file_roots: roots, compose_roots: roots }
+  if (form.auth_method === 'key') {
+    body.private_key = form.private_key
+    if (form.passphrase) body.passphrase = form.passphrase
+  } else {
+    body.password = form.password
+  }
+  try {
+    const node = await apiPost('/api/nodes', body)
+    closeAdd()
+    await loadNodes()
+    startVerify(node)
+  } catch (failure) {
+    addError.value = failure.message
+  } finally {
+    addBusy.value = false
+  }
+}
+
+async function startVerify(node) {
+  Object.assign(verify, { open: true, node, probe: null, typed: '', busy: true, error: '', result: null })
+  try {
+    verify.probe = await apiPost(`/api/nodes/${node.node_id}/ssh/host-key/probe`)
+  } catch (failure) {
+    verify.error = failure.message
+  } finally {
+    verify.busy = false
+  }
+}
+
+async function trustKey() {
+  verify.busy = true
+  verify.error = ''
+  try {
+    await apiPost(`/api/nodes/${verify.node.node_id}/ssh/host-key/trust`, { fingerprint: verify.typed.trim() })
+    verify.result = await apiPost(`/api/nodes/${verify.node.node_id}/ssh/test`)
+    await loadNodes()
+    if (current.value?.node_id === verify.node.node_id) loadView()
+  } catch (failure) {
+    verify.error = failure.message
+  } finally {
+    verify.busy = false
+  }
+}
+
+function openEnroll() {
+  Object.assign(enroll, { open: true, name: '', ttl: 900, busy: false, error: '', result: null })
+}
+
+async function submitEnroll() {
+  enroll.busy = true
+  enroll.error = ''
+  try {
+    enroll.result = await apiPost('/api/agents/enrollments', { node_name: enroll.name.trim(), ttl_seconds: Number(enroll.ttl) })
+  } catch (failure) {
+    enroll.error = failure.message
+  } finally {
+    enroll.busy = false
+  }
+}
+
+function closeEnroll() {
+  enroll.open = false
+  enroll.result = null
+  loadNodes()
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    notify('已复制到剪贴板', 'ok')
+  } catch {
+    notify('无法自动复制，请手动选中命令复制。', 'warn')
+  }
+}
+
+function onKey(event) {
+  if (event.key === 'Escape' && current.value && !document.querySelector('dialog[open]')) current.value = null
+}
+
+onMounted(() => {
+  loadNodes()
+  timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') loadNodes()
+  }, REFRESH_MS)
+  window.addEventListener('keydown', onKey)
+})
+
+onBeforeUnmount(() => {
+  window.clearInterval(timer)
+  window.removeEventListener('keydown', onKey)
+})
+</script>
+
+<template>
+  <div class="module-page">
+    <section class="page-strip">
+      <p class="page-lead">{{ summaryText }}</p>
+      <div class="admin-actions">
+        <button v-if="isAdmin" type="button" class="admin-button primary" @click="openAdd">添加 SSH 节点</button>
+        <button v-if="isAdmin" type="button" class="admin-button" @click="openEnroll">注册 Agent</button>
+        <button type="button" class="admin-button" :disabled="refreshing" @click="loadNodes">刷新</button>
+      </div>
+    </section>
+    <p v-if="listError" class="admin-error">{{ listError }}</p>
+
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>名称</th><th>状态</th><th>接入方式</th><th class="hide-narrow">地址</th><th class="hide-narrow">最近在线</th><th class="hide-narrow">写操作</th></tr></thead>
+        <tbody>
+          <tr v-for="node in visibleNodes" :key="node.node_id" class="selectable" :aria-selected="current?.node_id === node.node_id" @click="openNode(node)">
+            <td><strong>{{ node.name }}</strong></td>
+            <td><span class="tone-label" :data-tone="nodeState(node).tone">{{ nodeState(node).label }}</span><span v-if="node.last_error_code && !node.revoked_at" class="cell-sub">{{ node.last_error_code }}</span></td>
+            <td>{{ node.transport === 'ssh' ? 'SSH' : 'Agent' }}</td>
+            <td class="hide-narrow mono">{{ nodeAddress(node) }}</td>
+            <td class="hide-narrow">{{ formatRelative(node.last_seen_at) }}</td>
+            <td class="hide-narrow">{{ node.mutations_enabled ? '已允许' : '已关闭' }}</td>
+          </tr>
+          <tr v-if="loaded && !visibleNodes.length"><td colspan="6" class="admin-empty">还没有接入远程主机。{{ isAdmin ? '可以添加 SSH 节点，或为 NAT 后面的主机注册 Agent。' : '请联系管理员添加。' }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <label v-if="revokedCount" class="form-check revoked-toggle"><input v-model="showRevoked" type="checkbox" /> 显示已吊销的节点（{{ revokedCount }}）</label>
+
+    <aside v-if="current" class="admin-drawer" role="dialog" :aria-label="`节点 ${current.name}`">
+      <header>
+        <div class="grow">
+          <h2>{{ current.name }}</h2>
+          <span class="tone-label" :data-tone="nodeState(current).tone">{{ nodeState(current).label }}</span>
+          <span class="cell-sub mono">{{ nodeAddress(current) }}</span>
+        </div>
+        <button type="button" class="admin-button small" @click="current = null">关闭</button>
+      </header>
+      <div class="drawer-body">
+        <div v-if="!current.revoked_at" class="admin-actions drawer-actions">
+          <button v-if="isAdmin && current.transport === 'ssh'" type="button" class="admin-button small" @click="startVerify(current)">{{ current.host_key_fingerprint ? '重新核对指纹' : '核对主机指纹' }}</button>
+          <button v-if="canOperate && current.transport === 'ssh' && current.host_key_fingerprint" type="button" class="admin-button small" @click="testNode(current)">测试连接</button>
+          <button v-if="isAdmin" type="button" class="admin-button small" @click="toggleMutations(current)">{{ current.mutations_enabled ? '关闭写操作' : '允许写操作' }}</button>
+          <button v-if="isAdmin" type="button" class="admin-button small danger" @click="revokeNode(current)">吊销节点</button>
+        </div>
+        <dl class="kv">
+          <dt>接入方式</dt><dd>{{ current.transport === 'ssh' ? 'SSH' : `Agent ${current.agent_version || ''}` }}</dd>
+          <template v-if="current.transport === 'ssh'"><dt>主机指纹</dt><dd class="mono">{{ current.host_key_fingerprint || '尚未信任' }}</dd></template>
+          <dt>允许目录</dt><dd class="mono">{{ (current.file_roots || []).join(', ') || '—' }}</dd>
+          <dt>添加于</dt><dd>{{ formatDateTime(current.created_at) }}</dd>
+          <template v-if="current.revoked_at"><dt>吊销于</dt><dd>{{ formatDateTime(current.revoked_at) }}</dd></template>
+        </dl>
+        <template v-if="!current.revoked_at">
+          <div class="admin-segmented drawer-section" role="tablist" aria-label="节点数据">
+            <button type="button" role="tab" :aria-selected="view === 'containers'" @click="setView('containers')">容器</button>
+            <button type="button" role="tab" :aria-selected="view === 'compose'" @click="setView('compose')">Compose</button>
+            <button type="button" role="tab" :aria-selected="view === 'info'" @click="setView('info')">主机信息</button>
+          </div>
+          <div class="drawer-section">
+            <p v-if="remote.loading" class="admin-empty">{{ current.transport === 'agent' ? '已向 Agent 发出请求，等待它取回任务…' : '正在通过 SSH 读取…' }}</p>
+            <p v-else-if="remote.error" class="admin-error">{{ remote.error }}</p>
+            <template v-else-if="view === 'containers'">
+              <ul class="remote-list">
+                <li v-for="item in remote.containers" :key="item.ID">
+                  <div class="grow"><strong>{{ item.Names }}</strong><span class="cell-sub mono">{{ item.Image }}</span><span class="cell-sub">{{ item.Status }}</span></div>
+                  <div class="row-actions">
+                    <button v-if="canOperate" type="button" class="admin-button small" @click="openLogs(item)">日志</button>
+                    <template v-if="canOperate && current.mutations_enabled">
+                      <template v-if="item.State === 'running'">
+                        <button type="button" class="admin-button small" :disabled="Boolean(busy[item.ID])" @click="remoteAction(item, 'restart')">{{ busy[item.ID] === 'restart' ? '正在重启' : '重启' }}</button>
+                        <button type="button" class="admin-button small" :disabled="Boolean(busy[item.ID])" @click="remoteAction(item, 'stop')">{{ busy[item.ID] === 'stop' ? '正在停止' : '停止' }}</button>
+                      </template>
+                      <button v-else type="button" class="admin-button small" :disabled="Boolean(busy[item.ID])" @click="remoteAction(item, 'start')">{{ busy[item.ID] === 'start' ? '正在启动' : '启动' }}</button>
+                    </template>
+                  </div>
+                </li>
+                <li v-if="!remote.containers.length" class="admin-empty">没有读取到容器。</li>
+              </ul>
+              <p v-if="canOperate && !current.mutations_enabled" class="admin-hint drawer-section">这个节点没有允许写操作，因此不显示启动、停止和重启。</p>
+            </template>
+            <ul v-else-if="view === 'compose'" class="remote-list">
+              <li v-for="project in remote.compose" :key="project.Name"><div class="grow"><strong>{{ project.Name }}</strong><span class="cell-sub mono">{{ project.ConfigFiles }}</span></div><span class="chip">{{ project.Status }}</span></li>
+              <li v-if="!remote.compose.length" class="admin-empty">没有正在运行的 Compose 项目。</li>
+            </ul>
+            <dl v-else-if="remote.info" class="kv">
+              <dt>Docker 版本</dt><dd>{{ remote.info.ServerVersion || '—' }}</dd>
+              <dt>操作系统</dt><dd>{{ remote.info.OperatingSystem || '—' }}</dd>
+              <dt>内核</dt><dd>{{ remote.info.KernelVersion || '—' }}</dd>
+              <dt>CPU</dt><dd>{{ remote.info.NCPU ? `${remote.info.NCPU} 核` : '—' }}</dd>
+              <dt>内存</dt><dd>{{ formatBytes(remote.info.MemTotal) }}</dd>
+              <dt>容器</dt><dd>{{ remote.info.ContainersRunning ?? '—' }} 个运行中，共 {{ remote.info.Containers ?? '—' }} 个</dd>
+              <dt>镜像</dt><dd>{{ remote.info.Images ?? '—' }}</dd>
+            </dl>
+          </div>
+        </template>
+      </div>
+    </aside>
+
+    <AdminDialog :open="logView.open" :title="logView.title" wide @close="logView.open = false">
+      <pre class="log-view">{{ logView.loading ? '正在读取…' : logView.text }}</pre>
+      <div class="admin-actions admin-dialog-actions"><button type="button" class="admin-button" @click="logView.open = false">关闭</button></div>
+    </AdminDialog>
+
+    <AdminDialog :open="addOpen" title="添加 SSH 节点" wide @close="closeAdd">
+      <p>面板会主动通过 SSH 连接这台主机。添加后需要核对主机指纹，确认无误才会建立连接。</p>
+      <form class="form-grid" @submit.prevent="submitAdd">
+        <label class="form-field">名称<input v-model="form.name" class="admin-input" required maxlength="100" placeholder="例如：书房 NAS" /></label>
+        <label class="form-field">主机地址<input v-model="form.host" class="admin-input" required placeholder="192.168.1.20 或 nas.lan" /></label>
+        <label class="form-field">端口<input v-model.number="form.port" class="admin-input" type="number" min="1" max="65535" required /></label>
+        <label class="form-field">用户名<input v-model="form.username" class="admin-input" required autocomplete="off" /></label>
+        <label class="form-field">认证方式<select v-model="form.auth_method" class="admin-select"><option value="key">私钥（推荐）</option><option value="password">密码</option></select></label>
+        <label class="form-field">Docker 命令<input v-model="form.docker_binary" class="admin-input" placeholder="docker" /></label>
+        <label v-if="form.auth_method === 'key'" class="form-field wide">私钥<textarea v-model="form.private_key" class="admin-textarea" required spellcheck="false" autocomplete="off" placeholder="粘贴以 -----BEGIN 开头的私钥"></textarea></label>
+        <label v-if="form.auth_method === 'key'" class="form-field">私钥口令（可选）<input v-model="form.passphrase" class="admin-input" type="password" autocomplete="off" /></label>
+        <label v-else class="form-field">密码<input v-model="form.password" class="admin-input" type="password" required autocomplete="off" /></label>
+        <label class="form-field">允许访问的目录<input v-model="form.roots" class="admin-input" placeholder="/share/Container" /></label>
+        <label class="form-check wide"><input v-model="form.mutations_enabled" type="checkbox" /> 允许在这台主机上启动、停止和重启容器</label>
+        <p v-if="addError" class="admin-error wide">{{ addError }}</p>
+        <div class="admin-actions admin-dialog-actions wide">
+          <button type="button" class="admin-button" @click="closeAdd">取消</button>
+          <button type="submit" class="admin-button primary" :disabled="addBusy">{{ addBusy ? '正在添加' : '添加并核对指纹' }}</button>
+        </div>
+      </form>
+    </AdminDialog>
+
+    <AdminDialog :open="verify.open" title="核对主机指纹" wide @close="verify.open = false">
+      <template v-if="verify.result">
+        <p>已信任 {{ verify.node?.name }} 的主机指纹。{{ verify.result.docker_available ? '连接测试通过，Docker 可用。' : '已经连上，但没有找到可用的 Docker，请检查 Docker 命令路径。' }}</p>
+        <div class="admin-actions admin-dialog-actions"><button type="button" class="admin-button primary" @click="verify.open = false">完成</button></div>
+      </template>
+      <template v-else>
+        <p>为防止连到冒充的主机，请在 {{ verify.node?.name }} 的本地控制台运行下面的命令，把输出里以 SHA256: 开头的指纹粘贴到输入框。只有与面板探测到的一致时才能信任。</p>
+        <p v-if="verify.busy && !verify.probe" class="admin-empty">正在探测主机指纹…</p>
+        <template v-if="verify.probe">
+          <dl class="kv">
+            <dt>密钥类型</dt><dd class="mono">{{ verify.probe.key_type }}</dd>
+            <dt>面板探测到</dt><dd class="mono no-copy">{{ verify.probe.fingerprint }}</dd>
+          </dl>
+          <pre class="log-view command">{{ keyCommand }}</pre>
+          <label class="form-field">你在主机上看到的指纹<input v-model="verify.typed" class="admin-input mono" spellcheck="false" autocomplete="off" placeholder="SHA256:" /></label>
+          <p v-if="verify.typed && !typedMatches" class="admin-hint drawer-section">与面板探测到的指纹不一致。如果确认输入无误，说明连接可能被拦截，请不要信任。</p>
+        </template>
+        <p v-if="verify.error" class="admin-error drawer-section">{{ verify.error }}</p>
+        <div class="admin-actions admin-dialog-actions">
+          <button type="button" class="admin-button" @click="verify.open = false">稍后再说</button>
+          <button type="button" class="admin-button primary" :disabled="!typedMatches || verify.busy" @click="trustKey">{{ verify.busy && verify.probe ? '正在验证' : '信任并测试连接' }}</button>
+        </div>
+      </template>
+    </AdminDialog>
+
+    <AdminDialog :open="enroll.open" title="注册 Agent" wide @close="closeEnroll">
+      <template v-if="!enroll.result">
+        <p>Agent 适合在 NAT 后面、无法直接 SSH 的主机上使用。它只向面板发起出站连接，不开放任何端口。先生成一次性注册令牌，再在目标主机上运行注册命令。</p>
+        <form class="form-grid" @submit.prevent="submitEnroll">
+          <label class="form-field">节点名称<input v-model="enroll.name" class="admin-input" required maxlength="100" placeholder="例如：机房 Ubuntu" /></label>
+          <label class="form-field">令牌有效期<select v-model.number="enroll.ttl" class="admin-select"><option :value="300">5 分钟</option><option :value="900">15 分钟</option><option :value="1800">30 分钟</option><option :value="3600">1 小时</option></select></label>
+          <p v-if="enroll.error" class="admin-error wide">{{ enroll.error }}</p>
+          <div class="admin-actions admin-dialog-actions wide">
+            <button type="button" class="admin-button" @click="closeEnroll">取消</button>
+            <button type="submit" class="admin-button primary" :disabled="enroll.busy">{{ enroll.busy ? '正在生成' : '生成注册令牌' }}</button>
+          </div>
+        </form>
+      </template>
+      <template v-else>
+        <p>令牌只显示这一次，在 {{ formatDateTime(enroll.result.expires_at) }} 前有效，只能使用一次。把 remote-agent/agent.py 复制到目标主机后运行：</p>
+        <pre class="log-view command">{{ enrollCommand }}</pre>
+        <p v-if="httpPanel" class="admin-hint drawer-section">当前面板地址不是 HTTPS。Agent 默认只接受 HTTPS；如果面板位于局域网私有地址，可以在命令末尾加上 --allow-http-private。</p>
+        <p class="admin-hint drawer-section">注册成功后，用 python3 agent.py run 启动它，节点会在第一次心跳后显示为在线。</p>
+        <div class="admin-actions admin-dialog-actions">
+          <button type="button" class="admin-button" @click="copyText(enrollCommand)">复制命令</button>
+          <button type="button" class="admin-button primary" @click="closeEnroll">完成</button>
+        </div>
+      </template>
+    </AdminDialog>
+  </div>
+</template>

@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { apiGet } from '../lib/api.js'
 import { ROLE_NAMES, useSession } from '../lib/session.js'
 import { ADMIN_GROUPS, moduleByKey } from './modules.js'
+import AdminOverlays from './components/AdminOverlays.vue'
 import './admin.css'
 
 const SKINS = ['classic', 'tech', 'light', 'glass', 'wallboard']
@@ -107,5 +108,6 @@ onBeforeUnmount(() => {
         <main class="admin-content"><RouterView /></main>
       </div>
     </div>
+    <AdminOverlays />
   </div>
 </template>

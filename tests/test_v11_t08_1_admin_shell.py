@@ -31,6 +31,11 @@ def _backend_get_patterns() -> list[re.Pattern]:
     return patterns
 
 
+def _client_regex(raw: str) -> re.Pattern:
+    parts = re.split(r"(\$\{[^}]+\})", raw.split("?")[0])
+    return re.compile("^" + "".join("[^/]+" if part.startswith("${") else re.escape(part) for part in parts) + "$")
+
+
 class AdminShellContractTests(unittest.TestCase):
     def test_router_serves_dashboard_and_lazy_admin_routes(self):
         self.assertIn(".use(router)", _read("main.js"))
@@ -65,6 +70,27 @@ class AdminShellContractTests(unittest.TestCase):
         self.assertGreaterEqual(len(paths), 10)
         patterns = _backend_get_patterns()
         self.assertEqual([path for path in paths if not any(p.match(path) for p in patterns)], [])
+
+    def test_every_admin_api_call_maps_to_a_backend_route(self):
+        calls = set()
+        files = [*(SRC / "admin").rglob("*.vue"), *(SRC / "admin").rglob("*.js"), *(SRC / "lib").rglob("*.js")]
+        for file in files:
+            calls.update(re.findall(r"[`'\"](/api/[^`'\"\s]*)", file.read_text(encoding="utf-8")))
+        self.assertGreater(len(calls), 25)
+        samples = [re.sub(r"\{[^}]+\}", "PARAM", getattr(route, "path", "")) for route in app.router.routes if getattr(route, "path", "").startswith("/api/")]
+        missing = sorted(raw for raw in calls if not any(_client_regex(raw).match(sample) for sample in samples))
+        self.assertEqual(missing, [])
+
+    def test_module_pages_are_lazy_loaded(self):
+        router_js = _read("router.js")
+        for page in ("DockerPage", "NodesPage"):
+            self.assertIn(f"import('./admin/pages/{page}.vue')", router_js)
+
+    def test_host_key_trust_uses_the_fingerprint_seen_on_the_host(self):
+        nodes = _read("admin/pages/NodesPage.vue")
+        self.assertIn("verify.typed.trim() === verify.probe.fingerprint", nodes)
+        self.assertIn("{ fingerprint: verify.typed.trim() }", nodes)
+        self.assertIn("no-copy", nodes)
 
 
 if __name__ == "__main__":
