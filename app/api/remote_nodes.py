@@ -35,6 +35,16 @@ def _actor(user: dict) -> str:
     return str(user.get("username") or user.get("user") or user.get("id") or "unknown")[:120]
 
 
+def _resolve_key(mgr: RemoteNodeManager, data: dict) -> dict:
+    """Swap a panel-managed key id for its private key before the normal checks run."""
+    key_id = data.pop("key_id", None)
+    if key_id:
+        data["private_key"] = mgr.ssh_keys.private_key(key_id)
+        data["passphrase"] = ""
+        data["auth_method"] = "key"
+    return data
+
+
 def _audit(mgr: RemoteNodeManager, user: dict, action: str, target: str, result: str, detail: dict | None = None):
     mgr.audit(actor=_actor(user), role=str(user.get("role") or "unknown"), action=action,
               target=target, result=result, detail=detail or {})
@@ -53,6 +63,7 @@ class SSHNodeInput(BaseModel):
     mutations_enabled: bool = False
     file_roots: list[str] = Field(default_factory=lambda: ["/share/Container"], max_length=32)
     compose_roots: list[str] = Field(default_factory=lambda: ["/share/Container"], max_length=32)
+    key_id: str = Field(default="", max_length=64)
 
 
 class SSHNodeUpdate(BaseModel):
@@ -66,6 +77,11 @@ class SSHNodeUpdate(BaseModel):
     mutations_enabled: bool | None = None
     file_roots: list[str] | None = Field(default=None, max_length=32)
     compose_roots: list[str] | None = Field(default=None, max_length=32)
+    key_id: str | None = Field(default=None, max_length=64)
+
+
+class SSHKeyInput(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
 
 
 class TrustHostKeyInput(BaseModel):
@@ -96,7 +112,7 @@ def list_nodes(request: Request, user=Depends(require_role("viewer"))):
 def create_ssh_node(body: SSHNodeInput, request: Request, user=Depends(require_role("admin"))):
     mgr = manager(request)
     try:
-        item = mgr.create_ssh_node(body.model_dump(), _actor(user))
+        item = mgr.create_ssh_node(_resolve_key(mgr, body.model_dump()), _actor(user))
         _audit(mgr, user, "remote_node.create", item["node_id"], "success", {"transport": "ssh"})
         return item
     except RemoteNodeError as exc:
@@ -116,7 +132,7 @@ def get_node(node_id: str, request: Request, user=Depends(require_role("viewer")
 def update_node(node_id: str, body: SSHNodeUpdate, request: Request, user=Depends(require_role("admin"))):
     mgr = manager(request)
     try:
-        item = mgr.update_node(node_id, body.model_dump(exclude_unset=True))
+        item = mgr.update_node(node_id, _resolve_key(mgr, body.model_dump(exclude_unset=True)))
         _audit(mgr, user, "remote_node.update", node_id, "success", {"credentials_updated": any(k in body.model_fields_set for k in ("private_key", "password"))})
         return item
     except RemoteNodeError as exc:
@@ -296,6 +312,35 @@ def rotate_agent_secret(node_id: str, request: Request, user=Depends(require_rol
         return result
     except RemoteNodeError as exc:
         _audit(mgr, user, "agent.secret.rotate", node_id, "failed", {"error_code": exc.code})
+        _raise(exc)
+
+
+@router.get("/api/ssh-keys")
+def list_ssh_keys(request: Request, user=Depends(require_role("admin"))):
+    return {"items": manager(request).ssh_keys.list()}
+
+
+@router.post("/api/ssh-keys")
+def create_ssh_key(body: SSHKeyInput, request: Request, user=Depends(require_role("admin"))):
+    mgr = manager(request)
+    try:
+        item = mgr.ssh_keys.generate(body.name, _actor(user))
+        _audit(mgr, user, "ssh.key.generate", item["key_id"], "success", {"fingerprint": item["fingerprint"]})
+        return item
+    except RemoteNodeError as exc:
+        _audit(mgr, user, "ssh.key.generate", body.name[:100], "failed", {"error_code": exc.code})
+        _raise(exc)
+
+
+@router.delete("/api/ssh-keys/{key_id}")
+def delete_ssh_key(key_id: str, request: Request, user=Depends(require_role("admin"))):
+    mgr = manager(request)
+    try:
+        mgr.ssh_keys.delete(key_id)
+        _audit(mgr, user, "ssh.key.delete", key_id[:64], "success")
+        return {"key_id": key_id, "deleted": True}
+    except RemoteNodeError as exc:
+        _audit(mgr, user, "ssh.key.delete", key_id[:64], "failed", {"error_code": exc.code})
         _raise(exc)
 
 

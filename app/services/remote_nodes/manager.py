@@ -13,6 +13,7 @@ from typing import Any
 
 from .protocol import redact_text, safe_agent_payload, validate_job, verify
 from .ssh import SSHConnection, probe_host_key, safe_container_id, safe_project_name, sftp_list, sftp_read, sftp_upload
+from .keys import SSHKeyVault
 from .store import RemoteNodeError, RemoteNodeStore
 
 
@@ -20,6 +21,7 @@ class RemoteNodeManager:
     def __init__(self, data_dir: str | Path, app=None):
         self.data_dir = Path(data_dir)
         self.store = RemoteNodeStore(self.data_dir)
+        self.ssh_keys = SSHKeyVault(self.store)
         self.app = app
         self._worker: asyncio.Task | None = None
         self._stop = asyncio.Event()

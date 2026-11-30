@@ -7,6 +7,7 @@ import { waitForAgentJob } from '../../lib/jobs.js'
 import { useSession } from '../../lib/session.js'
 import { notify } from '../../lib/toast.js'
 import AdminDialog from '../components/AdminDialog.vue'
+import SshCredentialFields from '../components/SshCredentialFields.vue'
 
 const ACTIONS = { start: '启动', stop: '停止', restart: '重启' }
 const ACTION_NOTES = { start: '容器将被启动。', stop: '容器停止后，它提供的服务将无法访问。', restart: '容器会先停止再启动，期间服务短暂中断。' }
@@ -32,6 +33,9 @@ const addBusy = ref(false)
 const addError = ref('')
 const form = reactive(blankForm())
 const verify = reactive({ open: false, node: null, probe: null, typed: '', busy: false, error: '', result: null })
+const credEdit = reactive({ open: false, node: null, creds: blankCreds(), busy: false, error: '' })
+const keysView = reactive({ open: false, items: [], loading: false, error: '' })
+const rotation = reactive({ open: false, node: null, result: null })
 const enroll = reactive({ open: false, name: '', ttl: 900, busy: false, error: '', result: null })
 const panelUrl = window.location.origin
 let timer = null
@@ -51,7 +55,17 @@ const enrollCommand = computed(() => (enroll.result ? `python3 agent.py enroll -
 const httpPanel = window.location.protocol !== 'https:'
 
 function blankForm() {
-  return { name: '', host: '', port: 22, username: '', auth_method: 'key', private_key: '', passphrase: '', password: '', docker_binary: 'docker', mutations_enabled: false, roots: '/share/Container' }
+  return { name: '', host: '', port: 22, username: '', creds: blankCreds(), docker_binary: 'docker', mutations_enabled: false, roots: '/share/Container' }
+}
+
+function blankCreds() {
+  return { mode: 'managed', key_id: '', private_key: '', passphrase: '', password: '' }
+}
+
+function credentialBody(creds) {
+  if (creds.mode === 'managed') return { key_id: creds.key_id }
+  if (creds.mode === 'key') return { auth_method: 'key', private_key: creds.private_key, ...(creds.passphrase ? { passphrase: creds.passphrase } : {}) }
+  return { auth_method: 'password', password: creds.password }
 }
 
 function nodeState(node) {
@@ -218,13 +232,12 @@ async function submitAdd() {
   addBusy.value = true
   addError.value = ''
   const roots = form.roots.split(',').map((value) => value.trim()).filter(Boolean)
-  const body = { name: form.name.trim(), host: form.host.trim(), port: Number(form.port) || 22, username: form.username.trim(), auth_method: form.auth_method, docker_binary: form.docker_binary.trim() || 'docker', mutations_enabled: form.mutations_enabled, file_roots: roots, compose_roots: roots }
-  if (form.auth_method === 'key') {
-    body.private_key = form.private_key
-    if (form.passphrase) body.passphrase = form.passphrase
-  } else {
-    body.password = form.password
+  if (form.creds.mode === 'managed' && !form.creds.key_id) {
+    addError.value = '请选择一把密钥，或先生成新密钥。'
+    addBusy.value = false
+    return
   }
+  const body = { name: form.name.trim(), host: form.host.trim(), port: Number(form.port) || 22, username: form.username.trim(), docker_binary: form.docker_binary.trim() || 'docker', mutations_enabled: form.mutations_enabled, file_roots: roots, compose_roots: roots, ...credentialBody(form.creds) }
   try {
     const node = await apiPost('/api/nodes', body)
     closeAdd()
@@ -261,6 +274,76 @@ async function trustKey() {
   } finally {
     verify.busy = false
   }
+}
+
+function openCredentials(node) {
+  Object.assign(credEdit, { open: true, node, creds: blankCreds(), busy: false, error: '' })
+}
+
+async function submitCredentials() {
+  if (credEdit.creds.mode === 'managed' && !credEdit.creds.key_id) {
+    credEdit.error = '请选择一把密钥，或先生成新密钥。'
+    return
+  }
+  credEdit.busy = true
+  credEdit.error = ''
+  try {
+    await apiRequest(`/api/nodes/${credEdit.node.node_id}`, { method: 'PATCH', body: credentialBody(credEdit.creds) })
+    notify(`已更新 ${credEdit.node.name} 的登录凭据，建议测试一次连接`, 'ok')
+    credEdit.open = false
+    credEdit.creds = blankCreds()
+    await loadNodes()
+  } catch (failure) {
+    credEdit.error = failure.message
+  } finally {
+    credEdit.busy = false
+  }
+}
+
+async function openKeys() {
+  keysView.open = true
+  await loadKeys()
+}
+
+async function loadKeys() {
+  keysView.loading = true
+  keysView.error = ''
+  try {
+    keysView.items = (await apiGet('/api/ssh-keys'))?.items || []
+  } catch (failure) {
+    keysView.error = failure.message
+  } finally {
+    keysView.loading = false
+  }
+}
+
+async function deleteKey(key) {
+  const ok = await confirmAction({ title: `删除密钥 ${key.name}？`, message: '已经在使用这把密钥的节点不受影响。要彻底停用它，还需要从目标主机的 ~/.ssh/authorized_keys 中删除对应的公钥行。', confirmLabel: '删除', danger: true })
+  if (!ok) return
+  try {
+    await apiRequest(`/api/ssh-keys/${key.key_id}`, { method: 'DELETE' })
+    notify(`已删除密钥 ${key.name}`, 'ok')
+    await loadKeys()
+  } catch (failure) {
+    notify(`删除失败：${failure.message}`, 'error')
+  }
+}
+
+async function rotateSecret(node) {
+  const ok = await confirmAction({ title: `轮换 ${node.name} 的 Agent 密钥？`, message: '面板会生成新密钥并只显示一次。你需要在 Agent 主机上更新配置并重启 Agent；新密钥第一次被使用时生效，旧密钥随即失效。', confirmLabel: '生成新密钥' })
+  if (!ok) return
+  try {
+    rotation.result = await apiPost(`/api/nodes/${node.node_id}/agent/rotate-secret`)
+    rotation.node = node
+    rotation.open = true
+  } catch (failure) {
+    notify(`轮换失败：${failure.message}`, 'error')
+  }
+}
+
+function closeRotation() {
+  rotation.open = false
+  rotation.result = null
 }
 
 function openEnroll() {
@@ -319,6 +402,7 @@ onBeforeUnmount(() => {
       <div class="admin-actions">
         <button v-if="isAdmin" type="button" class="admin-button primary" @click="openAdd">添加 SSH 节点</button>
         <button v-if="isAdmin" type="button" class="admin-button" @click="openEnroll">注册 Agent</button>
+        <button v-if="isAdmin" type="button" class="admin-button" @click="openKeys">SSH 密钥</button>
         <button type="button" class="admin-button" :disabled="refreshing" @click="loadNodes">刷新</button>
       </div>
     </section>
@@ -355,6 +439,8 @@ onBeforeUnmount(() => {
         <div v-if="!current.revoked_at" class="admin-actions drawer-actions">
           <button v-if="isAdmin && current.transport === 'ssh'" type="button" class="admin-button small" @click="startVerify(current)">{{ current.host_key_fingerprint ? '重新核对指纹' : '核对主机指纹' }}</button>
           <button v-if="canOperate && current.transport === 'ssh' && current.host_key_fingerprint" type="button" class="admin-button small" @click="testNode(current)">测试连接</button>
+          <button v-if="isAdmin && current.transport === 'ssh'" type="button" class="admin-button small" @click="openCredentials(current)">更新凭据</button>
+          <button v-if="isAdmin && current.transport === 'agent'" type="button" class="admin-button small" @click="rotateSecret(current)">轮换 Agent 密钥</button>
           <button v-if="isAdmin" type="button" class="admin-button small" @click="toggleMutations(current)">{{ current.mutations_enabled ? '关闭写操作' : '允许写操作' }}</button>
           <button v-if="isAdmin" type="button" class="admin-button small danger" @click="revokeNode(current)">吊销节点</button>
         </div>
@@ -423,11 +509,8 @@ onBeforeUnmount(() => {
         <label class="form-field">主机地址<input v-model="form.host" class="admin-input" required placeholder="192.168.1.20 或 nas.lan" /></label>
         <label class="form-field">端口<input v-model.number="form.port" class="admin-input" type="number" min="1" max="65535" required /></label>
         <label class="form-field">用户名<input v-model="form.username" class="admin-input" required autocomplete="off" /></label>
-        <label class="form-field">认证方式<select v-model="form.auth_method" class="admin-select"><option value="key">私钥（推荐）</option><option value="password">密码</option></select></label>
         <label class="form-field">Docker 命令<input v-model="form.docker_binary" class="admin-input" placeholder="docker" /></label>
-        <label v-if="form.auth_method === 'key'" class="form-field wide">私钥<textarea v-model="form.private_key" class="admin-textarea" required spellcheck="false" autocomplete="off" placeholder="粘贴以 -----BEGIN 开头的私钥"></textarea></label>
-        <label v-if="form.auth_method === 'key'" class="form-field">私钥口令（可选）<input v-model="form.passphrase" class="admin-input" type="password" autocomplete="off" /></label>
-        <label v-else class="form-field">密码<input v-model="form.password" class="admin-input" type="password" required autocomplete="off" /></label>
+        <SshCredentialFields v-if="addOpen" v-model="form.creds" :suggested-name="form.name" />
         <label class="form-field">允许访问的目录<input v-model="form.roots" class="admin-input" placeholder="/share/Container" /></label>
         <label class="form-check wide"><input v-model="form.mutations_enabled" type="checkbox" /> 允许在这台主机上启动、停止和重启容器</label>
         <p v-if="addError" class="admin-error wide">{{ addError }}</p>
@@ -484,6 +567,45 @@ onBeforeUnmount(() => {
         <div class="admin-actions admin-dialog-actions">
           <button type="button" class="admin-button" @click="copyText(enrollCommand)">复制命令</button>
           <button type="button" class="admin-button primary" @click="closeEnroll">完成</button>
+        </div>
+      </template>
+    </AdminDialog>
+
+    <AdminDialog :open="credEdit.open" title="更新登录凭据" wide @close="credEdit.open = false">
+      <p>新凭据保存后立即生效。使用面板生成的密钥时，请先在目标主机上运行安装命令，否则连接会失败。</p>
+      <form class="form-grid" @submit.prevent="submitCredentials">
+        <SshCredentialFields v-if="credEdit.open" v-model="credEdit.creds" :suggested-name="credEdit.node?.name || ''" />
+        <p v-if="credEdit.error" class="admin-error wide">{{ credEdit.error }}</p>
+        <div class="admin-actions admin-dialog-actions wide">
+          <button type="button" class="admin-button" @click="credEdit.open = false">取消</button>
+          <button type="submit" class="admin-button primary" :disabled="credEdit.busy">{{ credEdit.busy ? '正在保存' : '保存凭据' }}</button>
+        </div>
+      </form>
+    </AdminDialog>
+
+    <AdminDialog :open="keysView.open" title="SSH 密钥" wide @close="keysView.open = false">
+      <p>这些密钥由面板生成，私钥只保存在面板服务端。添加 SSH 节点或更新凭据时可以直接选用。</p>
+      <p v-if="keysView.error" class="admin-error">{{ keysView.error }}</p>
+      <ul class="remote-list">
+        <li v-for="key in keysView.items" :key="key.key_id">
+          <div class="grow"><strong>{{ key.name }}</strong><span class="cell-sub mono">{{ key.fingerprint }}</span><span class="cell-sub">{{ formatDateTime(key.created_at) }}，由 {{ key.created_by || '—' }} 生成</span></div>
+          <div class="row-actions">
+            <button type="button" class="admin-button small" @click="copyText(key.install_command)">复制安装命令</button>
+            <button type="button" class="admin-button small danger" @click="deleteKey(key)">删除</button>
+          </div>
+        </li>
+        <li v-if="!keysView.loading && !keysView.items.length" class="admin-empty">还没有生成过密钥。添加 SSH 节点时选择“面板生成的密钥”即可创建。</li>
+      </ul>
+      <div class="admin-actions admin-dialog-actions"><button type="button" class="admin-button" @click="keysView.open = false">关闭</button></div>
+    </AdminDialog>
+
+    <AdminDialog :open="rotation.open" title="新的 Agent 密钥" wide @close="closeRotation">
+      <template v-if="rotation.result">
+        <p>密钥只显示这一次。在 {{ rotation.node?.name }} 上编辑 Agent 配置文件（默认 /etc/qnap-monitoring-agent/agent.json），把 agent_secret 改为下面的值，然后重启 Agent。请在 {{ formatDateTime(rotation.result.expires_at) }} 前完成，逾期新密钥作废，旧密钥继续有效。</p>
+        <pre class="log-view command">{{ rotation.result.new_secret }}</pre>
+        <div class="admin-actions admin-dialog-actions">
+          <button type="button" class="admin-button" @click="copyText(rotation.result.new_secret)">复制密钥</button>
+          <button type="button" class="admin-button primary" @click="closeRotation">完成</button>
         </div>
       </template>
     </AdminDialog>
