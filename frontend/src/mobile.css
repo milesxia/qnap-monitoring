@@ -173,3 +173,6 @@
   .mobile-performance-grid { grid-template-columns: minmax(0,1fr); }
   .mobile-data-card dl, .pcie-device-stat-grid { grid-template-columns: minmax(0,1fr); }
 }
+
+/* T08.1: operators get a fourth bottom-nav item for the admin shell. */
+.mobile-bottom-nav.has-admin-entry { grid-template-columns: repeat(4, minmax(0, 1fr)); }

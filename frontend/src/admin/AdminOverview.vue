@@ -167,7 +167,7 @@ const headline = computed(() => {
   const parts = [`${values.length} 个模块中 ${count('ok')} 个正常`]
   if (count('warn')) parts.push(`${count('warn')} 个需要注意`)
   if (count('error')) parts.push(`${count('error')} 个读取失败或异常`)
-  if (count('muted')) parts.push(`${count('muted')} 个尚未配置或无权查看`)
+  if (count('muted')) parts.push(`${count('muted')} 个未配置或无权查看`)
   return `${parts.join('，')}。`
 })
 

@@ -47,7 +47,10 @@ class AdminShellContractTests(unittest.TestCase):
         self.assertIn("node_modules/vue-router", lock["packages"])
 
     def test_dashboard_entry_is_limited_to_operators(self):
-        self.assertRegex(_read("App.vue"), r'v-if="canOperate"[^>]*@click="\$router\.push\(\'/admin\'\)"')
+        app_vue = _read("App.vue")
+        entries = re.findall(r'v-if="canOperate"[^>]*@click="\$router\.push\(\'/admin\'\)"', app_vue)
+        self.assertEqual(len(entries), 2, "expected a top-bar entry and a mobile bottom-nav entry")
+        self.assertIn("'has-admin-entry': canOperate", app_vue)
 
     def test_every_module_is_in_exactly_one_navigation_group(self):
         modules_js = _read("admin/modules.js")
