@@ -173,3 +173,10 @@
   .admin-table td.cell-actions .row-actions { justify-content: flex-start; }
   .admin-table .num { text-align: right; }
 }
+
+/* Remote file browser */
+.files-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; min-width: 0; }
+.files-bar .mono { overflow-wrap: anywhere; }
+.link-button { padding: 0; border: 0; background: none; color: var(--skin-accent); font: inherit; font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.link-button:hover { text-decoration: underline; text-underline-offset: 3px; }
+label.admin-button { cursor: pointer; }

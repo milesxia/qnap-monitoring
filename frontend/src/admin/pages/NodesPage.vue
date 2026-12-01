@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { apiGet, apiPost, apiRequest } from '../../lib/api.js'
 import { confirmAction } from '../../lib/confirm.js'
 import { formatBytes, formatDateTime, formatRelative, shortId } from '../../lib/format.js'
@@ -8,6 +8,10 @@ import { useSession } from '../../lib/session.js'
 import { notify } from '../../lib/toast.js'
 import AdminDialog from '../components/AdminDialog.vue'
 import SshCredentialFields from '../components/SshCredentialFields.vue'
+import StepUpDialog from '../components/StepUpDialog.vue'
+
+// xterm.js is only downloaded when a terminal is actually opened.
+const TerminalOverlay = defineAsyncComponent(() => import('../components/TerminalOverlay.vue'))
 
 const ACTIONS = { start: '启动', stop: '停止', restart: '重启' }
 const ACTION_NOTES = { start: '容器将被启动。', stop: '容器停止后，它提供的服务将无法访问。', restart: '容器会先停止再启动，期间服务短暂中断。' }
@@ -36,6 +40,8 @@ const verify = reactive({ open: false, node: null, probe: null, typed: '', busy:
 const credEdit = reactive({ open: false, node: null, creds: blankCreds(), busy: false, error: '' })
 const keysView = reactive({ open: false, items: [], loading: false, error: '' })
 const rotation = reactive({ open: false, node: null, result: null })
+const terminal = reactive({ node: null, pending: null, stepUp: false })
+const files = reactive({ path: '', root: '', items: [], preview: null, uploading: false })
 const enroll = reactive({ open: false, name: '', ttl: 900, busy: false, error: '', result: null })
 const panelUrl = window.location.origin
 let timer = null
@@ -114,6 +120,7 @@ function openNode(node) {
   current.value = node
   view.value = 'containers'
   Object.assign(remote, { containers: [], compose: [], info: null, error: '' })
+  Object.assign(files, { path: '', root: '', items: [], preview: null, uploading: false })
   loadView()
 }
 
@@ -129,12 +136,114 @@ async function loadView() {
   try {
     if (view.value === 'containers') remote.containers = (await viaNode(node, nodeApi.containers(node.node_id)))?.items || []
     else if (view.value === 'compose') remote.compose = (await viaNode(node, nodeApi.compose(node.node_id)))?.items || []
+    else if (view.value === 'files') await loadFiles(node, files.path || (node.file_roots || [])[0] || '/share/Container')
     else remote.info = (await viaNode(node, nodeApi.summary(node.node_id)))?.docker_info || null
   } catch (failure) {
     remote.error = failure.message
   } finally {
     remote.loading = false
   }
+}
+
+async function loadFiles(node, path) {
+  const data = await apiGet(`/api/nodes/${node.node_id}/files?path=${encodeURIComponent(path)}`)
+  files.path = data.path
+  files.root = data.root
+  files.items = data.items || []
+}
+
+function openDir(path) {
+  files.path = path
+  loadView()
+}
+
+function parentOf(path) {
+  const trimmed = path.replace(/\/+$/, '')
+  const index = trimmed.lastIndexOf('/')
+  return index > 0 ? trimmed.slice(0, index) : '/'
+}
+
+function decodeBase64(value) {
+  return Uint8Array.from(atob(value || ''), (char) => char.charCodeAt(0))
+}
+
+async function previewFile(item) {
+  files.preview = { name: item.name, path: item.path, size: item.size, loading: true, text: '', binary: false, base64: '', error: '' }
+  try {
+    const data = await apiGet(`/api/nodes/${current.value.node_id}/files/read?path=${encodeURIComponent(item.path)}`)
+    let text = null
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(decodeBase64(data.content_base64))
+    } catch {
+      text = null
+    }
+    const binary = text === null || text.includes('\u0000')
+    Object.assign(files.preview, { loading: false, text: binary ? '' : text, binary, base64: data.content_base64, size: data.size })
+  } catch (failure) {
+    Object.assign(files.preview, { loading: false, error: failure.message })
+  }
+}
+
+function downloadPreview() {
+  const preview = files.preview
+  const url = URL.createObjectURL(new Blob([decodeBase64(preview.base64)]))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = preview.name
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+async function uploadFile(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  if (file.size > 20 * 1024 * 1024) {
+    notify('单个文件不能超过 20 MB。', 'error')
+    return
+  }
+  files.uploading = true
+  try {
+    const base64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result).split(',')[1] || '')
+      reader.onerror = () => reject(new Error('读取本地文件失败'))
+      reader.readAsDataURL(file)
+    })
+    await apiPost(`/api/nodes/${current.value.node_id}/files/upload`, { path: `${files.path.replace(/\/+$/, '')}/${file.name}`, content_base64: base64 })
+    notify(`已上传 ${file.name}`, 'ok')
+    loadView()
+  } catch (failure) {
+    notify(`上传失败：${failure.message}`, 'error')
+  } finally {
+    files.uploading = false
+  }
+}
+
+async function openTerminal(node) {
+  try {
+    const status = await apiGet('/api/auth/step-up')
+    if (status?.elevated) {
+      terminal.node = node
+      return
+    }
+  } catch {
+    // Fall through to the password prompt.
+  }
+  terminal.pending = node
+  terminal.stepUp = true
+}
+
+function stepUpDone() {
+  terminal.stepUp = false
+  terminal.node = terminal.pending
+  terminal.pending = null
+}
+
+function terminalNeedsStepUp() {
+  terminal.pending = terminal.node
+  terminal.node = null
+  terminal.stepUp = true
 }
 
 function setView(key) {
@@ -378,7 +487,7 @@ async function copyText(text) {
 }
 
 function onKey(event) {
-  if (event.key === 'Escape' && current.value && !document.querySelector('dialog[open]')) current.value = null
+  if (event.key === 'Escape' && current.value && !terminal.node && !document.querySelector('dialog[open]')) current.value = null
 }
 
 onMounted(() => {
@@ -438,6 +547,7 @@ onBeforeUnmount(() => {
       <div class="drawer-body">
         <div v-if="!current.revoked_at" class="admin-actions drawer-actions">
           <button v-if="isAdmin && current.transport === 'ssh'" type="button" class="admin-button small" @click="startVerify(current)">{{ current.host_key_fingerprint ? '重新核对指纹' : '核对主机指纹' }}</button>
+          <button v-if="isAdmin && current.transport === 'ssh' && current.host_key_fingerprint" type="button" class="admin-button small" @click="openTerminal(current)">打开终端</button>
           <button v-if="canOperate && current.transport === 'ssh' && current.host_key_fingerprint" type="button" class="admin-button small" @click="testNode(current)">测试连接</button>
           <button v-if="isAdmin && current.transport === 'ssh'" type="button" class="admin-button small" @click="openCredentials(current)">更新凭据</button>
           <button v-if="isAdmin && current.transport === 'agent'" type="button" class="admin-button small" @click="rotateSecret(current)">轮换 Agent 密钥</button>
@@ -456,6 +566,7 @@ onBeforeUnmount(() => {
             <button type="button" role="tab" :aria-selected="view === 'containers'" @click="setView('containers')">容器</button>
             <button type="button" role="tab" :aria-selected="view === 'compose'" @click="setView('compose')">Compose</button>
             <button type="button" role="tab" :aria-selected="view === 'info'" @click="setView('info')">主机信息</button>
+            <button v-if="current.transport === 'ssh'" type="button" role="tab" :aria-selected="view === 'files'" @click="setView('files')">文件</button>
           </div>
           <div class="drawer-section">
             <p v-if="remote.loading" class="admin-empty">{{ current.transport === 'agent' ? '已向 Agent 发出请求，等待它取回任务…' : '正在通过 SSH 读取…' }}</p>
@@ -483,6 +594,25 @@ onBeforeUnmount(() => {
               <li v-for="project in remote.compose" :key="project.Name"><div class="grow"><strong>{{ project.Name }}</strong><span class="cell-sub mono">{{ project.ConfigFiles }}</span></div><span class="chip">{{ project.Status }}</span></li>
               <li v-if="!remote.compose.length" class="admin-empty">没有正在运行的 Compose 项目。</li>
             </ul>
+            <template v-else-if="view === 'files'">
+              <div class="files-bar">
+                <button type="button" class="admin-button small" :disabled="files.path === files.root" @click="openDir(parentOf(files.path))">上一级</button>
+                <span class="mono grow">{{ files.path }}</span>
+                <label v-if="isAdmin" class="admin-button small">{{ files.uploading ? '正在上传' : '上传文件' }}<input type="file" class="sr-only" :disabled="files.uploading" @change="uploadFile" /></label>
+              </div>
+              <ul class="remote-list">
+                <li v-for="item in files.items" :key="item.path">
+                  <div class="grow">
+                    <button v-if="item.kind === 'directory'" type="button" class="link-button" @click="openDir(item.path)">{{ item.name }}/</button>
+                    <button v-else-if="item.kind === 'file'" type="button" class="link-button" @click="previewFile(item)">{{ item.name }}</button>
+                    <span v-else>{{ item.name }} <span class="chip">{{ item.kind === 'symlink' ? '链接' : '其他' }}</span></span>
+                    <span class="cell-sub">{{ item.kind === 'directory' ? '文件夹' : formatBytes(item.size) }}，修改于 {{ formatDateTime(item.modified_at) }}</span>
+                  </div>
+                </li>
+                <li v-if="!files.items.length" class="admin-empty">这个文件夹是空的。</li>
+              </ul>
+              <p class="admin-hint drawer-section">只能浏览节点设置中允许的目录。上传不会覆盖已有文件，单个文件最大 20 MB。</p>
+            </template>
             <dl v-else-if="remote.info" class="kv">
               <dt>Docker 版本</dt><dd>{{ remote.info.ServerVersion || '—' }}</dd>
               <dt>操作系统</dt><dd>{{ remote.info.OperatingSystem || '—' }}</dd>
@@ -570,6 +700,25 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </AdminDialog>
+
+    <AdminDialog :open="Boolean(files.preview)" :title="files.preview?.name || ''" wide @close="files.preview = null">
+      <template v-if="files.preview">
+        <p v-if="files.preview.loading" class="admin-empty">正在读取…</p>
+        <p v-else-if="files.preview.error" class="admin-error">{{ files.preview.error }}</p>
+        <template v-else>
+          <pre v-if="!files.preview.binary" class="log-view">{{ files.preview.text || '（空文件）' }}</pre>
+          <p v-else>这是二进制文件，无法预览，可以下载后查看。</p>
+          <p class="admin-hint drawer-section">{{ files.preview.path }}，{{ formatBytes(files.preview.size) }}。超过 2 MB 的文件不能预览。</p>
+        </template>
+        <div class="admin-actions admin-dialog-actions">
+          <button v-if="files.preview.base64" type="button" class="admin-button" @click="downloadPreview">下载</button>
+          <button type="button" class="admin-button primary" @click="files.preview = null">关闭</button>
+        </div>
+      </template>
+    </AdminDialog>
+
+    <StepUpDialog :open="terminal.stepUp" reason="打开终端前需要确认是你本人。验证通过后 10 分钟内不用再次输入。" @close="terminal.stepUp = false; terminal.pending = null" @done="stepUpDone" />
+    <TerminalOverlay v-if="terminal.node" :node="terminal.node" @close="terminal.node = null" @need-step-up="terminalNeedsStepUp" />
 
     <AdminDialog :open="credEdit.open" title="更新登录凭据" wide @close="credEdit.open = false">
       <p>新凭据保存后立即生效。使用面板生成的密钥时，请先在目标主机上运行安装命令，否则连接会失败。</p>

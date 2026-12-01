@@ -420,6 +420,10 @@ def get_agent_job(node_id: str, job_id: str, request: Request, user=Depends(requ
         _raise(exc)
 
 
+# Close code sent when the session has not re-entered its password recently.
+TERMINAL_STEP_UP_REQUIRED = 4428
+
+
 @router.websocket("/api/nodes/{node_id}/terminal")
 async def ssh_terminal(websocket: WebSocket, node_id: str):
     token = websocket.cookies.get("qnap_session")
@@ -444,6 +448,12 @@ async def ssh_terminal(websocket: WebSocket, node_id: str):
             return
     except Exception:
         await websocket.close(code=4403)
+        return
+
+    if not db.session_elevated_until(token):
+        # Accept first so the browser receives the custom close code.
+        await websocket.accept()
+        await websocket.close(code=TERMINAL_STEP_UP_REQUIRED)
         return
 
     sessions = getattr(websocket.app.state, "remote_terminal_sessions", set())

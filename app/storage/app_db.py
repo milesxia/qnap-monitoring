@@ -94,7 +94,8 @@ class AppDB:
             session_columns = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
             for name, definition in (("session_id", "TEXT NOT NULL DEFAULT ''"),
                                      ("user_agent", "TEXT NOT NULL DEFAULT ''"),
-                                     ("client_address", "TEXT NOT NULL DEFAULT ''")):
+                                     ("client_address", "TEXT NOT NULL DEFAULT ''"),
+                                     ("elevated_until", "INTEGER NOT NULL DEFAULT 0")):
                 if name not in session_columns:
                     conn.execute(f"ALTER TABLE sessions ADD COLUMN {name} {definition}")
             conn.execute("UPDATE sessions SET session_id=lower(hex(randomblob(12))) WHERE session_id=''")
@@ -176,6 +177,39 @@ class AppDB:
             "client_address": row["client_address"],
             "current": bool(current_hash) and row["token_hash"] == current_hash,
         } for row in rows]
+
+    def verify_password(self, user_id: int, password: str) -> bool:
+        """Check a signed-in user's password without touching last_login_at."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT password_hash FROM users WHERE id=? AND enabled=1", (user_id,)).fetchone()
+        if not row:
+            _burn_password_check(password)
+            return False
+        try:
+            return PH.verify(row["password_hash"], password)
+        except VerifyMismatchError:
+            return False
+
+    def elevate_session(self, raw_token: str | None, seconds: int) -> int:
+        """Mark a session as recently re-authenticated, for sensitive actions."""
+        if not raw_token:
+            return 0
+        until = int(time.time()) + max(1, int(seconds))
+        token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        with self._lock, self._connect() as conn:
+            changed = conn.execute("UPDATE sessions SET elevated_until=? WHERE token_hash=? AND expires_at>=?",
+                                   (until, token_hash, int(time.time()))).rowcount
+            conn.commit()
+        return until if changed else 0
+
+    def session_elevated_until(self, raw_token: str | None) -> int:
+        if not raw_token:
+            return 0
+        now = int(time.time())
+        token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT elevated_until FROM sessions WHERE token_hash=? AND expires_at>=?", (token_hash, now)).fetchone()
+        return int(row["elevated_until"]) if row and int(row["elevated_until"]) > now else 0
 
     def revoke_session(self, user_id: int, session_id: str) -> bool:
         with self._lock, self._connect() as conn:

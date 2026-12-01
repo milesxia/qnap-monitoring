@@ -196,3 +196,35 @@ def revoke_other_sessions(request: Request, user=Depends(current_user)):
     revoked = db.revoke_sessions(user["id"], keep_token=request.cookies.get(COOKIE_NAME))
     db.audit(user, "revoke_other_sessions", {"revoked": revoked})
     return {"revoked": revoked}
+
+
+# Opening the web terminal requires the password again within this window.
+STEP_UP_SECONDS = 600
+
+
+class StepUpBody(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
+@router.get("/step-up")
+def step_up_status(request: Request, user=Depends(current_user)):
+    until = request.app.state.app_db.session_elevated_until(request.cookies.get(COOKIE_NAME))
+    return {"elevated": bool(until), "expires_at": until or None}
+
+
+@router.post("/step-up")
+def step_up(body: StepUpBody, request: Request, user=Depends(current_user)):
+    db = request.app.state.app_db
+    guard = guard_for(request.app)
+    address = client_address(request)
+    wait = guard.retry_after(user["username"], address)
+    if wait:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=f"密码错误次数过多，请在 {describe_wait(wait)} 后再试。", headers={"Retry-After": str(wait)})
+    if not db.verify_password(user["id"], body.password):
+        locked = guard.record_failure(user["username"], address)
+        db.audit(user, "step_up_failed", {"address": address, "locked_seconds": locked})
+        raise HTTPException(status_code=400, detail="密码不正确")
+    guard.record_success(user["username"])
+    until = db.elevate_session(request.cookies.get(COOKIE_NAME), STEP_UP_SECONDS)
+    db.audit(user, "step_up", {"address": address, "expires_at": until})
+    return {"elevated": bool(until), "expires_at": until or None}
