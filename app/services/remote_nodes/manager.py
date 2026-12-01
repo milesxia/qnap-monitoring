@@ -394,6 +394,13 @@ class RemoteNodeManager:
             finally:
                 sftp.close()
 
+    def diagnose_ssh(self, node_id: str) -> dict:
+        node = self.get_node(node_id)
+        if node["transport"] != "ssh":
+            raise RemoteNodeError("ssh_diagnose_unavailable", "Only SSH nodes can be diagnosed", 409)
+        from .ssh import diagnose_tcp
+        return {"node_id": node_id, "host": node["host"], "port": int(node["port"]), **diagnose_tcp(node["host"], int(node["port"]))}
+
     def open_terminal(self, node_id: str):
         connection = self._ssh(node_id)
         connection.__enter__()

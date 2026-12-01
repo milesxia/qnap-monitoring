@@ -73,11 +73,12 @@ def public_user(user: dict) -> dict:
         "enabled": bool(user["enabled"]),
         "must_change_password": bool(user["must_change_password"]),
         "last_login_at": user.get("last_login_at"),
+        "display": bool(user.get("display_link_id")),
     }
 
 
-def set_cookie(response: Response, token: str, request: Request | None = None) -> None:
-    ttl = settings.session_hours * 3600
+def set_cookie(response: Response, token: str, request: Request | None = None, ttl: int | None = None) -> None:
+    ttl = ttl or settings.session_hours * 3600
     response.set_cookie(
         COOKIE_NAME,
         token,

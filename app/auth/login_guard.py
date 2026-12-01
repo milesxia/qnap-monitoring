@@ -14,6 +14,8 @@ from __future__ import annotations
 import ipaddress
 import math
 import os
+import socket
+import struct
 import threading
 import time
 from dataclasses import dataclass, field
@@ -53,14 +55,53 @@ def _is_trusted(ip, networks) -> bool:
     return ip is not None and any(ip.version == network.version and ip in network for network in networks)
 
 
+def _default_gateway() -> str:
+    """The container's default gateway, i.e. the host side of its bridge network."""
+    try:
+        with open('/proc/net/route', encoding='ascii') as handle:
+            next(handle, None)
+            for line in handle:
+                fields = line.split()
+                if len(fields) > 3 and fields[1] == '00000000' and int(fields[3], 16) & 2:
+                    return socket.inet_ntoa(struct.pack('<L', int(fields[2], 16)))
+    except (OSError, ValueError, struct.error):
+        pass
+    return ''
+
+
+_gateway_cache = {'value': '', 'at': -1e9}
+
+
+def _cached_gateway() -> str:
+    now = time.monotonic()
+    if now - _gateway_cache['at'] > 60:
+        _gateway_cache.update(value=_default_gateway(), at=now)
+    return _gateway_cache['value']
+
+
+def _trusted_config() -> str:
+    """Explicit QNAP_TRUSTED_PROXIES wins; "none" trusts nothing; empty means automatic.
+
+    Automatic trust covers the QTS reverse proxy, which reaches the container
+    from the bridge gateway (or from loopback when the container uses host
+    networking). Any other client still cannot spoof X-Forwarded-For.
+    """
+    raw = os.environ.get('QNAP_TRUSTED_PROXIES', '').strip()
+    if raw.lower() == 'none':
+        return ''
+    if raw:
+        return raw
+    return ','.join(item for item in (_cached_gateway(), '127.0.0.1', '::1') if item)
+
+
 def _peer(request):
     peer = _parse_ip(request.client.host) if request.client else None
-    networks = _trusted_networks(os.environ.get('QNAP_TRUSTED_PROXIES', ''))
+    networks = _trusted_networks(_trusted_config())
     return peer, networks, _is_trusted(peer, networks)
 
 
-def client_address(request) -> str:
-    """Return the client's network key: its address, or its /64 for IPv6."""
+def client_ip(request):
+    """The real client address, honouring X-Forwarded-For only from trusted proxies."""
     ip, networks, trusted = _peer(request)
     if trusted:
         hops = [_parse_ip(item) for item in request.headers.get('x-forwarded-for', '').split(',') if item.strip()]
@@ -70,13 +111,33 @@ def client_address(request) -> str:
             ip = untrusted[-1]
         elif hops:
             ip = hops[0]
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip
+
+
+def client_address(request) -> str:
+    """Return the client's network key: its address, or its /64 for IPv6."""
+    ip = client_ip(request)
     if ip is None:
         return 'unknown'
     if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped:
-            return str(ip.ipv4_mapped)
         return str(ipaddress.ip_network(f'{ip}/64', strict=False))
     return str(ip)
+
+
+# Home-network ranges only. ipaddress.is_private also covers documentation and
+# benchmark ranges, which must not count as "on the local network".
+LAN_NETWORKS = tuple(ipaddress.ip_network(item) for item in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16",
+    "::1/128", "fc00::/7", "fe80::/10",
+))
+
+
+def is_lan_request(request) -> bool:
+    """True when the real client sits on a home, loopback or link-local network."""
+    ip = client_ip(request)
+    return ip is not None and any(ip.version == network.version and ip in network for network in LAN_NETWORKS)
 
 
 def request_is_https(request) -> bool:

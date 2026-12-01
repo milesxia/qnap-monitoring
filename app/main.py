@@ -147,6 +147,8 @@ app.include_router(compose.router)
 app.include_router(history.router)
 app.include_router(system.router)
 app.include_router(users.router)
+from app.api import display as display_api  # noqa: E402
+app.include_router(display_api.router)
 app.include_router(notification_api.router)
 app.include_router(integrations_api.router)
 app.include_router(security_center_api.router)

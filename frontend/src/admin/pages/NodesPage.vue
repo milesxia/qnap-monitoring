@@ -41,6 +41,21 @@ const credEdit = reactive({ open: false, node: null, creds: blankCreds(), busy: 
 const keysView = reactive({ open: false, items: [], loading: false, error: '' })
 const rotation = reactive({ open: false, node: null, result: null })
 const terminal = reactive({ node: null, pending: null, stepUp: false })
+const diagnosis = reactive({ open: false, node: null, loading: false, result: null, error: '' })
+
+// What each diagnosis outcome means, with QNAP-specific steps where they help.
+const DIAGNOSIS_HELP = {
+  ssh_ok: 'SSH 服务正常响应。如果仍然连不上，通常是用户名、密钥或密码不对，或者主机指纹需要重新核对。QNAP 默认只允许管理员组账号通过 SSH 登录。',
+  not_ssh: '端口有响应，但不是 SSH 服务。请确认节点设置里的端口号；QNAP 默认的 SSH 端口是 22，也可能在 QTS 里被改过。',
+  connection_refused: '主机拒绝了连接，通常是 SSH 服务没有开启，或者端口不对。如果是 QNAP：在 QTS 的“控制台 → 网络和文件服务 → Telnet/SSH”中勾选“允许 SSH 连接”，并确认端口号与这里一致。',
+  timed_out: '连接超时，主机可能已关机、不在同一网络，或者被防火墙拦截。如果是 QNAP，请检查 QuFirewall 是否允许面板所在的网段访问 SSH 端口。',
+  network_unreachable: '网络不可达，请检查运行面板的主机能否访问这个地址。',
+  connection_failed: '无法建立连接，请检查地址和端口。',
+  ssh_dns_failed: '主机名无法解析，请改用 IP 地址，或检查局域网 DNS 设置。',
+  ssh_dns_empty: '主机名没有解析到任何地址，请改用 IP 地址。',
+  ssh_address_rejected: '这个地址不允许连接：回环、链路本地等地址出于安全原因被禁止。',
+  ssh_metadata_address_rejected: '这个地址属于云平台元数据服务，出于安全原因被禁止。',
+}
 const files = reactive({ path: '', root: '', items: [], preview: null, uploading: false })
 const enroll = reactive({ open: false, name: '', ttl: 900, busy: false, error: '', result: null })
 const panelUrl = window.location.origin
@@ -244,6 +259,17 @@ function terminalNeedsStepUp() {
   terminal.pending = terminal.node
   terminal.node = null
   terminal.stepUp = true
+}
+
+async function diagnose(node) {
+  Object.assign(diagnosis, { open: true, node, loading: true, result: null, error: '' })
+  try {
+    diagnosis.result = await apiPost(`/api/nodes/${node.node_id}/ssh/diagnose`)
+  } catch (failure) {
+    diagnosis.error = failure.message
+  } finally {
+    diagnosis.loading = false
+  }
 }
 
 function setView(key) {
@@ -549,6 +575,7 @@ onBeforeUnmount(() => {
           <button v-if="isAdmin && current.transport === 'ssh'" type="button" class="admin-button small" @click="startVerify(current)">{{ current.host_key_fingerprint ? '重新核对指纹' : '核对主机指纹' }}</button>
           <button v-if="isAdmin && current.transport === 'ssh' && current.host_key_fingerprint" type="button" class="admin-button small" @click="openTerminal(current)">打开终端</button>
           <button v-if="canOperate && current.transport === 'ssh' && current.host_key_fingerprint" type="button" class="admin-button small" @click="testNode(current)">测试连接</button>
+          <button v-if="canOperate && current.transport === 'ssh'" type="button" class="admin-button small" @click="diagnose(current)">诊断连接</button>
           <button v-if="isAdmin && current.transport === 'ssh'" type="button" class="admin-button small" @click="openCredentials(current)">更新凭据</button>
           <button v-if="isAdmin && current.transport === 'agent'" type="button" class="admin-button small" @click="rotateSecret(current)">轮换 Agent 密钥</button>
           <button v-if="isAdmin" type="button" class="admin-button small" @click="toggleMutations(current)">{{ current.mutations_enabled ? '关闭写操作' : '允许写操作' }}</button>
@@ -715,6 +742,21 @@ onBeforeUnmount(() => {
           <button type="button" class="admin-button primary" @click="files.preview = null">关闭</button>
         </div>
       </template>
+    </AdminDialog>
+
+    <AdminDialog :open="diagnosis.open" :title="`诊断 ${diagnosis.node?.name || ''} 的连接`" wide @close="diagnosis.open = false">
+      <p v-if="diagnosis.loading" class="admin-empty">正在检测 {{ diagnosis.node?.host }}:{{ diagnosis.node?.port }}…</p>
+      <p v-else-if="diagnosis.error" class="admin-error">{{ diagnosis.error }}</p>
+      <template v-else-if="diagnosis.result">
+        <p><span class="tone-label" :data-tone="diagnosis.result.code === 'ssh_ok' ? 'ok' : 'warn'">{{ diagnosis.result.code === 'ssh_ok' ? 'SSH 服务可达' : 'SSH 服务不可达' }}</span></p>
+        <p>{{ DIAGNOSIS_HELP[diagnosis.result.code] || `检测结果：${diagnosis.result.code}` }}</p>
+        <dl class="kv">
+          <dt>地址</dt><dd class="mono">{{ diagnosis.result.host }}:{{ diagnosis.result.port }}</dd>
+          <template v-if="diagnosis.result.banner"><dt>服务标识</dt><dd class="mono">{{ diagnosis.result.banner }}</dd></template>
+        </dl>
+        <p class="admin-hint drawer-section">诊断只检测网络连通和服务类型，不会尝试登录。面板不会修改 QTS 的任何设置。</p>
+      </template>
+      <div class="admin-actions admin-dialog-actions"><button type="button" class="admin-button primary" @click="diagnosis.open = false">关闭</button></div>
     </AdminDialog>
 
     <StepUpDialog :open="terminal.stepUp" reason="打开终端前需要确认是你本人。验证通过后 10 分钟内不用再次输入。" @close="terminal.stepUp = false; terminal.pending = null" @done="stepUpDone" />

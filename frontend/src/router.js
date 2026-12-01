@@ -28,6 +28,7 @@ export const routes = [
       })),
     ],
   },
+  { path: '/display/:token', name: 'display-claim', component: () => import('./DisplayClaim.vue') },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 

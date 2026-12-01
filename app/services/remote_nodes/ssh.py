@@ -93,6 +93,42 @@ def _connect_socket(host: str, port: int, timeout: float = 8.0):
     raise RemoteNodeError("ssh_connect_failed", "Could not connect to the SSH host", 502) from last_error
 
 
+def diagnose_tcp(host: str, port: int) -> dict:
+    """Classify why an SSH endpoint is unreachable, without authenticating."""
+    try:
+        addresses = _resolved_addresses(host, port)
+    except RemoteNodeError as exc:
+        return {"stage": "address", "code": exc.code, "reachable": False}
+    last = "connection_failed"
+    for family, socktype, proto, sockaddr in addresses:
+        sock = socket.socket(family, socktype, proto)
+        sock.settimeout(4)
+        try:
+            sock.connect(sockaddr)
+        except ConnectionRefusedError:
+            sock.close()
+            last = "connection_refused"
+            continue
+        except (socket.timeout, TimeoutError):
+            sock.close()
+            last = "timed_out"
+            continue
+        except OSError:
+            sock.close()
+            last = "network_unreachable"
+            continue
+        try:
+            banner = sock.recv(256)
+        except (socket.timeout, TimeoutError, OSError):
+            banner = b""
+        finally:
+            sock.close()
+        text = banner.decode("utf-8", "replace").strip()
+        code = "ssh_ok" if text.startswith("SSH-") else "not_ssh"
+        return {"stage": "banner", "code": code, "reachable": True, "banner": text[:120], "address": sockaddr[0]}
+    return {"stage": "tcp", "code": last, "reachable": False}
+
+
 def probe_host_key(host: str, port: int) -> dict:
     paramiko = _paramiko()
     try:

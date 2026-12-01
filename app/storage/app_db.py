@@ -95,11 +95,23 @@ class AppDB:
             for name, definition in (("session_id", "TEXT NOT NULL DEFAULT ''"),
                                      ("user_agent", "TEXT NOT NULL DEFAULT ''"),
                                      ("client_address", "TEXT NOT NULL DEFAULT ''"),
-                                     ("elevated_until", "INTEGER NOT NULL DEFAULT 0")):
+                                     ("elevated_until", "INTEGER NOT NULL DEFAULT 0"),
+                                     ("display_link_id", "TEXT NOT NULL DEFAULT ''")):
                 if name not in session_columns:
                     conn.execute(f"ALTER TABLE sessions ADD COLUMN {name} {definition}")
             conn.execute("UPDATE sessions SET session_id=lower(hex(randomblob(12))) WHERE session_id=''")
             conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_public ON sessions(session_id)")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS display_links (
+                    link_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    created_by TEXT NOT NULL DEFAULT '',
+                    created_at INTEGER NOT NULL,
+                    last_used_at INTEGER NOT NULL DEFAULT 0,
+                    last_address TEXT NOT NULL DEFAULT ''
+                )""")
             now = int(time.time())
             if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
                 conn.execute(
@@ -139,17 +151,18 @@ class AppDB:
 
     MAX_SESSIONS_PER_USER = 20
 
-    def create_session(self, user_id: int, ttl_seconds: int, *, user_agent: str = "", client_address: str = "") -> str:
+    def create_session(self, user_id: int, ttl_seconds: int, *, user_agent: str = "", client_address: str = "",
+                       display_link_id: str = "") -> str:
         raw = secrets.token_urlsafe(48)
         token_hash = hashlib.sha256(raw.encode()).hexdigest()
         now = int(time.time())
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM sessions WHERE user_id=? AND expires_at<?", (user_id, now))
             conn.execute(
-                "INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at,session_id,user_agent,client_address)"
-                " VALUES(?,?,?,?,?,?,?,?)",
+                "INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at,session_id,user_agent,client_address,display_link_id)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
                 (token_hash, user_id, now, now + ttl_seconds, now, secrets.token_hex(12),
-                 str(user_agent or "")[:300], str(client_address or "")[:64]),
+                 str(user_agent or "")[:300], str(client_address or "")[:64], display_link_id),
             )
             # Keep the newest sessions only, so a leaked password cannot pile up logins.
             conn.execute(
@@ -164,7 +177,7 @@ class AppDB:
         current_hash = hashlib.sha256(current_token.encode()).hexdigest() if current_token else ""
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                "SELECT token_hash,session_id,created_at,expires_at,last_seen_at,user_agent,client_address FROM sessions"
+                "SELECT token_hash,session_id,created_at,expires_at,last_seen_at,user_agent,client_address,display_link_id FROM sessions"
                 " WHERE user_id=? AND expires_at>=? ORDER BY last_seen_at DESC",
                 (user_id, int(time.time())),
             ).fetchall()
@@ -176,6 +189,7 @@ class AppDB:
             "user_agent": row["user_agent"],
             "client_address": row["client_address"],
             "current": bool(current_hash) and row["token_hash"] == current_hash,
+            "display": bool(row["display_link_id"]),
         } for row in rows]
 
     def verify_password(self, user_id: int, password: str) -> bool:
@@ -211,6 +225,52 @@ class AppDB:
             row = conn.execute("SELECT elevated_until FROM sessions WHERE token_hash=? AND expires_at>=?", (token_hash, now)).fetchone()
         return int(row["elevated_until"]) if row and int(row["elevated_until"]) > now else 0
 
+    def create_display_link(self, name: str, user_id: int, created_by: str) -> tuple[dict[str, Any], str]:
+        raw = secrets.token_urlsafe(32)
+        link = {"link_id": secrets.token_hex(8), "name": name.strip()[:60], "user_id": user_id,
+                "created_by": str(created_by or "")[:64], "created_at": int(time.time())}
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO display_links(link_id,name,user_id,token_hash,created_by,created_at) VALUES(?,?,?,?,?,?)",
+                (link["link_id"], link["name"], user_id, hashlib.sha256(raw.encode()).hexdigest(), link["created_by"], link["created_at"]),
+            )
+            conn.commit()
+        return link, raw
+
+    def list_display_links(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT d.link_id,d.name,d.user_id,u.username,d.created_by,d.created_at,d.last_used_at,d.last_address,"
+                " (SELECT COUNT(*) FROM sessions s WHERE s.display_link_id=d.link_id AND s.expires_at>=?) AS active_sessions"
+                " FROM display_links d JOIN users u ON u.id=d.user_id ORDER BY d.created_at DESC",
+                (int(time.time()),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def revoke_display_link(self, link_id: str) -> bool:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE display_link_id=?", (str(link_id),))
+            deleted = conn.execute("DELETE FROM display_links WHERE link_id=?", (str(link_id),)).rowcount
+            conn.commit()
+        return deleted > 0
+
+    def claim_display_link(self, raw_token: str, ttl_seconds: int, *, user_agent: str = "", client_address: str = ""):
+        token_hash = hashlib.sha256(str(raw_token).encode()).hexdigest()
+        now = int(time.time())
+        with self._lock, self._connect() as conn:
+            link = conn.execute("SELECT link_id,name,user_id FROM display_links WHERE token_hash=?", (token_hash,)).fetchone()
+            if not link:
+                return None
+            user = conn.execute("SELECT * FROM users WHERE id=? AND enabled=1", (link["user_id"],)).fetchone()
+            if not user:
+                return None
+            conn.execute("UPDATE display_links SET last_used_at=?, last_address=? WHERE link_id=?",
+                         (now, str(client_address or "")[:64], link["link_id"]))
+            conn.commit()
+        session = self.create_session(user["id"], ttl_seconds, user_agent=user_agent, client_address=client_address,
+                                      display_link_id=link["link_id"])
+        return session, dict(link), dict(user)
+
     def revoke_session(self, user_id: int, session_id: str) -> bool:
         with self._lock, self._connect() as conn:
             deleted = conn.execute("DELETE FROM sessions WHERE user_id=? AND session_id=?", (user_id, str(session_id))).rowcount
@@ -221,9 +281,9 @@ class AppDB:
         with self._lock, self._connect() as conn:
             if keep_token:
                 keep_hash = hashlib.sha256(keep_token.encode()).hexdigest()
-                deleted = conn.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (user_id, keep_hash)).rowcount
+                deleted = conn.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>? AND display_link_id=''", (user_id, keep_hash)).rowcount
             else:
-                deleted = conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,)).rowcount
+                deleted = conn.execute("DELETE FROM sessions WHERE user_id=? AND display_link_id=''", (user_id,)).rowcount
             conn.commit()
         return deleted
 
@@ -235,7 +295,7 @@ class AppDB:
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 """
-                SELECT u.* FROM sessions s
+                SELECT u.*, s.display_link_id AS display_link_id FROM sessions s
                 JOIN users u ON u.id=s.user_id
                 WHERE s.token_hash=? AND s.expires_at>=? AND u.enabled=1
                 """,
@@ -377,7 +437,7 @@ class AppDB:
                 "UPDATE users SET password_hash=?,must_change_password=?,updated_at=? WHERE id=?",
                 (PH.hash(password), 1 if must_change else 0, now, user_id),
             )
-            conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+            conn.execute("DELETE FROM sessions WHERE user_id=? AND display_link_id=''", (user_id,))
             conn.commit()
 
     def delete_user(self, user_id: int) -> None:

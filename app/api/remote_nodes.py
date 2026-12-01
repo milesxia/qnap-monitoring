@@ -303,6 +303,18 @@ async def file_upload(node_id: str, request: Request, user=Depends(require_role(
         raise HTTPException(status_code=400, detail={"code": "invalid_upload_payload", "message": "The upload payload is invalid"}) from None
 
 
+@router.post("/api/nodes/{node_id}/ssh/diagnose")
+def diagnose_ssh(node_id: str, request: Request, user=Depends(require_role("operator"))):
+    mgr = manager(request)
+    try:
+        result = mgr.diagnose_ssh(node_id)
+        _audit(mgr, user, "ssh.diagnose", node_id, "success", {"code": result.get("code")})
+        return result
+    except RemoteNodeError as exc:
+        _audit(mgr, user, "ssh.diagnose", node_id, "failed", {"error_code": exc.code})
+        _raise(exc)
+
+
 @router.post("/api/nodes/{node_id}/agent/rotate-secret")
 def rotate_agent_secret(node_id: str, request: Request, user=Depends(require_role("admin"))):
     mgr = manager(request)
@@ -429,7 +441,7 @@ async def ssh_terminal(websocket: WebSocket, node_id: str):
     token = websocket.cookies.get("qnap_session")
     db = getattr(websocket.app.state, "app_db", None)
     user = db.user_from_session(token) if db is not None and token else None
-    if not user or user.get("role") != "admin" or user.get("must_change_password"):
+    if not user or user.get("role") != "admin" or user.get("must_change_password") or user.get("display_link_id"):
         await websocket.close(code=4401)
         return
     origin = websocket.headers.get("origin", "")

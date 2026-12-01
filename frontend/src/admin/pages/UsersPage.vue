@@ -20,6 +20,9 @@ const sessions = ref([])
 const sessionsError = ref('')
 const create = reactive({ open: false, username: '', role: 'viewer', password: '', busy: false, error: '' })
 const reset = reactive({ open: false, target: null, password: '', busy: false, error: '' })
+const tab = ref('accounts')
+const displays = reactive({ items: [], loaded: false, error: '' })
+const newDisplay = reactive({ open: false, name: '', user_id: null, busy: false, error: '', url: '' })
 
 const summary = computed(() => {
   if (!isAdmin.value) return '用户与权限'
@@ -165,6 +168,58 @@ async function copyText(text) {
   }
 }
 
+async function loadDisplays() {
+  try {
+    displays.items = (await apiGet('/api/display-links'))?.items || []
+    displays.error = ''
+  } catch (failure) {
+    displays.error = failure.message
+  } finally {
+    displays.loaded = true
+  }
+}
+
+function showTab(key) {
+  tab.value = key
+  if (key === 'displays' && !displays.loaded) loadDisplays()
+}
+
+function openNewDisplay() {
+  const viewer = users.value.find((item) => item.role === 'viewer' && item.enabled)
+  Object.assign(newDisplay, { open: true, name: '', user_id: viewer?.id ?? me.value?.id ?? null, busy: false, error: '', url: '' })
+}
+
+async function submitNewDisplay() {
+  newDisplay.busy = true
+  newDisplay.error = ''
+  try {
+    const result = await apiPost('/api/display-links', { name: newDisplay.name.trim(), user_id: Number(newDisplay.user_id) })
+    newDisplay.url = `${window.location.origin}${result.path}`
+    await loadDisplays()
+  } catch (failure) {
+    newDisplay.error = failure.message
+  } finally {
+    newDisplay.busy = false
+  }
+}
+
+function closeNewDisplay() {
+  newDisplay.open = false
+  newDisplay.url = ''
+}
+
+async function revokeDisplay(item) {
+  const ok = await confirmAction({ title: `吊销展示链接 ${item.name}？`, message: '使用这条链接的屏幕会立即退出展示模式。之后需要重新生成链接才能再次使用。', confirmLabel: '吊销', danger: true })
+  if (!ok) return
+  try {
+    await apiRequest(`/api/display-links/${item.link_id}`, { method: 'DELETE' })
+    notify(`已吊销 ${item.name}`, 'ok')
+  } catch (failure) {
+    notify(`吊销失败：${failure.message}`, 'error')
+  }
+  await loadDisplays()
+}
+
 onMounted(loadUsers)
 </script>
 
@@ -173,14 +228,41 @@ onMounted(loadUsers)
     <section class="page-strip">
       <p class="page-lead">{{ summary }}</p>
       <div v-if="isAdmin" class="admin-actions">
-        <button type="button" class="admin-button primary" @click="openCreate">新建用户</button>
-        <button type="button" class="admin-button" @click="loadUsers">刷新</button>
+        <button v-if="tab === 'accounts'" type="button" class="admin-button primary" @click="openCreate">新建用户</button>
+        <button v-else type="button" class="admin-button primary" @click="openNewDisplay">新建展示链接</button>
+        <button type="button" class="admin-button" @click="tab === 'accounts' ? loadUsers() : loadDisplays()">刷新</button>
       </div>
     </section>
+    <div v-if="isAdmin" class="admin-toolbar">
+      <div class="admin-segmented" role="tablist" aria-label="用户与权限">
+        <button type="button" role="tab" :aria-selected="tab === 'accounts'" @click="showTab('accounts')">账号</button>
+        <button type="button" role="tab" :aria-selected="tab === 'displays'" @click="showTab('displays')">展示链接</button>
+      </div>
+    </div>
     <p v-if="!isAdmin" class="admin-hint">只有管理员可以管理用户。你自己的密码和登录设备可以在看板设置的“我的账号”里管理。</p>
     <p v-if="listError" class="admin-error">{{ listError }}</p>
 
-    <div v-if="isAdmin" class="admin-table-wrap">
+    <template v-if="isAdmin && tab === 'displays'">
+      <p class="admin-hint">展示链接用于墙上的平板或电视：只能在局域网内打开，以只读的查看者身份长期显示看板，不会因为会话过期而掉线。屏幕会显示所绑定账号可见的卡片。</p>
+      <p v-if="displays.error" class="admin-error">{{ displays.error }}</p>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>名称</th><th>绑定账号</th><th class="hide-narrow">在线屏幕</th><th class="hide-narrow">最近使用</th><th><span class="sr-only">操作</span></th></tr></thead>
+          <tbody>
+            <tr v-for="item in displays.items" :key="item.link_id">
+              <td><strong>{{ item.name }}</strong><span class="cell-sub">由 {{ item.created_by || '—' }} 创建于 {{ formatDateTime(item.created_at) }}</span></td>
+              <td>{{ item.username }}</td>
+              <td class="hide-narrow">{{ item.active_sessions }}</td>
+              <td class="hide-narrow">{{ item.last_used_at ? `${formatRelative(item.last_used_at)}，${item.last_address || '未知地址'}` : '尚未使用' }}</td>
+              <td class="cell-actions"><div class="row-actions"><button type="button" class="admin-button small danger" @click="revokeDisplay(item)">吊销</button></div></td>
+            </tr>
+            <tr v-if="displays.loaded && !displays.items.length && !displays.error"><td colspan="5" class="admin-empty">还没有展示链接。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
+
+    <div v-if="isAdmin && tab === 'accounts'" class="admin-table-wrap">
       <table class="admin-table">
         <thead><tr><th>用户名</th><th>状态</th><th>角色</th><th class="hide-narrow">最近登录</th><th class="hide-narrow">创建于</th></tr></thead>
         <tbody>
@@ -241,6 +323,33 @@ onMounted(loadUsers)
         </section>
       </div>
     </aside>
+
+    <AdminDialog :open="newDisplay.open" title="新建展示链接" @close="closeNewDisplay">
+      <template v-if="!newDisplay.url">
+        <p>屏幕会显示所绑定账号可见的卡片，但权限始终是只读的查看者。建议为展示设备单独创建一个查看者账号。</p>
+        <form class="form-grid" @submit.prevent="submitNewDisplay">
+          <label class="form-field wide">名称<input v-model="newDisplay.name" class="admin-input" required maxlength="60" placeholder="例如：客厅电视" /></label>
+          <label class="form-field wide">绑定账号
+            <select v-model="newDisplay.user_id" class="admin-select" required>
+              <option v-for="item in users.filter((entry) => entry.enabled)" :key="item.id" :value="item.id">{{ item.username }}（{{ ROLE_NAMES[item.role] }}）</option>
+            </select>
+          </label>
+          <p v-if="newDisplay.error" class="admin-error wide">{{ newDisplay.error }}</p>
+          <div class="admin-actions admin-dialog-actions wide">
+            <button type="button" class="admin-button" @click="closeNewDisplay">取消</button>
+            <button type="submit" class="admin-button primary" :disabled="newDisplay.busy">{{ newDisplay.busy ? '正在生成' : '生成链接' }}</button>
+          </div>
+        </form>
+      </template>
+      <template v-else>
+        <p>在要常驻展示的设备上，用浏览器打开下面的地址。链接只显示这一次，并且只能在局域网内使用。</p>
+        <pre class="log-view command">{{ newDisplay.url }}</pre>
+        <div class="admin-actions admin-dialog-actions">
+          <button type="button" class="admin-button" @click="copyText(newDisplay.url)">复制链接</button>
+          <button type="button" class="admin-button primary" @click="closeNewDisplay">完成</button>
+        </div>
+      </template>
+    </AdminDialog>
 
     <AdminDialog :open="create.open" title="新建用户" @close="create.open = false">
       <p>新用户首次登录时必须修改密码。请把下面的初始密码告诉对方。</p>
