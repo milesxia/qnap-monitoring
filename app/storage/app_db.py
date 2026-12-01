@@ -89,6 +89,16 @@ class AppDB:
                 );
                 """
             )
+            # Additive migration: public session ids and device details for the
+            # "signed-in devices" list. token_hash never leaves the server.
+            session_columns = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
+            for name, definition in (("session_id", "TEXT NOT NULL DEFAULT ''"),
+                                     ("user_agent", "TEXT NOT NULL DEFAULT ''"),
+                                     ("client_address", "TEXT NOT NULL DEFAULT ''")):
+                if name not in session_columns:
+                    conn.execute(f"ALTER TABLE sessions ADD COLUMN {name} {definition}")
+            conn.execute("UPDATE sessions SET session_id=lower(hex(randomblob(12))) WHERE session_id=''")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_public ON sessions(session_id)")
             now = int(time.time())
             if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
                 conn.execute(
@@ -126,17 +136,62 @@ class AppDB:
             conn.commit()
             return dict(row)
 
-    def create_session(self, user_id: int, ttl_seconds: int) -> str:
+    MAX_SESSIONS_PER_USER = 20
+
+    def create_session(self, user_id: int, ttl_seconds: int, *, user_agent: str = "", client_address: str = "") -> str:
         raw = secrets.token_urlsafe(48)
         token_hash = hashlib.sha256(raw.encode()).hexdigest()
         now = int(time.time())
         with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE user_id=? AND expires_at<?", (user_id, now))
             conn.execute(
-                "INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)",
-                (token_hash, user_id, now, now + ttl_seconds, now),
+                "INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at,session_id,user_agent,client_address)"
+                " VALUES(?,?,?,?,?,?,?,?)",
+                (token_hash, user_id, now, now + ttl_seconds, now, secrets.token_hex(12),
+                 str(user_agent or "")[:300], str(client_address or "")[:64]),
+            )
+            # Keep the newest sessions only, so a leaked password cannot pile up logins.
+            conn.execute(
+                "DELETE FROM sessions WHERE user_id=? AND token_hash NOT IN"
+                " (SELECT token_hash FROM sessions WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?)",
+                (user_id, user_id, self.MAX_SESSIONS_PER_USER),
             )
             conn.commit()
         return raw
+
+    def list_sessions(self, user_id: int, current_token: str | None = None) -> list[dict[str, Any]]:
+        current_hash = hashlib.sha256(current_token.encode()).hexdigest() if current_token else ""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT token_hash,session_id,created_at,expires_at,last_seen_at,user_agent,client_address FROM sessions"
+                " WHERE user_id=? AND expires_at>=? ORDER BY last_seen_at DESC",
+                (user_id, int(time.time())),
+            ).fetchall()
+        return [{
+            "session_id": row["session_id"],
+            "created_at": row["created_at"],
+            "expires_at": row["expires_at"],
+            "last_seen_at": row["last_seen_at"],
+            "user_agent": row["user_agent"],
+            "client_address": row["client_address"],
+            "current": bool(current_hash) and row["token_hash"] == current_hash,
+        } for row in rows]
+
+    def revoke_session(self, user_id: int, session_id: str) -> bool:
+        with self._lock, self._connect() as conn:
+            deleted = conn.execute("DELETE FROM sessions WHERE user_id=? AND session_id=?", (user_id, str(session_id))).rowcount
+            conn.commit()
+        return deleted > 0
+
+    def revoke_sessions(self, user_id: int, keep_token: str | None = None) -> int:
+        with self._lock, self._connect() as conn:
+            if keep_token:
+                keep_hash = hashlib.sha256(keep_token.encode()).hexdigest()
+                deleted = conn.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (user_id, keep_hash)).rowcount
+            else:
+                deleted = conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,)).rowcount
+            conn.commit()
+        return deleted
 
     def user_from_session(self, raw_token: str | None) -> dict[str, Any] | None:
         if not raw_token:

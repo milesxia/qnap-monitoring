@@ -106,7 +106,7 @@ def login(body: LoginBody, request: Request, response: Response):
             raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=f"登录失败次数过多，请在 {describe_wait(locked)} 后再试。", headers={"Retry-After": str(locked)})
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户名或密码错误")
     guard.record_success(username)
-    token = db.create_session(user["id"], settings.session_hours * 3600)
+    token = db.create_session(user["id"], settings.session_hours * 3600, user_agent=request.headers.get("user-agent", ""), client_address=address)
     set_cookie(response, token, request)
     db.audit(user, "login", {"address": address})
     return {"user": public_user(user)}
@@ -164,8 +164,35 @@ def change_password(body: ChangePasswordBody, request: Request, response: Respon
         raise HTTPException(status_code=400, detail="新密码不能与当前密码相同")
     guard.record_success(user["username"])
     db.set_password(user["id"], body.new_password, must_change=False)
-    token = db.create_session(user["id"], settings.session_hours * 3600)
+    token = db.create_session(user["id"], settings.session_hours * 3600, user_agent=request.headers.get("user-agent", ""), client_address=address)
     set_cookie(response, token, request)
     updated = db.get_user(user["id"])
     db.audit(updated, "change_password", {"address": address})
     return {"user": public_user(updated)}
+
+
+@router.get("/sessions")
+def my_sessions(request: Request, user=Depends(current_user)):
+    return {"sessions": request.app.state.app_db.list_sessions(user["id"], request.cookies.get(COOKIE_NAME))}
+
+
+@router.delete("/sessions/{session_id}")
+def revoke_my_session(session_id: str, request: Request, response: Response, user=Depends(current_user)):
+    db = request.app.state.app_db
+    sessions = db.list_sessions(user["id"], request.cookies.get(COOKIE_NAME))
+    target = next((item for item in sessions if item["session_id"] == session_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="会话不存在或已过期")
+    db.revoke_session(user["id"], session_id)
+    if target["current"]:
+        response.delete_cookie(COOKIE_NAME, path="/")
+    db.audit(user, "revoke_session", {"session_id": session_id, "current": target["current"]})
+    return {"ok": True, "signed_out": target["current"]}
+
+
+@router.post("/sessions/revoke-others")
+def revoke_other_sessions(request: Request, user=Depends(current_user)):
+    db = request.app.state.app_db
+    revoked = db.revoke_sessions(user["id"], keep_token=request.cookies.get(COOKIE_NAME))
+    db.audit(user, "revoke_other_sessions", {"revoked": revoked})
+    return {"revoked": revoked}

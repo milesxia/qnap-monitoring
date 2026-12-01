@@ -36,3 +36,32 @@ export function formatRelative(value) {
 export function shortId(value, length = 12) {
   return String(value || '').replace(/^sha256:/, '').slice(0, length)
 }
+
+// Turns a User-Agent string into a short device label such as "iPhone 上的 Safari".
+export function describeAgent(agent) {
+  const ua = String(agent || '')
+  if (!ua) return '未知设备'
+  let browser = '浏览器'
+  if (/Edg\//.test(ua)) browser = 'Edge'
+  else if (/OPR\//.test(ua)) browser = 'Opera'
+  else if (/MicroMessenger/i.test(ua)) browser = '微信'
+  else if (/Firefox\//.test(ua)) browser = 'Firefox'
+  else if (/Chrome\//.test(ua)) browser = 'Chrome'
+  else if (/Safari\//.test(ua)) browser = 'Safari'
+  else if (/curl|python|okhttp|Go-http/i.test(ua)) browser = '脚本或命令行'
+  let os = ''
+  if (/iPhone/.test(ua)) os = 'iPhone'
+  else if (/iPad/.test(ua)) os = 'iPad'
+  else if (/Android/.test(ua)) os = 'Android'
+  else if (/Windows/.test(ua)) os = 'Windows'
+  else if (/Mac OS X|Macintosh/.test(ua)) os = 'macOS'
+  else if (/Linux/.test(ua)) os = 'Linux'
+  return os ? `${os} 上的 ${browser}` : browser
+}
+
+export function strongPassword(length = 16) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+  const bytes = new Uint32Array(length)
+  window.crypto.getRandomValues(bytes)
+  return Array.from(bytes, (value) => alphabet[value % alphabet.length]).join('')
+}

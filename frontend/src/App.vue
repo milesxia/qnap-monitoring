@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import * as echarts from 'echarts'
 import MetricVisual from './components/MetricVisual.vue'
 import MobilePerformanceVisual from './components/MobilePerformanceVisual.vue'
+import MySessions from './components/MySessions.vue'
 import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS } from './dashboardTemplates.js'
 import './dashboardTemplates.css'
 import './mobile.css'
@@ -1570,6 +1571,7 @@ onBeforeUnmount(() => {
         <div v-else-if="settingsSection==='account'" class="settings-stack">
           <section class="panel"><div class="panel-title"><h2>我的账号</h2><span>{{ roleName(user.role) }}</span></div><div class="account-summary"><strong>{{ user.username }}</strong><span>权限：{{ roleName(user.role) }}</span><span v-if="user.must_change_password" class="account-warning">当前密码需要修改</span></div></section>
           <section class="panel"><div class="panel-title"><h2>修改密码</h2></div><div class="form-grid password"><input v-model="passwordForm.current_password" type="password" placeholder="当前密码" /><input v-model="passwordForm.new_password" type="password" placeholder="新密码，至少 10 位" /><button class="primary" @click="changePassword">修改密码</button></div></section>
+          <MySessions @signed-out="user = null" />
           <section class="panel settings-reset-panel"><div><strong>退出当前账号</strong><p class="muted">退出后需要重新输入用户名和密码。</p></div><button type="button" class="danger" @click="logout">退出登录</button></section>
         </div>
 

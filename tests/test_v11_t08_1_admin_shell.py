@@ -83,7 +83,7 @@ class AdminShellContractTests(unittest.TestCase):
 
     def test_module_pages_are_lazy_loaded(self):
         router_js = _read("router.js")
-        for page in ("DockerPage", "NodesPage"):
+        for page in ("DockerPage", "NodesPage", "UsersPage"):
             self.assertIn(f"import('./admin/pages/{page}.vue')", router_js)
 
     def test_host_key_trust_uses_the_fingerprint_seen_on_the_host(self):

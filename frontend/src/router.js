@@ -10,6 +10,7 @@ const AdminModulePending = () => import('./admin/AdminModulePending.vue')
 const MODULE_PAGES = {
   docker: () => import('./admin/pages/DockerPage.vue'),
   nodes: () => import('./admin/pages/NodesPage.vue'),
+  users: () => import('./admin/pages/UsersPage.vue'),
 }
 
 export const routes = [
