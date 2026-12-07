@@ -51,3 +51,10 @@ def update_settings(body: SettingsBody, request: Request, user=Depends(require_r
     request.app.state.app_db.set_setting("device_name", body.device_name.strip())
     request.app.state.app_db.audit(user, "update_settings", {"device_name": body.device_name.strip()})
     return {"device_name": body.device_name.strip()}
+
+
+@router.get("/diagnostics")
+async def diagnostics(request: Request, user=Depends(require_role("operator"))):
+    import asyncio
+    from app.services.system_diagnostics import collect
+    return await asyncio.to_thread(collect)

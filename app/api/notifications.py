@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 from app.auth.dependencies import require_role
 from app.config import settings
-from app.services.notification_manager import EVENT_TYPES, NotificationManager
+from app.services.notification_manager import EVENT_LABELS, EVENT_TYPES, NotificationManager
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
@@ -43,7 +43,9 @@ class EventInput(BaseModel):
 
 @router.get("/channels")
 def list_channels(request: Request, user=Depends(require_role("viewer"))):
-    return {"items": manager(request).store.list_channels()}
+    svc = manager(request)
+    # Recipients and hosts are only shown to admins; secrets are never returned.
+    return {"items": svc.describe_channels() if user.get("role") == "admin" else svc.store.list_channels()}
 
 
 @router.post("/channels")
@@ -61,7 +63,7 @@ def update_channel(channel_id: str, body: ChannelInput, request: Request, user=D
         channel_id = manager(request).save_channel(body.kind, body.name, body.config, body.enabled, channel_id)
         return {"channel_id": channel_id, "secret_saved": True}
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(404 if str(exc) == "channel_not_found" else 422, str(exc))
 
 
 @router.delete("/channels/{channel_id}")
@@ -76,13 +78,13 @@ async def test_channel(channel_id: str, request: Request, user=Depends(require_r
         return await manager(request).test_channel(channel_id)
     except ValueError as exc:
         raise HTTPException(404 if str(exc) == "channel_not_found" else 422, str(exc))
-    except Exception:
-        raise HTTPException(502, "notification_test_failed")
+    except Exception as exc:
+        raise HTTPException(502, getattr(exc, "code", None) or "notification_test_failed")
 
 
 @router.get("/rules")
 def list_rules(request: Request, user=Depends(require_role("viewer"))):
-    return {"event_types": sorted(EVENT_TYPES), "items": manager(request).store.list_rules()}
+    return {"event_types": sorted(EVENT_TYPES), "event_labels": EVENT_LABELS, "items": manager(request).store.list_rules()}
 
 
 @router.put("/rules")

@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import re
+import socket
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -95,27 +100,127 @@ class NotificationManager:
         except (InvalidToken, ValueError, json.JSONDecodeError):
             raise RuntimeError("notification_secret_unavailable")
 
+    # Fields that hold credentials. They are never returned by the API, and an
+    # empty value on update keeps the stored one.
+    SECRET_FIELDS = {
+        "telegram": ("bot_token",),
+        "wecom": ("webhook_url",),
+        "dingtalk": ("webhook_url", "secret"),
+        "feishu": ("webhook_url", "secret"),
+        "email": ("password",),
+    }
+
+    @staticmethod
+    def _https_url(raw: Any, error: str):
+        url = str(raw or "").strip()
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+            raise ValueError(error)
+        return url, parsed
+
     @staticmethod
     def validate_channel(kind: str, name: str, config: dict[str, Any]):
         if kind == "telegram":
-            token = str(config.get("bot_token", ""))
-            chat_id = str(config.get("chat_id", ""))
-            if not re.fullmatch(r"\d{5,15}:[A-Za-z0-9_-]{20,}", token) or not re.fullmatch(r"-?\d{1,20}", chat_id):
+            token = str(config.get("bot_token", "")).strip()
+            chat_id = str(config.get("chat_id", "")).strip()
+            if not re.fullmatch(r"\d{5,15}:[A-Za-z0-9_-]{20,}", token) or not re.fullmatch(r"-?\d{1,20}|@[A-Za-z0-9_]{5,32}", chat_id):
                 raise ValueError("invalid_telegram_config")
-            return {"bot_token": token, "chat_id": chat_id}
+            clean = {"bot_token": token, "chat_id": chat_id}
+            api_base = str(config.get("api_base", "") or "").strip().rstrip("/")
+            if api_base and api_base != DEFAULT_TELEGRAM_API:
+                _, parsed = NotificationManager._https_url(api_base, "invalid_telegram_api_base")
+                if parsed.query:
+                    raise ValueError("invalid_telegram_api_base")
+                clean["api_base"] = api_base
+            return clean
         if kind == "wecom":
-            url = str(config.get("webhook_url", ""))
-            parsed = urllib.parse.urlsplit(url)
-            if parsed.scheme != "https" or parsed.hostname != "qyapi.weixin.qq.com" or parsed.path != "/cgi-bin/webhook/send" or not parsed.query.startswith("key=") or parsed.username or parsed.password:
+            url, parsed = NotificationManager._https_url(config.get("webhook_url"), "invalid_wecom_webhook")
+            if parsed.hostname != "qyapi.weixin.qq.com" or parsed.path != "/cgi-bin/webhook/send" or not parsed.query.startswith("key="):
                 raise ValueError("invalid_wecom_webhook")
             return {"webhook_url": url}
+        if kind == "dingtalk":
+            url, parsed = NotificationManager._https_url(config.get("webhook_url"), "invalid_dingtalk_webhook")
+            if parsed.hostname != "oapi.dingtalk.com" or parsed.path != "/robot/send" or not parsed.query.startswith("access_token="):
+                raise ValueError("invalid_dingtalk_webhook")
+            secret = str(config.get("secret", "") or "").strip()
+            if secret and not re.fullmatch(r"SEC[A-Za-z0-9]{20,128}", secret):
+                raise ValueError("invalid_dingtalk_secret")
+            return {"webhook_url": url, **({"secret": secret} if secret else {})}
+        if kind == "feishu":
+            url, parsed = NotificationManager._https_url(config.get("webhook_url"), "invalid_feishu_webhook")
+            if parsed.hostname not in {"open.feishu.cn", "open.larksuite.com"} or not re.fullmatch(r"/open-apis/bot/v2/hook/[A-Za-z0-9-]{8,64}", parsed.path):
+                raise ValueError("invalid_feishu_webhook")
+            secret = str(config.get("secret", "") or "").strip()
+            if secret and not re.fullmatch(r"[A-Za-z0-9]{8,128}", secret):
+                raise ValueError("invalid_feishu_secret")
+            return {"webhook_url": url, **({"secret": secret} if secret else {})}
+        if kind == "email":
+            host = str(config.get("smtp_host", "")).strip().lower()
+            if not re.fullmatch(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?", host):
+                raise ValueError("invalid_smtp_host")
+            security = str(config.get("security", "ssl")).strip().lower()
+            if security not in {"ssl", "starttls", "none"}:
+                raise ValueError("invalid_smtp_security")
+            try:
+                port = int(config.get("smtp_port") or {"ssl": 465, "starttls": 587, "none": 25}[security])
+            except (TypeError, ValueError):
+                raise ValueError("invalid_smtp_port")
+            if not 1 <= port <= 65535:
+                raise ValueError("invalid_smtp_port")
+            username = str(config.get("username", "") or "").strip()
+            password = str(config.get("password", "") or "")
+            if any(char in username + password for char in "\r\n") or len(username) > 254 or len(password) > 512:
+                raise ValueError("invalid_smtp_credentials")
+            if username and security == "none":
+                # Never send a mail password over an unencrypted connection.
+                raise ValueError("smtp_plaintext_auth_refused")
+            from_addr = str(config.get("from_addr", "")).strip()
+            raw_to = config.get("to_addrs", [])
+            to_addrs = [str(item).strip() for item in (raw_to.split(",") if isinstance(raw_to, str) else raw_to) if str(item).strip()]
+            if not _EMAIL.fullmatch(from_addr) or not to_addrs or len(to_addrs) > 10 or not all(_EMAIL.fullmatch(item) for item in to_addrs):
+                raise ValueError("invalid_email_address")
+            clean = {"smtp_host": host, "smtp_port": port, "security": security, "from_addr": from_addr, "to_addrs": to_addrs}
+            if username:
+                clean["username"] = username
+            if password:
+                clean["password"] = password
+            return clean
         raise ValueError("unsupported_channel")
+
+    @classmethod
+    def public_config(cls, kind: str, config: dict[str, Any]) -> dict[str, Any]:
+        """The editable, non-secret part of a channel, plus which secrets are set."""
+        secrets_ = cls.SECRET_FIELDS.get(kind, ())
+        view = {key: value for key, value in config.items() if key not in secrets_}
+        view.update({f"has_{key}": bool(config.get(key)) for key in secrets_})
+        return view
+
+    def describe_channels(self) -> list[dict[str, Any]]:
+        items = []
+        for row in self.store.list_channels():
+            try:
+                config = self.decrypt(self.store.channel_secret(row["channel_id"]) or "")
+                row["config"] = self.public_config(row["kind"], config)
+            except RuntimeError:
+                row["config"] = None
+            items.append(row)
+        return items
 
     def save_channel(self, kind: str, name: str, config: dict[str, Any], enabled: bool = True, channel_id: str | None = None):
         import uuid
         if not name.strip() or len(name) > 80:
             raise ValueError("invalid_channel_name")
-        clean = self.validate_channel(kind, name, config)
+        merged = dict(config or {})
+        if channel_id:
+            existing = next((row for row in self.store.list_channels() if row["channel_id"] == channel_id), None)
+            if existing is None:
+                raise ValueError("channel_not_found")
+            if existing["kind"] == kind:
+                previous = self.decrypt(self.store.channel_secret(channel_id) or "")
+                for key in self.SECRET_FIELDS.get(kind, ()):
+                    if not str(merged.get(key, "") or "").strip() and previous.get(key):
+                        merged[key] = previous[key]
+        clean = self.validate_channel(kind, name, merged)
         channel_id = channel_id or str(uuid.uuid4())
         self.store.save_channel(channel_id, kind, name.strip(), self.encrypt(clean), enabled)
         return channel_id
@@ -133,7 +238,7 @@ class NotificationManager:
         if not row:
             raise ValueError("channel_not_found")
         config = self.decrypt(encrypted)
-        await self._send(row["kind"], config, "QNAP Monitoring 通知测试：通道配置正常。")
+        await self._send(row["kind"], config, "QNAP Monitoring 通知测试\n通道配置正常，可以接收告警。")
         return {"ok": True}
 
     async def dispatch_pending(self, limit: int = 20):
@@ -156,37 +261,145 @@ class NotificationManager:
 
     @staticmethod
     def _format_message(event_type: str, payload: dict[str, Any]):
-        parts = [f"QNAP Monitoring · {event_type}"]
+        parts = [f"QNAP Monitoring · {EVENT_LABELS.get(event_type, event_type)}"]
         for key, value in payload.items():
-            if key.lower() in {"message", "name", "container", "project", "service", "status", "reason", "image", "job_id", "error_code", "action", "provider_id", "instance_id", "latency_ms"}:
-                parts.append(f"{key}: {str(value)[:500]}")
+            label = PAYLOAD_LABELS.get(str(key).lower())
+            if label:
+                parts.append(f"{label}：{str(value)[:500]}")
         return "\n".join(parts)[:3500]
 
     async def _send(self, kind: str, config: dict[str, Any], message: str):
+        if kind == "email":
+            await asyncio.to_thread(_send_email, config, message)
+            return
         if kind == "telegram":
-            url = "https://api.telegram.org/bot" + config["bot_token"] + "/sendMessage"
-            body = json.dumps({"chat_id": config["chat_id"], "text": message, "disable_web_page_preview": True}).encode()
+            base = config.get("api_base") or DEFAULT_TELEGRAM_API
+            url = base.rstrip("/") + "/bot" + config["bot_token"] + "/sendMessage"
+            body = {"chat_id": config["chat_id"], "text": message, "disable_web_page_preview": True}
         elif kind == "wecom":
             url = config["webhook_url"]
-            body = json.dumps({"msgtype": "text", "text": {"content": message}}).encode()
+            body = {"msgtype": "text", "text": {"content": message}}
+        elif kind == "dingtalk":
+            url = config["webhook_url"]
+            if config.get("secret"):
+                timestamp = str(round(time.time() * 1000))
+                digest = hmac.new(config["secret"].encode(), f"{timestamp}\n{config['secret']}".encode(), hashlib.sha256).digest()
+                url += "&timestamp=" + timestamp + "&sign=" + urllib.parse.quote_plus(base64.b64encode(digest))
+            body = {"msgtype": "text", "text": {"content": message}}
+        elif kind == "feishu":
+            url = config["webhook_url"]
+            body = {"msg_type": "text", "content": {"text": message}}
+            if config.get("secret"):
+                timestamp = str(int(time.time()))
+                digest = hmac.new(f"{timestamp}\n{config['secret']}".encode(), digestmod=hashlib.sha256).digest()
+                body.update(timestamp=timestamp, sign=base64.b64encode(digest).decode())
         else:
-            raise ValueError("unsupported_channel")
-        def send():
-            class NoRedirect(urllib.request.HTTPRedirectHandler):
-                def redirect_request(self, req, fp, code, msg, headers, newurl):
-                    return None
-            opener = urllib.request.build_opener(NoRedirect())
-            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-            with opener.open(req, timeout=8) as response:
-                raw = response.read(65536)
-                if response.status < 200 or response.status >= 300:
-                    raise RuntimeError("notification_http_error")
-                if kind == "wecom":
-                    data = json.loads(raw or b"{}")
-                    if data.get("errcode", 0) != 0:
-                        raise RuntimeError("wecom_rejected")
-                if kind == "telegram":
-                    data = json.loads(raw or b"{}")
-                    if not data.get("ok"):
-                        raise RuntimeError("telegram_rejected")
-        await asyncio.to_thread(send)
+            raise NotificationSendError("unsupported_channel")
+        await asyncio.to_thread(_post_json, kind, url, body)
+
+
+class NotificationSendError(RuntimeError):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+DEFAULT_TELEGRAM_API = "https://api.telegram.org"
+_EMAIL = re.compile(r"[^@\s<>,;\"']{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}")
+
+EVENT_LABELS = {
+    "container.abnormal_stop": "容器异常停止",
+    "container.recovered": "容器已恢复",
+    "container.healthcheck_failed": "容器健康检查失败",
+    "image.update_found": "发现镜像更新",
+    "image.update_success": "镜像更新成功",
+    "image.update_failure": "镜像更新失败",
+    "schedule.success": "定时任务成功",
+    "schedule.failure": "定时任务失败",
+    "agent.online": "Agent 上线",
+    "agent.offline": "Agent 离线",
+    "agent.expiry_warning": "Agent 凭据即将过期",
+    "compose.task_result": "Compose 任务结果",
+    "backup.result": "备份结果",
+    "docker.engine_unavailable": "Docker 引擎不可用",
+    "integration.connection_failed": "集成服务连接失败",
+    "integration.connection_recovered": "集成服务已恢复",
+    "integration.action_failed": "集成操作失败",
+    "integration.action_success": "集成操作成功",
+}
+
+PAYLOAD_LABELS = {
+    "message": "说明", "name": "名称", "container": "容器", "project": "项目", "service": "服务",
+    "status": "状态", "reason": "原因", "image": "镜像", "job_id": "任务", "error_code": "错误码",
+    "action": "操作", "provider_id": "服务类型", "instance_id": "实例", "latency_ms": "延迟（毫秒）",
+}
+
+
+def _post_json(kind: str, url: str, body: dict[str, Any]) -> None:
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect())
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with opener.open(request, timeout=8) as response:
+            raw = response.read(65536)
+    except urllib.error.HTTPError as exc:
+        raise NotificationSendError(f"http_{exc.code}") from None
+    except (TimeoutError, socket.timeout):
+        raise NotificationSendError("timeout") from None
+    except urllib.error.URLError as exc:
+        raise NotificationSendError("timeout" if isinstance(exc.reason, (TimeoutError, socket.timeout)) else "network_error") from None
+    try:
+        data = json.loads(raw or b"{}")
+    except ValueError:
+        raise NotificationSendError("invalid_response") from None
+    if kind == "telegram" and not data.get("ok"):
+        raise NotificationSendError("telegram_rejected")
+    if kind in {"wecom", "dingtalk"} and data.get("errcode", 0) != 0:
+        raise NotificationSendError(f"{kind}_rejected")
+    if kind == "feishu" and data.get("code", data.get("StatusCode", 0)) != 0:
+        raise NotificationSendError("feishu_rejected")
+
+
+def _send_email(config: dict[str, Any], message: str) -> None:
+    import smtplib
+    import ssl
+    from email.message import EmailMessage
+    from email.utils import formatdate, make_msgid
+
+    mail = EmailMessage()
+    mail["Subject"] = message.split("\n", 1)[0][:200]
+    mail["From"] = config["from_addr"]
+    mail["To"] = ", ".join(config["to_addrs"])
+    mail["Date"] = formatdate(localtime=True)
+    mail["Message-ID"] = make_msgid(domain=config["from_addr"].rsplit("@", 1)[-1])
+    mail.set_content(message)
+    context = ssl.create_default_context()
+    host, port, security = config["smtp_host"], int(config["smtp_port"]), config.get("security", "ssl")
+    try:
+        if security == "ssl":
+            client = smtplib.SMTP_SSL(host, port, timeout=10, context=context)
+        else:
+            client = smtplib.SMTP(host, port, timeout=10)
+        with client:
+            if security == "starttls":
+                client.starttls(context=context)
+            if config.get("username"):
+                client.login(config["username"], config.get("password", ""))
+            client.send_message(mail)
+    except smtplib.SMTPAuthenticationError:
+        raise NotificationSendError("smtp_auth_failed") from None
+    except smtplib.SMTPRecipientsRefused:
+        raise NotificationSendError("smtp_recipient_refused") from None
+    except smtplib.SMTPNotSupportedError:
+        raise NotificationSendError("smtp_starttls_unsupported") from None
+    except ssl.SSLError:
+        raise NotificationSendError("smtp_tls_failed") from None
+    except (TimeoutError, socket.timeout):
+        raise NotificationSendError("timeout") from None
+    except smtplib.SMTPException:
+        raise NotificationSendError("smtp_error") from None
+    except OSError:
+        raise NotificationSendError("smtp_connect_failed") from None

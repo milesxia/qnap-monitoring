@@ -37,6 +37,19 @@ def _quiet_until(now: int, quiet_start: str | None, quiet_end: str | None, timez
         return now
 
 
+CHANNEL_KINDS = ("telegram", "wecom", "dingtalk", "feishu", "email")
+
+CHANNEL_TABLE = """CREATE TABLE IF NOT EXISTS notification_channels (
+    channel_id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK(kind IN (%s)),
+    name TEXT NOT NULL,
+    config_encrypted TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+)""" % ",".join("'%s'" % kind for kind in CHANNEL_KINDS)
+
+
 class NotificationStore:
     """Additive notification tables stored in the existing application SQLite DB."""
 
@@ -53,16 +66,21 @@ class NotificationStore:
 
     def initialize(self):
         with self.connect() as db:
+            db.execute(CHANNEL_TABLE)
+            current = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='notification_channels'").fetchone()[0]
+            if any(f"'{kind}'" not in current for kind in CHANNEL_KINDS):
+                # SQLite cannot change a CHECK constraint in place: rebuild the table
+                # in one transaction so a failure leaves the old table untouched.
+                db.executescript(f"""
+                BEGIN;
+                ALTER TABLE notification_channels RENAME TO notification_channels_old;
+                {CHANNEL_TABLE};
+                INSERT INTO notification_channels(channel_id,kind,name,config_encrypted,enabled,created_at,updated_at)
+                  SELECT channel_id,kind,name,config_encrypted,enabled,created_at,updated_at FROM notification_channels_old;
+                DROP TABLE notification_channels_old;
+                COMMIT;
+                """)
             db.executescript("""
-            CREATE TABLE IF NOT EXISTS notification_channels (
-                channel_id TEXT PRIMARY KEY,
-                kind TEXT NOT NULL CHECK(kind IN ('telegram','wecom')),
-                name TEXT NOT NULL,
-                config_encrypted TEXT NOT NULL,
-                enabled INTEGER NOT NULL DEFAULT 1,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
-            );
             CREATE TABLE IF NOT EXISTS notification_rules (
                 rule_id TEXT PRIMARY KEY,
                 event_type TEXT NOT NULL,
