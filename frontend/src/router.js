@@ -11,6 +11,8 @@ const MODULE_PAGES = {
   docker: () => import('./admin/pages/DockerPage.vue'),
   nodes: () => import('./admin/pages/NodesPage.vue'),
   users: () => import('./admin/pages/UsersPage.vue'),
+  notifications: () => import('./admin/pages/NotificationsPage.vue'),
+  system: () => import('./admin/pages/SystemPage.vue'),
 }
 
 export const routes = [

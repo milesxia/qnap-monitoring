@@ -28,6 +28,8 @@ def status(request: Request, user=Depends(current_user)):
         "recording": mode == "full",
         "device_name": request.app.state.app_db.get_setting("device_name", settings.hostname),
         "metrics_db": request.app.state.metrics_db.stats(),
+        "retention_days": settings.retention_days,
+        "raw_retention_hours": settings.raw_retention_hours,
         "legacy_data": {
             "grafana_exists": (settings.data_dir / "grafana").exists(),
             "prometheus_exists": (settings.data_dir / "prometheus").exists(),
