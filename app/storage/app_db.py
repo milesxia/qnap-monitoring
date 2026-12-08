@@ -452,6 +452,22 @@ class AppDB:
             conn.execute("DELETE FROM users WHERE id=?", (user_id,))
             conn.commit()
 
+    def list_audit(self, *, before: int | None = None, limit: int = 100, failures_only: bool = False) -> list[dict[str, Any]]:
+        query = "SELECT id,user_id,username,action,detail,created_at FROM audit_logs WHERE id<?"
+        if failures_only:
+            query += " AND (action LIKE '%_failed' OR action LIKE '%_rejected')"
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(query + " ORDER BY id DESC LIMIT ?", (before or 2**63 - 1, max(1, min(int(limit), 500)))).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["detail"] = json.loads(item["detail"]) if item["detail"].startswith("{") else item["detail"]
+            except ValueError:
+                pass
+            items.append(item)
+        return items
+
     def audit(self, user: dict[str, Any] | None, action: str, detail: dict[str, Any] | str | None = None) -> None:
         if isinstance(detail, dict):
             detail_text = json.dumps(detail, ensure_ascii=False, separators=(",", ":"))

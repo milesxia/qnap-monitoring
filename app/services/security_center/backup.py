@@ -626,6 +626,25 @@ def backup_native(data_dir: Path, password: str, output: Path, *, include_metric
         return result
 
 
+def backup_online(data_dir: Path, password: str, *, include_metrics: bool = False) -> tuple[bytes, dict[str, Any]]:
+    """Create an encrypted archive while the application keeps running.
+
+    Each SQLite file is copied with SQLite's online backup API, so every
+    database is internally consistent; they are captured one after another.
+    The archive has the same format as an offline backup. Restoring stays an
+    offline operation because it replaces the database files.
+    """
+    _password_bytes(password)
+    root = _root(data_dir)
+    _require_clean_journal(root)
+    encrypted, manifest = _collect_archive(root, password, include_metrics=include_metrics)
+    if not any(entry["relative_path"] == "app.db" for entry in manifest["entries"]):
+        _fail("no_application_database", "The primary application database app.db is required for a native backup.")
+    summary = _summary(manifest, hashlib.sha256(encrypted).hexdigest())
+    summary.update({"encrypted_bytes": len(encrypted), "status": "created", "created_online": True})
+    return encrypted, summary
+
+
 def inspect_native(archive: Path, password: str) -> dict[str, Any]:
     with _open_archive(Path(archive), password) as (_, manifest, digest):
         return _summary(manifest, digest)

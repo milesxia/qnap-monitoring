@@ -13,6 +13,7 @@ const MODULE_PAGES = {
   users: () => import('./admin/pages/UsersPage.vue'),
   notifications: () => import('./admin/pages/NotificationsPage.vue'),
   system: () => import('./admin/pages/SystemPage.vue'),
+  security: () => import('./admin/pages/SecurityPage.vue'),
 }
 
 export const routes = [

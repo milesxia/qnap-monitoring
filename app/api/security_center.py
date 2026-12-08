@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import logging
 from typing import Annotated
 from uuid import UUID
@@ -14,7 +15,8 @@ from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
 from app.auth.dependencies import require_role
-from app.services.security_center.backup import BackupError, inventory_native
+from app.auth.dependencies import COOKIE_NAME
+from app.services.security_center.backup import BackupError, backup_online, inventory_native
 from app.services.security_center.common import SecurityError
 from app.services.security_center.middleware import actor_for_user
 from app.services.security_center.runtime import capabilities_for
@@ -75,6 +77,12 @@ class CommitInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     preview_digest: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
     confirmation: str = Field(min_length=1, max_length=96)
+
+
+class BackupInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    password: str = Field(min_length=12, max_length=1024)
+    include_metrics: bool = False
 
 
 def center_for(request: Request, *, imports: bool = False):
@@ -197,3 +205,41 @@ def export_navigation(request: Request, user=Depends(require_role("admin"))):
 @router.get("/backups/inventory")
 def backup_inventory(request: Request, user=Depends(require_role("admin"))):
     return inventory_native(center_for(request).data_dir)
+
+
+@router.post("/backups/download")
+async def download_backup(body: BackupInput, request: Request, user=Depends(require_role("admin"))):
+    """Stream an encrypted backup of the panel's data while it runs."""
+    center = center_for(request)
+    db = request.app.state.app_db
+    # The archive carries every account, credential and encryption key.
+    if not db.session_elevated_until(request.cookies.get(COOKIE_NAME)):
+        raise SecurityError("step_up_required", "Re-enter your password before downloading a backup", 403)
+    lock = getattr(request.app.state, "backup_lock", None)
+    if lock is None:
+        lock = asyncio.Lock()
+        request.app.state.backup_lock = lock
+    if lock.locked():
+        raise SecurityError("backup_busy", "Another backup is being created; try again when it finishes", 409)
+    async with lock:
+        encrypted, summary = await asyncio.to_thread(backup_online, center.data_dir, body.password,
+                                                     include_metrics=body.include_metrics)
+    db.audit(user, "backup_download", {"sha256": summary["sha256"], "bytes": len(encrypted),
+                                        "files": summary["file_count"], "include_metrics": body.include_metrics})
+    stamp = time.strftime("%Y%m%d-%H%M", time.localtime())
+    return Response(content=encrypted, media_type="application/octet-stream", headers={
+        "Content-Disposition": f'attachment; filename="qnap-monitoring-{stamp}.qnbk"',
+        "X-Archive-SHA256": summary["sha256"],
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.get("/account-events")
+def account_events(request: Request, limit: int = Query(100, ge=1, le=500),
+                   before: int | None = Query(None, ge=1, le=9223372036854775807),
+                   failures: bool = Query(False), user=Depends(require_role("admin"))):
+    """Sign-ins, password changes, session and display-link events from app.db."""
+    items = request.app.state.app_db.list_audit(before=before, limit=limit, failures_only=failures)
+    return {"events": items, "next_before": items[-1]["id"] if len(items) == limit else None}
+

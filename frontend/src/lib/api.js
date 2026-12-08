@@ -2,11 +2,12 @@
 // App.vue keeps its own helper until the dashboard is migrated.
 
 export class ApiError extends Error {
-  constructor(message, status, code) {
+  constructor(message, status, code, detail) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.detail = detail
   }
 }
 
@@ -32,7 +33,7 @@ export async function apiRequest(path, options = {}) {
   if (!response.ok) {
     const detail = data ? data.detail : undefined
     const code = detail && typeof detail === 'object' ? detail.code : undefined
-    throw new ApiError(detailMessage(detail, response.status), response.status, code)
+    throw new ApiError(detailMessage(detail, response.status), response.status, code, detail)
   }
   return data
 }
