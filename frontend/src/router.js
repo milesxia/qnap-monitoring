@@ -14,6 +14,7 @@ const MODULE_PAGES = {
   notifications: () => import('./admin/pages/NotificationsPage.vue'),
   system: () => import('./admin/pages/SystemPage.vue'),
   security: () => import('./admin/pages/SecurityPage.vue'),
+  compose: () => import('./admin/pages/ComposePage.vue'),
 }
 
 export const routes = [
