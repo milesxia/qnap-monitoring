@@ -91,7 +91,7 @@ class AdminShellContractTests(unittest.TestCase):
 
     def test_module_pages_are_lazy_loaded(self):
         router_js = _read("router.js")
-        for page in ("DockerPage", "NodesPage", "UsersPage", "NotificationsPage", "SystemPage", "SecurityPage", "ComposePage", "NavigationPage", "IntegrationsPage"):
+        for page in ("DockerPage", "NodesPage", "UsersPage", "NotificationsPage", "SystemPage", "SecurityPage", "ComposePage", "NavigationPage", "IntegrationsPage", "AutomationPage"):
             self.assertIn(f"import('./admin/pages/{page}.vue')", router_js)
 
     def test_host_key_trust_uses_the_fingerprint_seen_on_the_host(self):
@@ -99,6 +99,12 @@ class AdminShellContractTests(unittest.TestCase):
         self.assertIn("verify.typed.trim() === verify.probe.fingerprint", nodes)
         self.assertIn("{ fingerprint: verify.typed.trim() }", nodes)
         self.assertIn("no-copy", nodes)
+
+
+    def test_every_admin_module_has_its_own_page(self):
+        keys = re.findall(r"\{ key: '([a-z]+)'", _read("admin/modules.js"))
+        routed = re.findall(r"^  ([a-z]+): \(\) => import\('./admin/pages/", _read("router.js"), re.M)
+        self.assertEqual(sorted(set(keys) - set(routed)), [])
 
 
 if __name__ == "__main__":
