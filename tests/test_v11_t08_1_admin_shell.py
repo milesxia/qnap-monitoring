@@ -77,13 +77,21 @@ class AdminShellContractTests(unittest.TestCase):
         for file in files:
             calls.update(re.findall(r"[`'\"](/api/[^`'\"\s]*)", file.read_text(encoding="utf-8")))
         self.assertGreater(len(calls), 25)
-        samples = [re.sub(r"\{[^}]+\}", "PARAM", getattr(route, "path", "")) for route in app.router.routes if getattr(route, "path", "").startswith("/api/")]
-        missing = sorted(raw for raw in calls if not any(_client_regex(raw).match(sample) for sample in samples))
+        api_paths = [getattr(route, "path", "") for route in app.router.routes if getattr(route, "path", "").startswith("/api/")]
+        samples = [re.sub(r"\{[^}]+\}", "PARAM", path) for path in api_paths]
+        # A client path may also fill a route parameter with a fixed value (".../builtin/service").
+        route_patterns = [re.compile("^" + re.sub(r"\\\{[^}]+\\\}", "[^/]+", re.escape(path)) + "$") for path in api_paths]
+
+        def known(raw):
+            concrete = re.sub(r"\$\{[^}]+\}", "x", raw.split("?")[0])
+            return any(_client_regex(raw).match(sample) for sample in samples) or any(pattern.match(concrete) for pattern in route_patterns)
+
+        missing = sorted(raw for raw in calls if not known(raw))
         self.assertEqual(missing, [])
 
     def test_module_pages_are_lazy_loaded(self):
         router_js = _read("router.js")
-        for page in ("DockerPage", "NodesPage", "UsersPage", "NotificationsPage", "SystemPage", "SecurityPage", "ComposePage"):
+        for page in ("DockerPage", "NodesPage", "UsersPage", "NotificationsPage", "SystemPage", "SecurityPage", "ComposePage", "NavigationPage"):
             self.assertIn(f"import('./admin/pages/{page}.vue')", router_js)
 
     def test_host_key_trust_uses_the_fingerprint_seen_on_the_host(self):

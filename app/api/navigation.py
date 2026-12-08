@@ -72,6 +72,33 @@ class CardUpdateBody(BaseModel):
     expected_updated_at: int | None = Field(default=None, ge=0)
 
 
+MAX_ALLOWED_USERS = 200
+
+
+def card_visible_to(card: dict[str, Any], user: dict[str, Any]) -> bool:
+    """Admins see every card. A card whose settings list allowed_user_ids is
+    shown only to those users; display screens count as non-admin viewers."""
+    if user.get("role") == "admin" and not user.get("display_link_id"):
+        return True
+    allowed = (card.get("settings") or {}).get("allowed_user_ids") or []
+    return not allowed or user.get("id") in allowed
+
+
+def _normalize_access(values: dict[str, Any]) -> dict[str, Any]:
+    settings_value = values.get("settings")
+    if not isinstance(settings_value, dict) or "allowed_user_ids" not in settings_value:
+        return values
+    raw = settings_value.get("allowed_user_ids") or []
+    if not isinstance(raw, list) or len(raw) > MAX_ALLOWED_USERS or not all(isinstance(item, int) and not isinstance(item, bool) and item > 0 for item in raw):
+        raise HTTPException(status_code=422, detail={"code": "invalid_allowed_users", "message": "allowed_user_ids must be a list of user ids"})
+    cleaned = dict(settings_value)
+    if raw:
+        cleaned["allowed_user_ids"] = sorted(set(raw))
+    else:
+        cleaned.pop("allowed_user_ids", None)
+    return {**values, "settings": cleaned}
+
+
 def _store(request: Request) -> NavigationStore:
     service = getattr(request.app.state, "navigation_store", None)
     if service is None:
@@ -120,7 +147,7 @@ def get_navigation(request: Request, include_hidden: bool = Query(default=False)
     store = _store(request)
     return {
         "groups": _call(store.list_groups, include_hidden),
-        "cards": _call(store.list_cards, include_hidden),
+        "cards": [card for card in _call(store.list_cards, include_hidden) if card_visible_to(card, user)],
     }
 
 
@@ -162,12 +189,12 @@ def list_navigation_cards(
 ):
     if include_hidden and user.get("role") not in {"admin", "operator"}:
         raise HTTPException(status_code=403, detail={"code": "insufficient_permission", "message": "Hidden navigation cards require operator permission"})
-    return {"cards": _call(_store(request).list_cards, include_hidden, group_id)}
+    return {"cards": [card for card in _call(_store(request).list_cards, include_hidden, group_id) if card_visible_to(card, user)]}
 
 
 @router.post("/cards", status_code=201)
 def create_navigation_card(body: CardCreateBody, request: Request, user=Depends(require_role("admin"))):
-    card = _call(_store(request).create_card, _model_values(body, exclude_unset=False))
+    card = _call(_store(request).create_card, _normalize_access(_model_values(body, exclude_unset=False)))
     _audit(request, user, "navigation.card.create", {"card_id": card["card_id"], "card_type": card["card_type"]})
     return {"card": card}
 
@@ -243,7 +270,7 @@ def create_navigation_card_from_container(body: CardFromContainerBody, request: 
 
 @router.patch("/cards/{card_id}")
 def update_navigation_card(card_id: str, body: CardUpdateBody, request: Request, user=Depends(require_role("admin"))):
-    values = _model_values(body, exclude_unset=True)
+    values = _normalize_access(_model_values(body, exclude_unset=True))
     expected_updated_at = values.pop("expected_updated_at", None)
     card = _call(_store(request).update_card, card_id, values, expected_updated_at)
     _audit(request, user, "navigation.card.update", {"card_id": card_id, "fields": sorted(values)})

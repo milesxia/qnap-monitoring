@@ -169,6 +169,14 @@ def refresh_internal_addresses(body: InternalRefreshBody, request: Request, user
 
 @router.get("/cards/{card_id}/resolved-url")
 def resolve_navigation_card_url(card_id: str, request: Request, user=Depends(current_user)):
+    from app.api.navigation import _store as navigation_store, card_visible_to
+    try:
+        card = navigation_store(request).get_card(card_id)
+    except Exception:
+        card = None
+    if card is not None and not card_visible_to(card, user):
+        # Same answer as an unknown card, so restricted cards cannot be probed.
+        raise HTTPException(status_code=404, detail={"code": "card_not_found", "message": "Navigation card was not found"})
     _, _, service = _services(request)
     peer_ip = request.client.host if request.client else None
     forwarded_for = request.headers.get("x-forwarded-for")
