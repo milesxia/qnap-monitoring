@@ -1,0 +1,49 @@
+"""The service desktop is wired into the dashboard and keeps its safety rules."""
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[1] / "frontend" / "src"
+
+
+class ServiceDesktopFrontendTests(unittest.TestCase):
+    def setUp(self):
+        self.app = (SRC / "App.vue").read_text(encoding="utf-8")
+        self.desktop = (SRC / "desktop" / "ServiceDesktop.vue").read_text(encoding="utf-8")
+        self.css = (SRC / "desktop" / "desktop.css").read_text(encoding="utf-8")
+
+    def test_dashboard_has_a_lazy_loaded_desktop_page(self):
+        self.assertIn("defineAsyncComponent(() => import('./desktop/ServiceDesktop.vue'))", self.app)
+        self.assertIn("const MAIN_PAGES = ['dashboard', 'history', 'desktop']", self.app)
+        self.assertIn('<ServiceDesktop v-else-if="page===\'desktop\'"', self.app)
+        self.assertEqual(self.app.count("page='desktop'"), 2, "top bar and phone navigation both link the desktop")
+        self.assertIn("if (data.user?.display) page.value = 'desktop'", self.app)
+
+    def test_layout_is_saved_per_device_with_conflict_detection(self):
+        self.assertIn("/api/layouts/desktop?device=${device.value}", self.desktop)
+        self.assertIn("expected_updated_at: savedAt.value", self.desktop)
+        self.assertIn("layout_conflict", self.desktop)
+        self.assertIn("matchMedia('(max-width: 760px)')", self.desktop)
+
+    def test_display_sessions_never_write(self):
+        self.assertIn("const readOnly = computed(() => Boolean(props.user.display))", self.desktop)
+        self.assertIn("if (readOnly.value) return true", self.desktop)
+        self.assertIn('v-if="!readOnly && cards.length"', self.desktop)
+
+    def test_links_open_safely_in_a_new_tab(self):
+        self.assertIn('target="_blank" rel="noopener noreferrer"', self.desktop)
+
+    def test_display_mode_hides_dashboard_chrome_and_keeps_screen_on(self):
+        self.assertIn("navigator.wakeLock.request('screen')", self.desktop)
+        self.assertIn("requestFullscreen", self.desktop)
+        self.assertIn("body.qm-display-mode .topbar", self.css)
+        self.assertIn("body.qm-display-mode .mobile-bottom-nav", self.css)
+
+    def test_dragging_uses_pointer_events_from_a_grip(self):
+        self.assertIn('@pointerdown.stop.prevent="startDrag($event, item)"', self.desktop)
+        self.assertIn("touch-action: none", self.css)
+
+
+if __name__ == "__main__":
+    unittest.main()

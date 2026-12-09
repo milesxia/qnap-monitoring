@@ -1,16 +1,27 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import * as echarts from 'echarts'
 import MetricVisual from './components/MetricVisual.vue'
 import MobilePerformanceVisual from './components/MobilePerformanceVisual.vue'
 import MySessions from './components/MySessions.vue'
+const ServiceDesktop = defineAsyncComponent(() => import('./desktop/ServiceDesktop.vue'))
 import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS } from './dashboardTemplates.js'
 import './dashboardTemplates.css'
 import './mobile.css'
 import './apple-ui.css'
 
 const user = ref(null)
-const page = ref('dashboard')
+const MAIN_PAGES = ['dashboard', 'history', 'desktop']
+const PAGE_KEY = 'qm.dashboard.page'
+function rememberedPage() {
+  try {
+    const saved = window.localStorage.getItem(PAGE_KEY)
+    return MAIN_PAGES.includes(saved) ? saved : 'dashboard'
+  } catch {
+    return 'dashboard'
+  }
+}
+const page = ref(rememberedPage())
 const loading = ref(true)
 const loginError = ref('')
 const loginForm = reactive({ username: 'qnap', password: '' })
@@ -508,14 +519,14 @@ function chartCssVar(name, fallback) {
 
 function openSettings(section = 'appearance') {
   if (page.value !== 'settings') {
-    settingsReturnPage.value = ['dashboard', 'history'].includes(page.value) ? page.value : 'dashboard'
+    settingsReturnPage.value = MAIN_PAGES.includes(page.value) ? page.value : 'dashboard'
   }
   settingsSection.value = section
   page.value = 'settings'
 }
 
 function closeSettings() {
-  page.value = ['dashboard', 'history'].includes(settingsReturnPage.value) ? settingsReturnPage.value : 'dashboard'
+  page.value = MAIN_PAGES.includes(settingsReturnPage.value) ? settingsReturnPage.value : 'dashboard'
 }
 
 async function api(path, options = {}) {
@@ -544,6 +555,7 @@ async function bootstrap() {
   try {
     const data = await api('/api/auth/me')
     user.value = data.user
+    if (data.user?.display) page.value = 'desktop'
     await loadAppearance()
     await refreshAll()
   } catch {
@@ -1185,6 +1197,9 @@ function historyHasData(group) { return (group || []).some(row => row.points?.le
 
 watch(historyRange, () => { if (page.value === 'history') loadHistoryDashboard() })
 watch(page, async value => {
+  if (MAIN_PAGES.includes(value)) {
+    try { window.localStorage.setItem(PAGE_KEY, value) } catch {}
+  }
   if (value === 'history') await loadHistoryDashboard()
   if (value === 'settings' && settingsSection.value === 'users') await loadUsers()
   if (value === 'dashboard' || value === 'history') {
@@ -1248,6 +1263,7 @@ onBeforeUnmount(() => {
         <div class="top-actions">
           <button type="button" class="top-nav-button" :class="{ active: page==='dashboard' }" @click="page='dashboard'">实时监控</button>
           <button type="button" class="top-nav-button" :class="{ active: page==='history' }" @click="page='history'">历史分析</button>
+          <button type="button" class="top-nav-button" :class="{ active: page==='desktop' }" @click="page='desktop'">服务桌面</button>
           <button v-if="canOperate" type="button" class="top-nav-button" @click="$router.push('/admin')">管理后台</button>
           <!-- ALPHA10_MOBILE_UX_V3: mode control is always visible; RBAC only controls operability. -->
           <div class="top-mode-control" aria-label="Lite / Full 模式切换">
@@ -1486,6 +1502,8 @@ onBeforeUnmount(() => {
         <div class="cards three"><article class="metric-card"><span>数据库</span><strong class="smaller">{{ systemStatus?.metrics_db?.exists ? '已创建' : '尚未创建' }}</strong></article><article class="metric-card"><span>Raw 样本</span><strong class="smaller">{{ systemStatus?.metrics_db?.raw_samples || 0 }}</strong></article><article class="metric-card"><span>数据库大小</span><strong class="smaller">{{ formatBytes(systemStatus?.metrics_db?.size_bytes || 0) }}</strong></article></div>
       </section>
 
+      <ServiceDesktop v-else-if="page==='desktop'" :user="user" @signed-out="user = null" />
+
       <section v-else-if="page==='settings'" class="content settings-page">
         <div class="settings-center-head">
           <button type="button" class="ghost settings-back" @click="closeSettings">← 返回看板</button>
@@ -1586,6 +1604,7 @@ onBeforeUnmount(() => {
     <nav class="mobile-bottom-nav" :class="{ 'has-admin-entry': canOperate }" aria-label="手机端主导航">
       <button type="button" :class="{ active: page==='dashboard' }" @click="page='dashboard'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg></span><span>实时</span></button>
       <button type="button" :class="{ active: page==='history' }" @click="page='history'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M22 19H2"/></svg></span><span>历史</span></button>
+      <button type="button" :class="{ active: page==='desktop' }" @click="page='desktop'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><circle cx="17.5" cy="17.5" r="3.5"/></svg></span><span>桌面</span></button>
       <button v-if="canOperate" type="button" @click="$router.push('/admin')"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span>管理</span></button>
       <button v-if="!user?.display" type="button" :class="{ active: page==='settings' }" @click="openSettings('appearance')"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg></span><span>设置</span></button>
     </nav>

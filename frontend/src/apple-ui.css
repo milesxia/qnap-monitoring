@@ -208,7 +208,7 @@ input:focus, select:focus, textarea:focus {
 .chart, .history-chart, .compact-chart { border-radius: 14px; }
 .echarts-tooltip,
 .echarts-tooltip *,
-[ class*="tooltip" ] { font-variant-numeric: tabular-nums; }
+[class*="tooltip"] { font-variant-numeric: tabular-nums; }
 
 /* Scrollbars should be quiet without hiding the affordance. */
 * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--skin-muted) 45%, transparent) transparent; }

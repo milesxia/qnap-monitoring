@@ -153,7 +153,7 @@
   .pcie-device-stat-grid strong { font-size: 16px; }
   .pcie-chart-capabilities > span { min-height: 40px; padding: 7px 10px; font-size: 13px; }
 
-  .mobile-bottom-nav { position: fixed; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(9px, env(safe-area-inset-bottom, 0px)); z-index: 24; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; padding: 7px; border: 1px solid var(--skin-border); border-radius: 18px; background: color-mix(in srgb, var(--skin-surface-strong) 94%, transparent); box-shadow: var(--skin-shadow); backdrop-filter: blur(max(var(--skin-blur), 14px)); }
+  .mobile-bottom-nav { position: fixed; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(9px, env(safe-area-inset-bottom, 0px)); z-index: 24; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 7px; padding: 7px; border: 1px solid var(--skin-border); border-radius: 18px; background: color-mix(in srgb, var(--skin-surface-strong) 94%, transparent); box-shadow: var(--skin-shadow); backdrop-filter: blur(max(var(--skin-blur), 14px)); }
   .mobile-bottom-nav button { min-width: 0; min-height: 58px; border: 0; border-radius: 12px; color: var(--skin-muted-2); background: transparent; display: grid; place-items: center; align-content: center; gap: 3px; font-size: 14px; line-height: 1.15; }
   .mobile-bottom-nav button.active { color: #fff; background: var(--skin-accent); }
   .mobile-nav-icon { font-size: 20px; }.mobile-bottom-nav button span:last-child { font-size: 13px; font-weight: 800; }
@@ -175,4 +175,4 @@
 }
 
 /* T08.1: operators get a fourth bottom-nav item for the admin shell. */
-.mobile-bottom-nav.has-admin-entry { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mobile-bottom-nav.has-admin-entry { grid-auto-columns: minmax(0, 1fr); }

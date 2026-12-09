@@ -65,3 +65,19 @@ export function strongPassword(length = 16) {
   window.crypto.getRandomValues(bytes)
   return Array.from(bytes, (value) => alphabet[value % alphabet.length]).join('')
 }
+
+// Formats one live integration field ({ value, value_type, unit }) for display.
+export function formatField(field) {
+  const value = field?.value
+  if (value === null || value === undefined || value === '') return '—'
+  if (field.value_type === 'timestamp') return formatRelative(value)
+  if (field.value_type === 'percent') return `${Math.round(Number(value) * 10) / 10}%`
+  if (field.value_type === 'status') return ({ online: '在线', offline: '离线', degraded: '部分异常', unknown: '未知' })[value] || String(value)
+  if (field.value_type === 'number') {
+    if (field.unit === 'B/s') return `${formatBytes(value)}/s`
+    if (field.unit === 's' && Number(value) >= 3600) return Number(value) >= 86400 ? `${Math.floor(value / 86400)} 天` : `${Math.floor(value / 3600)} 小时`
+    const rounded = Math.round(Number(value) * 100) / 100
+    return field.unit && field.unit !== 'ticks' ? `${rounded} ${field.unit}` : String(rounded)
+  }
+  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
