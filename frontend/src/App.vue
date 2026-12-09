@@ -4,7 +4,9 @@ import * as echarts from 'echarts'
 import MetricVisual from './components/MetricVisual.vue'
 import MobilePerformanceVisual from './components/MobilePerformanceVisual.vue'
 import MySessions from './components/MySessions.vue'
+import { reloadTheme, resetTheme } from './theme/runtime.js'
 const ServiceDesktop = defineAsyncComponent(() => import('./desktop/ServiceDesktop.vue'))
+const ThemeEditor = defineAsyncComponent(() => import('./theme/ThemeEditor.vue'))
 import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS } from './dashboardTemplates.js'
 import './dashboardTemplates.css'
 import './mobile.css'
@@ -556,6 +558,7 @@ async function bootstrap() {
     const data = await api('/api/auth/me')
     user.value = data.user
     if (data.user?.display) page.value = 'desktop'
+    reloadTheme()
     await loadAppearance()
     await refreshAll()
   } catch {
@@ -571,6 +574,7 @@ async function login() {
     const data = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(loginForm) })
     user.value = data.user
     loginForm.password = ''
+    reloadTheme()
     await loadAppearance()
     await refreshAll()
   } catch (error) {
@@ -583,6 +587,7 @@ async function logout() {
   user.value = null
   summary.value = null
   page.value = 'dashboard'
+  resetTheme()
 }
 
 async function changePassword() {
@@ -1520,6 +1525,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="settingsSection==='appearance'" class="settings-stack">
+          <ThemeEditor :can-admin="canOperate" />
           <section class="panel">
             <div class="dashboard-template-head">
               <div>

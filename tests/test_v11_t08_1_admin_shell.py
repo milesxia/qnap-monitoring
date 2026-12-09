@@ -73,7 +73,7 @@ class AdminShellContractTests(unittest.TestCase):
 
     def test_every_admin_api_call_maps_to_a_backend_route(self):
         calls = set()
-        files = [path for folder in ("admin", "lib", "desktop") for pattern in ("*.vue", "*.js") for path in (SRC / folder).rglob(pattern)]
+        files = [path for folder in ("admin", "lib", "desktop", "theme") for pattern in ("*.vue", "*.js") for path in (SRC / folder).rglob(pattern)]
         for file in files:
             calls.update(re.findall(r"[`'\"](/api/[^`'\"\s]*)", file.read_text(encoding="utf-8")))
         self.assertGreater(len(calls), 25)

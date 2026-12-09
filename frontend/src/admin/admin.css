@@ -207,3 +207,7 @@ label.admin-button { cursor: pointer; }
 .admin-layout[data-density="compact"] .drawer-section { margin-top: 14px; }
 .admin-layout[data-density="compact"] .admin-nav-link { padding-top: 6px; padding-bottom: 6px; }
 @media (max-width: 560px) { .admin-account .admin-segmented { display: none; } }
+
+/* Theme editor inside the admin drawer: no card of its own. */
+.theme-drawer .theme-editor { padding: 0; border: 0; background: none; backdrop-filter: none; }
+.theme-drawer .te-head h3 { display: none; }

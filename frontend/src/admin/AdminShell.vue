@@ -1,9 +1,10 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { apiGet } from '../lib/api.js'
 import { usePref } from '../lib/prefs.js'
 import { ROLE_NAMES, useSession } from '../lib/session.js'
+import { resetTheme } from '../theme/runtime.js'
 import { ADMIN_GROUPS, moduleByKey } from './modules.js'
 import AdminOverlays from './components/AdminOverlays.vue'
 import './admin.css'
@@ -17,6 +18,8 @@ const density = usePref('qm.admin.density', 'comfortable')
 const collapsed = usePref('qm.admin.sidebarCollapsed', false)
 
 const pageTitle = computed(() => route.meta?.title || '管理后台')
+const ThemeEditor = defineAsyncComponent(() => import('../theme/ThemeEditor.vue'))
+const themeOpen = ref(false)
 const canEnter = computed(() => hasRole('operator'))
 const roleName = computed(() => ROLE_NAMES[user.value?.role] || user.value?.role || '')
 
@@ -39,6 +42,7 @@ async function applySavedSkin() {
 
 async function signOut() {
   await logout()
+  resetTheme()
   router.push('/')
 }
 
@@ -119,10 +123,18 @@ onBeforeUnmount(() => {
               <button type="button" :aria-pressed="density === 'compact'" @click="density = 'compact'">紧凑</button>
             </div>
             <span class="admin-account-name"><strong>{{ user.username }}</strong><small>{{ roleName }}</small></span>
+            <button type="button" class="admin-button" :aria-expanded="themeOpen" @click="themeOpen = !themeOpen">外观</button>
             <button type="button" class="admin-button" @click="signOut">退出登录</button>
           </div>
         </header>
         <main class="admin-content"><RouterView /></main>
+        <aside v-if="themeOpen" class="admin-drawer theme-drawer" role="dialog" aria-label="外观设置">
+          <header>
+            <div class="grow"><h2>外观</h2><span class="cell-sub">主题色、毛玻璃、透明度和壁纸，可以和看板分开设置。</span></div>
+            <button type="button" class="admin-button" @click="themeOpen = false">关闭</button>
+          </header>
+          <div class="drawer-body"><ThemeEditor initial-scope="admin" :can-admin="true" @close="themeOpen = false" /></div>
+        </aside>
       </div>
     </div>
     <AdminOverlays />
