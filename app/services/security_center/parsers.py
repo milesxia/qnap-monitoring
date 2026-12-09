@@ -477,6 +477,11 @@ def inspect_zip(raw: bytes) -> dict:
     return {"entries": [{"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()} for name, data in members], "total_size": sum(len(data) for _, data in members)}
 
 
+SUPPORTED_SOURCES = ("支持的来源：Sun-Panel 配置 JSON、Docker-Panel 备份、Homepage 的 services.yaml / bookmarks.yaml、"
+                     "Dashy 的 conf.yml、Homarr 旧版导出 JSON、Heimdall 导出 JSON 或 app.sqlite、Flame 的 db.sqlite，"
+                     "以及 QNAP Monitoring 自己导出的导航 JSON。")
+
+
 def parse_upload(filename: str, raw: bytes) -> dict:
     """Parse one file into documents for a later multi-file preview.
 
@@ -500,8 +505,14 @@ def parse_upload(filename: str, raw: bytes) -> dict:
             "unsupported_reason": "ZIP 已完成安全读取，但尚无该来源的完整导出结构依据。Sun-Panel V2 分享/完整备份与 Docker-Panel v2.3.0 需对应版本的真实样本；不能按文件名或 database.db 推断兼容。",
             "archive_inventory": inventory,
         }
+    from .dashboards import SQLITE_MAGIC, parse_json_value, parse_sqlite, parse_yaml
+    if raw.startswith(SQLITE_MAGIC):
+        return parse_sqlite(raw, warnings)
     if not raw.lstrip(b"\xef\xbb\xbf \r\n\t").startswith((b"{", b"[")):
-        return {"format": "unknown", "supported": False, "documents": [], "warnings": warnings, "unsupported_reason": "未识别到受支持的导航配置内容。"}
+        parsed = parse_yaml(raw, warnings)
+        if parsed is not None:
+            return parsed
+        return {"format": "unknown", "supported": False, "documents": [], "warnings": warnings, "unsupported_reason": "未识别到受支持的导航配置内容。" + SUPPORTED_SOURCES}
     value = _read_json(raw)
     if isinstance(value, dict) and value.get("app") == "Docker-Panel":
         from .docker_panel import parse_docker_panel
@@ -519,10 +530,13 @@ def parse_upload(filename: str, raw: bytes) -> dict:
             return {"format": "sun-panel.config", "supported": False, "documents": [], "warnings": warnings, "unsupported_reason": "已识别 Sun-Panel 配置标识，但其配置结构版本尚未适配。"}
         document = _sunpanel_document(value, warnings)
         return {"format": "sun-panel.config.v1", "supported": True, "documents": [document], "warnings": warnings}
+    parsed = parse_json_value(value, warnings)
+    if parsed is not None:
+        return parsed
     return {
         "format": "unknown.json",
         "supported": False,
         "documents": [],
         "warnings": warnings,
-        "unsupported_reason": "JSON 缺少受支持的明确格式标识。Docker-Panel v2.3.0 的解析需实际导出格式依据，通用 JSON 不会被自动识别为该产品。",
+        "unsupported_reason": "这个 JSON 文件不是已知的导航配置格式。" + SUPPORTED_SOURCES,
     }

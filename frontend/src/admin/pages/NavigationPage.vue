@@ -8,6 +8,7 @@ import { ROLE_NAMES, useSession } from '../../lib/session.js'
 import { notify } from '../../lib/toast.js'
 import AdminDialog from '../components/AdminDialog.vue'
 import IconPicker from '../components/IconPicker.vue'
+import ImportDrawer from '../components/ImportDrawer.vue'
 
 const UNGROUPED = '__ungrouped__'
 const LIFECYCLE = { pending: ['warn', '待处理'], accepted: ['ok', '已添加'], ignored: ['muted', '已忽略'], suppressed: ['muted', '已屏蔽'] }
@@ -15,6 +16,7 @@ const LIFECYCLE = { pending: ['warn', '待处理'], accepted: ['ok', '已添加'
 const { hasRole } = useSession()
 const isAdmin = computed(() => hasRole('admin'))
 const canOperate = computed(() => hasRole('operator'))
+const importing = ref(false)
 const tab = ref('cards')
 const groups = ref([])
 const cards = ref([])
@@ -271,12 +273,14 @@ onMounted(load)
 
 <template>
   <div class="module-page">
+    <ImportDrawer v-if="importing" @close="importing = false" @imported="load" />
     <section class="page-strip">
       <p class="page-lead">{{ summary }}</p>
       <div class="admin-actions">
         <template v-if="isAdmin && tab === 'cards'">
           <button type="button" class="admin-button primary" @click="openCard()">新建卡片</button>
           <button type="button" class="admin-button" @click="openGroup()">新建分组</button>
+          <button type="button" class="admin-button" @click="importing = true">导入</button>
         </template>
         <button v-if="tab === 'discovery'" type="button" class="admin-button primary" :disabled="discovery.loading" @click="loadCandidates(true)">{{ discovery.loading ? '正在扫描' : '扫描容器' }}</button>
         <button v-else type="button" class="admin-button" @click="load">刷新</button>
