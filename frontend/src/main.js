@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import Root from './Root.vue'
 import router from './router.js'
 import './style.css'
+import './adaptive.css'
 import { initTheme } from './theme/runtime.js'
 import { prepareI18n, startTranslating } from './i18n/index.js'
 

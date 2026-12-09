@@ -1,0 +1,59 @@
+/* Adaptive labels. Controls size to their text in either interface language:
+   a label stays on one line while there is room and wraps neatly when there
+   is not; rows of controls wrap instead of running off the screen; the phone
+   navigation scales its labels to the space it has. ":root" raises these rules
+   above the single-class rules they adjust, whatever the stylesheet order. */
+
+/* Page frame: nothing may make a page wider than the screen. */
+:root .topbar { width: auto; flex-wrap: wrap; }
+:root .top-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; min-width: 0; }
+:root :is(.main, .content, .dashboard-content, .settings-stack, .admin-main, .admin-content, .module-page, .desktop-sections) > * { min-width: 0; }
+:root .content { grid-template-columns: minmax(0, 1fr); }
+:root .panel-title { flex-wrap: wrap; row-gap: 4px; }
+:root .panel-title > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Buttons and tabs: one line when it fits, balanced lines when it does not. */
+:root :is(button, .admin-button, .top-nav-button, .settings-button, .ghost, .primary, .danger, [role="tab"]) {
+  white-space: normal;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  text-wrap: balance;
+  line-height: 1.25;
+}
+
+/* Rows of controls wrap onto another line instead of overflowing. */
+:root :is(.admin-actions, .admin-account, .admin-toolbar, .admin-topbar, .page-strip, .drawer-actions, .row-actions,
+  .desktop-bar, .desktop-actions, .section-moves, .te-actions, .te-row, .te-head, .inspector-row, .imp-file-head,
+  .dashboard-template-card__actions, .dashboard-template-head, .template-preview-actions, .settings-center-head) {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+:root .admin-topbar { row-gap: 8px; }
+:root .admin-account { justify-content: flex-end; row-gap: 6px; }
+
+/* Segmented controls share their width and may wrap. */
+:root :is(.admin-segmented, .te-segmented, .segmented, .lang-switch) { flex-wrap: wrap; max-width: 100%; }
+:root :is(.admin-segmented, .te-segmented, .segmented, .lang-switch) > button { flex: 1 1 auto; min-width: 0; }
+
+/* Status tags, chips, table headers and form labels. */
+:root :is(.tone-label, .chip) { white-space: normal; overflow-wrap: anywhere; }
+:root :is(th, .admin-table th) { white-space: normal; hyphens: auto; }
+:root .te-label { width: auto; min-width: 6.5em; max-width: 12em; }
+
+/* Phone navigation: labels scale to their slot, at most two lines. */
+:root .mobile-bottom-nav button { container-type: inline-size; min-width: 0; }
+:root .mobile-bottom-nav button > span:last-child {
+  max-width: 100%;
+  font-size: clamp(9px, 15cqi, 13px);
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Long words in drawers and dialogs never push them wider. */
+:root :is(.admin-drawer, .admin-dialog, .tile-inspector, .theme-editor) { overflow-wrap: break-word; }

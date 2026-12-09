@@ -46,3 +46,14 @@ class CatalogueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdaptiveLabelTests(unittest.TestCase):
+    def test_adaptive_layer_is_loaded_and_keeps_its_core_rules(self):
+        src = ROOT / "frontend" / "src"
+        self.assertIn("import './adaptive.css'", (src / "main.js").read_text(encoding="utf-8"))
+        css = (src / "adaptive.css").read_text(encoding="utf-8")
+        for rule in ("white-space: normal;", "text-wrap: balance;", "hyphens: auto;", "flex-wrap: wrap;",
+                     "container-type: inline-size;", "font-size: clamp(9px, 15cqi, 13px);", ":root .topbar { width: auto;",
+                     ":root .content { grid-template-columns: minmax(0, 1fr); }"):
+            self.assertIn(rule, css)
