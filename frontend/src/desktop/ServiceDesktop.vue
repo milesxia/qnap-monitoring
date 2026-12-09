@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { ApiError, apiGet, apiRequest } from '../lib/api.js'
 import { formatField, formatRelative } from '../lib/format.js'
 import { iconUrl, onIconError } from '../lib/icons.js'
+import { uiLocale } from '../i18n/index.js'
 import { CAROUSEL_CHOICES, DESKTOP_TEMPLATES, UNGROUPED, buildView, effectiveSize, emptyLayout, mergeLayout, moveItem, pickUrl, shiftItem, shiftSection, templateFor, toggleSection, updateItem } from './layout.js'
 import './desktop.css'
 import './desktopTemplates.css'
@@ -291,7 +292,7 @@ async function requestWakeLock() {
 }
 
 function tick() {
-  display.clock = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  display.clock = new Date().toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
 function restartCarousel() {

@@ -5,6 +5,7 @@ import { apiGet } from '../lib/api.js'
 import { usePref } from '../lib/prefs.js'
 import { ROLE_NAMES, useSession } from '../lib/session.js'
 import { resetTheme } from '../theme/runtime.js'
+import LanguageSwitch from '../components/LanguageSwitch.vue'
 import { ADMIN_GROUPS, moduleByKey } from './modules.js'
 import AdminOverlays from './components/AdminOverlays.vue'
 import './admin.css'
@@ -123,6 +124,7 @@ onBeforeUnmount(() => {
               <button type="button" :aria-pressed="density === 'compact'" @click="density = 'compact'">紧凑</button>
             </div>
             <span class="admin-account-name"><strong>{{ user.username }}</strong><small>{{ roleName }}</small></span>
+            <LanguageSwitch />
             <button type="button" class="admin-button" :aria-expanded="themeOpen" @click="themeOpen = !themeOpen">外观</button>
             <button type="button" class="admin-button" @click="signOut">退出登录</button>
           </div>

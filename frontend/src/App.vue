@@ -5,6 +5,8 @@ import MetricVisual from './components/MetricVisual.vue'
 import MobilePerformanceVisual from './components/MobilePerformanceVisual.vue'
 import MySessions from './components/MySessions.vue'
 import { reloadTheme, resetTheme } from './theme/runtime.js'
+import { localizeChart, uiLocale } from './i18n/index.js'
+import LanguageSwitch from './components/LanguageSwitch.vue'
 const ServiceDesktop = defineAsyncComponent(() => import('./desktop/ServiceDesktop.vue'))
 const ThemeEditor = defineAsyncComponent(() => import('./theme/ThemeEditor.vue'))
 import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS, thumbStyle } from './dashboardTemplates.js'
@@ -933,7 +935,7 @@ function ensureChart(key, el) {
     charts[key] = attached
     return attached
   }
-  if (!charts[key] || charts[key].isDisposed?.()) charts[key] = echarts.init(el)
+  if (!charts[key] || charts[key].isDisposed?.()) charts[key] = localizeChart(echarts.init(el))
   return charts[key]
 }
 
@@ -1126,7 +1128,7 @@ function formatNumber(value, digits = 1) {
 }
 function formatCompact(value) {
   if (value == null || Number.isNaN(Number(value))) return '—'
-  return new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(value))
+  return new Intl.NumberFormat(uiLocale(), { notation: 'compact', maximumFractionDigits: 1 }).format(Number(value))
 }
 function formatBytes(value) {
   if (value == null || Number.isNaN(Number(value))) return '—'
@@ -1256,6 +1258,7 @@ onBeforeUnmount(() => {
       <label>密码<input v-model="loginForm.password" type="password" autocomplete="current-password" autofocus /></label>
       <div v-if="loginError" class="error-box">{{ loginError }}</div>
       <button class="primary" type="submit">登录</button>
+      <LanguageSwitch />
     </form>
   </div>
 
@@ -1526,6 +1529,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="settingsSection==='appearance'" class="settings-stack">
+          <section class="panel language-panel"><div class="panel-title"><h2>界面语言</h2><span>只影响这台设备上的这个浏览器</span></div><LanguageSwitch /></section>
           <ThemeEditor :can-admin="canOperate" />
           <section class="panel">
             <div class="dashboard-template-head">

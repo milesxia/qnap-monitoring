@@ -1,3 +1,4 @@
+import { uiLocale } from '../i18n/index.js'
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB']
 
 export function formatBytes(value) {
@@ -20,7 +21,7 @@ export function toDate(value) {
 
 export function formatDateTime(value) {
   const date = toDate(value)
-  return date ? date.toLocaleString('zh-CN', { hour12: false }) : '—'
+  return date ? date.toLocaleString(uiLocale(), { hour12: false }) : '—'
 }
 
 export function formatRelative(value) {

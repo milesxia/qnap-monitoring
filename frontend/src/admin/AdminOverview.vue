@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { uiLocale } from '../i18n/index.js'
 import { RouterLink } from 'vue-router'
 import { apiGet } from '../lib/api.js'
 import { ADMIN_GROUPS, moduleByKey } from './modules.js'
@@ -45,7 +46,7 @@ function unavailable(result) {
 function clock(value) {
   if (!value) return '—'
   const date = typeof value === 'number' ? new Date(value) : new Date(String(value))
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleTimeString('zh-CN', { hour12: false })
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleTimeString(uiLocale(), { hour12: false })
 }
 
 const builders = {

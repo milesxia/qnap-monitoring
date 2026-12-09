@@ -1,0 +1,207 @@
+// Interface language. Chinese is the source language of every component;
+// the English interface translates what is on screen with the catalogue that
+// scripts/i18n_extract.py builds (source.json) and its translations (en.json).
+// With Chinese selected, nothing here touches the page.
+
+const KEY = 'qm.lang'
+const CJK = /[㐀-鿿]/
+const ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'label']
+const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'NOSCRIPT'])
+
+let language = 'zh'
+let exact = new Map()
+let patterns = []
+let observer = null
+
+export function preferredLanguage() {
+  try {
+    const saved = window.localStorage.getItem(KEY)
+    if (saved === 'zh' || saved === 'en') return saved
+  } catch {
+    // Storage can be unavailable; fall back to the browser language.
+  }
+  const browser = (navigator.languages && navigator.languages[0]) || navigator.language || 'zh'
+  return /^zh\b/i.test(browser) ? 'zh' : 'en'
+}
+
+export function currentLanguage() {
+  return language
+}
+
+export function uiLocale() {
+  return language === 'en' ? 'en-US' : 'zh-CN'
+}
+
+// Switching reloads the page, so every view starts from its source text.
+export function setLanguage(next) {
+  try {
+    window.localStorage.setItem(KEY, next)
+  } catch {
+    return
+  }
+  window.location.reload()
+}
+
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function compileCatalogue(source, english) {
+  exact = new Map()
+  patterns = []
+  for (const { id, zh } of source) {
+    const en = english[id]
+    if (!en) continue
+    if (!/\{\d+\}/.test(zh)) {
+      exact.set(zh, en)
+      continue
+    }
+    const pieces = zh.split(/\{\d+\}/)
+    const anchor = pieces.reduce((longest, piece) => (piece.length > longest.length ? piece : longest), '')
+    patterns.push({ re: new RegExp('^' + pieces.map(escapeRegex).join('(.+?)') + '$'), en, anchor, weight: pieces.join('').length })
+  }
+  // The most specific pattern wins.
+  patterns.sort((a, b) => b.weight - a.weight)
+}
+
+function lookup(core) {
+  const hit = exact.get(core)
+  if (hit !== undefined) return hit
+  for (const pattern of patterns) {
+    if (pattern.anchor && !core.includes(pattern.anchor)) continue
+    const match = pattern.re.exec(core)
+    if (match) {
+      return pattern.en.replace(/\{(\d+)\}/g, (_, index) => {
+        const value = match[Number(index) + 1] ?? ''
+        return (CJK.test(value) && lookup(value)) || value
+      })
+    }
+  }
+  return null
+}
+
+// Translates one piece of interface text; unknown text is returned unchanged.
+export function translate(text) {
+  if (language !== 'en' || typeof text !== 'string' || !CJK.test(text)) return text
+  const core = text.replace(/\s+/g, ' ').trim()
+  const result = lookup(core)
+  if (result === null) return text
+  return text.match(/^\s*/)[0] + result + text.match(/\s*$/)[0]
+}
+
+// Deep copy with every string translated: chart options, whose text is drawn
+// on a canvas the page translation cannot see.
+export function localize(value) {
+  if (language !== 'en') return value
+  if (typeof value === 'string') return translate(value)
+  if (Array.isArray(value)) {
+    // Series data (numbers or [time, value] pairs) carries no text.
+    const first = value[0]
+    if (value.length && typeof first !== 'string' && !(first && typeof first === 'object' && !Array.isArray(first))) return value
+    return value.map(localize)
+  }
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, localize(item)]))
+  }
+  return value
+}
+
+function blocked(element) {
+  return SKIP.has(element.tagName) || element.getAttribute('translate') === 'no' || element.classList.contains('xterm')
+}
+
+function insideBlocked(node) {
+  for (let element = node.nodeType === 1 ? node : node.parentElement; element; element = element.parentElement) {
+    if (blocked(element)) return true
+  }
+  return false
+}
+
+function translateTextNode(node) {
+  const value = node.nodeValue
+  if (!value || !CJK.test(value)) return
+  const next = translate(value)
+  if (next !== value) node.nodeValue = next
+}
+
+function translateAttributes(element) {
+  for (const name of ATTRS) {
+    const value = element.getAttribute(name)
+    if (value && CJK.test(value)) {
+      const next = translate(value)
+      if (next !== value) element.setAttribute(name, next)
+    }
+  }
+}
+
+function translateTree(root) {
+  if (root.nodeType === 3) {
+    translateTextNode(root)
+    return
+  }
+  if (root.nodeType !== 1 || blocked(root)) return
+  translateAttributes(root)
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => (node.nodeType === 1 && blocked(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  })
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeType === 3) translateTextNode(node)
+    else translateAttributes(node)
+  }
+}
+
+function onMutations(records) {
+  for (const record of records) {
+    if (insideBlocked(record.target)) continue
+    if (record.type === 'characterData') translateTextNode(record.target)
+    else if (record.type === 'attributes') translateAttributes(record.target)
+    else record.addedNodes.forEach(translateTree)
+  }
+}
+
+function patchDialogs() {
+  const nativeConfirm = window.confirm.bind(window)
+  const nativeAlert = window.alert.bind(window)
+  const nativePrompt = window.prompt.bind(window)
+  window.confirm = (message) => nativeConfirm(translate(String(message ?? '')))
+  window.alert = (message) => nativeAlert(translate(String(message ?? '')))
+  window.prompt = (message, value) => nativePrompt(translate(String(message ?? '')), value)
+}
+
+// Loads the English catalogue when needed; call before mounting the app.
+export async function prepareI18n() {
+  language = preferredLanguage()
+  document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN'
+  if (language !== 'en') return
+  try {
+    const [source, english] = await Promise.all([import('./source.json'), import('./en.json')])
+    compileCatalogue(source.default, english.default)
+    patchDialogs()
+  } catch {
+    language = 'zh'
+    document.documentElement.lang = 'zh-CN'
+  }
+}
+
+// Translates the page as it renders; text that appears later is translated
+// before the browser paints it.
+export function startTranslating() {
+  if (language !== 'en' || observer) return
+  translateTree(document.documentElement)
+  observer = new MutationObserver(onMutations)
+  observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS })
+}
+
+// Charts draw text on a canvas: translate each option as it is set.
+export function localizeChart(chart) {
+  if (language !== 'en' || !chart || chart.__qmLocalized) return chart
+  const setOption = chart.setOption.bind(chart)
+  chart.setOption = (option, ...rest) => setOption(localize(option), ...rest)
+  chart.__qmLocalized = true
+  return chart
+}
+
+// For tests: switch language without a page.
+export function useLanguageForTests(next) {
+  language = next
+}
