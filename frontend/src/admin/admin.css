@@ -180,3 +180,30 @@
 .link-button { padding: 0; border: 0; background: none; color: var(--skin-accent); font: inherit; font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .link-button:hover { text-decoration: underline; text-underline-offset: 3px; }
 label.admin-button { cursor: pointer; }
+
+/* Admin preferences: collapsible sidebar and compact density (per browser). */
+.admin-brand-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.admin-collapse { flex: none; width: 28px; height: 28px; border: 1px solid var(--skin-border-soft); border-radius: 8px; background: transparent; color: var(--skin-muted); font-size: 14px; line-height: 1; }
+.admin-collapse:hover { background: var(--skin-nav-active); color: var(--skin-text); }
+.admin-nav-initial { display: none; }
+.admin-layout { transition: grid-template-columns .18s ease; }
+@media (min-width: 861px) {
+  .admin-layout.collapsed { grid-template-columns: 64px minmax(0, 1fr); }
+  .admin-layout.collapsed .admin-sidebar { padding: 20px 8px; align-items: center; }
+  .admin-layout.collapsed .admin-label, .admin-layout.collapsed .admin-nav-group h2 { display: none; }
+  .admin-layout.collapsed .admin-brand-row { flex-direction: column; }
+  .admin-layout.collapsed .admin-brand { padding: 2px 0; }
+  .admin-layout.collapsed .admin-nav-link { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; }
+  .admin-layout.collapsed .admin-nav-initial { display: inline; font-weight: 600; }
+  .admin-layout.collapsed .admin-nav-link.active { box-shadow: inset 0 0 0 1px var(--skin-accent); }
+}
+@media (max-width: 860px) { .admin-collapse { display: none; } }
+.admin-layout[data-density="compact"] .admin-content { padding-top: 18px; padding-bottom: 36px; }
+.admin-layout[data-density="compact"] .admin-table th { padding: 6px 8px; }
+.admin-layout[data-density="compact"] .admin-table td { padding: 6px 8px; }
+.admin-layout[data-density="compact"] .remote-list li { padding: 6px 0; }
+.admin-layout[data-density="compact"] .ledger-row { padding: 8px 6px; }
+.admin-layout[data-density="compact"] .page-strip { padding-bottom: 12px; margin-bottom: 12px; }
+.admin-layout[data-density="compact"] .drawer-section { margin-top: 14px; }
+.admin-layout[data-density="compact"] .admin-nav-link { padding-top: 6px; padding-bottom: 6px; }
+@media (max-width: 560px) { .admin-account .admin-segmented { display: none; } }

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, watchEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { apiGet } from '../lib/api.js'
+import { usePref } from '../lib/prefs.js'
 import { ROLE_NAMES, useSession } from '../lib/session.js'
 import { ADMIN_GROUPS, moduleByKey } from './modules.js'
 import AdminOverlays from './components/AdminOverlays.vue'
@@ -12,6 +13,8 @@ const route = useRoute()
 const router = useRouter()
 const { user, status, error, load, logout, hasRole } = useSession()
 const originalTitle = document.title
+const density = usePref('qm.admin.density', 'comfortable')
+const collapsed = usePref('qm.admin.sidebarCollapsed', false)
 
 const pageTitle = computed(() => route.meta?.title || '管理后台')
 const canEnter = computed(() => hasRole('operator'))
@@ -90,24 +93,31 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <div v-else class="admin-layout">
+    <div v-else class="admin-layout" :class="{ collapsed }" :data-density="density">
       <aside class="admin-sidebar">
-        <RouterLink to="/admin" class="admin-brand"><span class="brand-mark small">QM</span><span>管理后台</span></RouterLink>
+        <div class="admin-brand-row">
+          <RouterLink to="/admin" class="admin-brand"><span class="brand-mark small">QM</span><span class="admin-label">管理后台</span></RouterLink>
+          <button type="button" class="admin-collapse" :aria-label="collapsed ? '展开侧栏' : '收起侧栏'" :aria-expanded="!collapsed" @click="collapsed = !collapsed">{{ collapsed ? '»' : '«' }}</button>
+        </div>
         <nav aria-label="管理后台">
           <div class="admin-nav-group">
-            <RouterLink to="/admin" class="admin-nav-link" active-class="" exact-active-class="active">概览</RouterLink>
+            <RouterLink to="/admin" class="admin-nav-link" active-class="" exact-active-class="active" title="概览"><span class="admin-nav-initial" aria-hidden="true">概</span><span class="admin-label">概览</span></RouterLink>
           </div>
           <div v-for="group in ADMIN_GROUPS" :key="group.title" class="admin-nav-group">
             <h2>{{ group.title }}</h2>
-            <RouterLink v-for="key in group.items" :key="key" :to="`/admin/${moduleByKey[key].path}`" class="admin-nav-link" active-class="active">{{ moduleByKey[key].title }}</RouterLink>
+            <RouterLink v-for="key in group.items" :key="key" :to="`/admin/${moduleByKey[key].path}`" class="admin-nav-link" active-class="active" :title="moduleByKey[key].title"><span class="admin-nav-initial" aria-hidden="true">{{ moduleByKey[key].title.slice(0, 1) }}</span><span class="admin-label">{{ moduleByKey[key].title }}</span></RouterLink>
           </div>
         </nav>
-        <div class="admin-sidebar-foot"><RouterLink to="/" class="admin-nav-link">返回看板</RouterLink></div>
+        <div class="admin-sidebar-foot"><RouterLink to="/" class="admin-nav-link" title="返回看板"><span class="admin-nav-initial" aria-hidden="true">←</span><span class="admin-label">返回看板</span></RouterLink></div>
       </aside>
       <div class="admin-main">
         <header class="admin-topbar">
           <h1>{{ pageTitle }}</h1>
           <div class="admin-account">
+            <div class="admin-segmented" role="group" aria-label="信息密度">
+              <button type="button" :aria-pressed="density === 'comfortable'" @click="density = 'comfortable'">舒适</button>
+              <button type="button" :aria-pressed="density === 'compact'" @click="density = 'compact'">紧凑</button>
+            </div>
             <span class="admin-account-name"><strong>{{ user.username }}</strong><small>{{ roleName }}</small></span>
             <button type="button" class="admin-button" @click="signOut">退出登录</button>
           </div>
