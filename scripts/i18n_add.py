@@ -31,7 +31,7 @@ def main() -> int:
         if sorted(re.findall(r"\{\d+\}", source[key])) != sorted(re.findall(r"\{\d+\}", text)):
             errors.append(f"line {number}: placeholders differ for {key}: {source[key]!r} -> {text!r}")
             continue
-        if not text or re.search(r"[㐀-鿿]", text) and source[key] not in ("中文",):
+        if not text or (re.search(r"[\u3400-\u9fff]", text) and text != source[key]):
             errors.append(f"line {number}: translation for {key} is empty or still Chinese")
             continue
         english[key] = text
