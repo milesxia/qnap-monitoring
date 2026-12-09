@@ -58,7 +58,10 @@ export function compileCatalogue(source, english) {
     }
     const pieces = zh.split(/\{\d+\}/)
     const anchor = pieces.reduce((longest, piece) => (piece.length > longest.length ? piece : longest), '')
-    patterns.push({ re: new RegExp('^' + pieces.map(escapeRegex).join('(.+?)') + '$'), en, anchor, weight: pieces.join('').length })
+    const cjk = (pieces.join('').match(/[\u3400-\u9fff]/g) || []).length
+    // "{0} 个{1}" would match almost any sentence: too generic to be safe.
+    if (cjk < 2 && !pieces[0] && !pieces[pieces.length - 1]) continue
+    patterns.push({ re: new RegExp('^' + pieces.map(escapeRegex).join('(.*?)') + '$'), en, anchor, weight: pieces.join('').length, cjk })
   }
   // The most specific pattern wins.
   patterns.sort((a, b) => b.weight - a.weight)
@@ -70,21 +73,52 @@ function lookup(core) {
   for (const pattern of patterns) {
     if (pattern.anchor && !core.includes(pattern.anchor)) continue
     const match = pattern.re.exec(core)
-    if (match) {
-      return pattern.en.replace(/\{(\d+)\}/g, (_, index) => {
-        const value = match[Number(index) + 1] ?? ''
-        return (CJK.test(value) && lookup(value)) || value
-      })
+    if (!match) continue
+    const values = match.slice(1).map((value) => {
+      if (!CJK.test(value)) return value
+      const translated = lookup(value)
+      // Untranslatable Chinese inside a short pattern means the pattern
+      // matched the wrong thing; a specific one may carry user data (names).
+      return translated ?? (pattern.cjk >= 4 ? value : null)
+    })
+    if (values.every((value) => value !== null)) {
+      return pattern.en.replace(/\{(\d+)\}/g, (_, index) => values[Number(index)] ?? '')
     }
   }
   return null
+}
+
+const PUNCTUATION = { '。': '.', '！': '!', '？': '?', '，': ',', '；': ';' }
+
+// Text that is not catalogued as a whole is often several catalogued parts
+// joined: sentences (an error plus advice), clauses, or a label and a status.
+// Every Chinese part must translate, or the text is left as it is.
+function lookupParts(core, splitter, joiner) {
+  // No lookbehind: older Safari (wall tablets) cannot parse it.
+  const parts = (core.match(splitter) || []).map((part) => part.trim()).filter(Boolean)
+  if (parts.length < 2) return null
+  const translated = parts.map((part) => {
+    const mark = PUNCTUATION[part.slice(-1)]
+    const body = mark ? part.slice(0, -1).trim() : part
+    if (!CJK.test(body)) return body + (mark || '')
+    const result = lookup(body + (mark && mark !== ',' && mark !== ';' ? part.slice(-1) : '')) ?? lookup(body)
+    if (result === null) return null
+    return /[.!?]$/.test(result) || !mark ? result : result + mark
+  })
+  return translated.every((part) => part !== null) ? translated.join(joiner) : null
+}
+
+function lookupSentences(core) {
+  return lookupParts(core, /[^。！？]+[。！？]?/g, ' ')
+    ?? lookupParts(core, /[^。！？，；]+[。！？，；]?/g, ' ')
+    ?? lookupParts(core, /\S+/g, ' ')
 }
 
 // Translates one piece of interface text; unknown text is returned unchanged.
 export function translate(text) {
   if (language !== 'en' || typeof text !== 'string' || !CJK.test(text)) return text
   const core = text.replace(/\s+/g, ' ').trim()
-  const result = lookup(core)
+  const result = lookup(core) ?? lookupSentences(core)
   if (result === null) return text
   return text.match(/^\s*/)[0] + result + text.match(/\s*$/)[0]
 }

@@ -198,6 +198,11 @@ def collect() -> dict[str, set[str]]:
             lex_js(script, collector, rel)
     for path in sorted(BACKEND.rglob("*.py")):
         lex_python(path.read_text(encoding="utf-8"), collector, str(path.relative_to(ROOT)))
+    # Built-in icon titles are shown in the icon picker (aliases are search keys only).
+    catalog = BACKEND / "assets" / "navigation-icons" / "catalog.json"
+    for icon in json.loads(catalog.read_text(encoding="utf-8")).get("icons", []):
+        if isinstance(icon.get("title"), str):
+            collector.add(icon["title"], str(catalog.relative_to(ROOT)))
     return collector.found
 
 

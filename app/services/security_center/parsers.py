@@ -477,9 +477,7 @@ def inspect_zip(raw: bytes) -> dict:
     return {"entries": [{"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()} for name, data in members], "total_size": sum(len(data) for _, data in members)}
 
 
-SUPPORTED_SOURCES = ("支持的来源：Sun-Panel 配置 JSON、Docker-Panel 备份、Homepage 的 services.yaml / bookmarks.yaml、"
-                     "Dashy 的 conf.yml、Homarr 旧版导出 JSON、Heimdall 导出 JSON 或 app.sqlite、Flame 的 db.sqlite，"
-                     "以及 QNAP Monitoring 自己导出的导航 JSON。")
+SUPPORTED_SOURCES = "支持的来源：Sun-Panel 配置 JSON、Docker-Panel 备份、Homepage 的 services.yaml / bookmarks.yaml、Dashy 的 conf.yml、Homarr 旧版导出 JSON、Heimdall 导出 JSON 或 app.sqlite、Flame 的 db.sqlite，以及 QNAP Monitoring 自己导出的导航 JSON。"
 
 
 def parse_upload(filename: str, raw: bytes) -> dict:
