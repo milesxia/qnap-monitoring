@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import auth, dashboard, docker, history, system, users, compose
 from app.api import notifications as notification_api
 from app.api import integrations as integrations_api
+from app.api import appearance as appearance_api
 from app.api import security_center as security_center_api
 from app.collectors.manager import CollectorManager
 from app.config import settings
@@ -130,8 +131,9 @@ async def security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "same-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    # API answers are never cached unless a route opts in (icons, wallpapers).
     if request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 
@@ -151,6 +153,7 @@ from app.api import display as display_api  # noqa: E402
 app.include_router(display_api.router)
 from app.api import desktop as desktop_api  # noqa: E402
 app.include_router(desktop_api.router)
+app.include_router(appearance_api.router)
 app.include_router(notification_api.router)
 app.include_router(integrations_api.router)
 app.include_router(security_center_api.router)

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from app.services.theme import normalize_theme
 from pydantic import BaseModel, Field
 
 from app.auth.dependencies import COOKIE_NAME, current_user
@@ -136,6 +137,10 @@ def appearance_preferences(request: Request, user=Depends(current_user)):
 @router.put("/appearance")
 def update_appearance_preferences(body: AppearancePreferencesBody, request: Request, user=Depends(current_user)):
     cleaned = normalize_appearance_preferences(body.preferences)
+    # The theme (accent, wallpaper) is saved through its own endpoint and kept here.
+    stored = request.app.state.app_db.get_user_preferences(user["id"]).get("preferences") or {}
+    if isinstance(stored.get("theme"), dict):
+        cleaned["theme"] = normalize_theme(stored["theme"])
     try:
         result = request.app.state.app_db.set_user_preferences(user["id"], cleaned)
     except ValueError as exc:
