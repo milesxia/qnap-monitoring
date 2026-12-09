@@ -19,9 +19,10 @@ const tab = ref('cards')
 const groups = ref([])
 const cards = ref([])
 const users = ref([])
+const instances = ref([])
 const loaded = ref(false)
 const error = ref('')
-const form = reactive({ open: false, card: null, candidate: null, title: '', group_id: '', internal_url: '', external_url: '', icon_ref: '', hidden: false, restricted: false, allowed: [], busy: false, error: '' })
+const form = reactive({ open: false, card: null, candidate: null, title: '', group_id: '', internal_url: '', external_url: '', icon_ref: '', hidden: false, restricted: false, allowed: [], instance_id: '', busy: false, error: '' })
 const groupForm = reactive({ open: false, group: null, name: '', busy: false, error: '' })
 const discovery = reactive({ items: [], filter: 'pending', loading: false, loaded: false, error: '', note: '' })
 
@@ -72,6 +73,13 @@ async function load() {
       users.value = []
     }
   }
+  if (isAdmin.value && !instances.value.length) {
+    try {
+      instances.value = (await apiGet('/api/integrations/instances'))?.items || []
+    } catch {
+      instances.value = []
+    }
+  }
 }
 
 function openCard(card = null, candidate = null, groupId = '') {
@@ -86,6 +94,7 @@ function openCard(card = null, candidate = null, groupId = '') {
     hidden: Boolean(card?.hidden),
     restricted: allowed.length > 0,
     allowed,
+    instance_id: card?.settings?.integration_instance_id || '',
   })
   if (candidate && !form.group_id && candidate.group_name) {
     form.group_id = groups.value.find((group) => group.name.toLowerCase() === candidate.group_name.toLowerCase())?.group_id || ''
@@ -112,14 +121,14 @@ async function submitCard() {
     hidden: form.hidden,
   }
   // settings is replaced as a whole on update, so carry the existing keys.
-  const settings = { ...(form.card?.settings || {}), allowed_user_ids: form.restricted ? form.allowed : [] }
+  const settings = { ...(form.card?.settings || {}), allowed_user_ids: form.restricted ? form.allowed : [], integration_instance_id: form.instance_id || '' }
   try {
     if (form.card) {
       await apiRequest(`/api/navigation/cards/${form.card.card_id}`, { method: 'PATCH', body: { ...fields, settings, expected_updated_at: form.card.updated_at } })
     } else if (form.candidate) {
       const result = await apiPost(`/api/navigation/discovery-state/candidates/${form.candidate.candidate_id}/accept`, { ...fields, manual_lock: true })
-      if (form.restricted && result?.card) {
-        await apiRequest(`/api/navigation/cards/${result.card.card_id}`, { method: 'PATCH', body: { settings: { ...(result.card.settings || {}), allowed_user_ids: form.allowed } } })
+      if ((form.restricted || form.instance_id) && result?.card) {
+        await apiRequest(`/api/navigation/cards/${result.card.card_id}`, { method: 'PATCH', body: { settings: { ...(result.card.settings || {}), ...settings } } })
       }
       loadCandidates()
     } else {
@@ -364,6 +373,13 @@ onMounted(load)
         <label class="form-field">内网地址<input v-model="form.internal_url" class="admin-input" type="url" placeholder="http://192.168.1.10:8096" /></label>
         <label class="form-field">外网地址<input v-model="form.external_url" class="admin-input" type="url" placeholder="https://media.example.com" /></label>
         <p class="admin-hint wide">在家里访问时打开内网地址，在外面访问时打开外网地址；只填一个时都用这一个。</p>
+        <label class="form-field wide">实时数据来源
+          <select v-model="form.instance_id" class="admin-select">
+            <option value="">不显示实时数据</option>
+            <option v-for="item in instances" :key="item.instance_id" :value="item.instance_id">{{ item.name }}</option>
+          </select>
+          <span class="cell-sub">关联集成中心里的服务后，服务桌面上的这张卡片会显示它的状态和关键数据，例如下载速度、正在播放的内容。</span>
+        </label>
         <div class="form-field wide">图标<IconPicker v-model="form.icon_ref" :suggestion="form.external_url || form.internal_url" /></div>
         <div class="form-field wide">
           <span>谁能看到</span>
