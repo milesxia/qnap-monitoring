@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { UNGROUPED, buildView, mergeLayout, moveItem, pickUrl, shiftItem, shiftSection, updateItem } from '../src/desktop/layout.js'
+import { DESKTOP_TEMPLATES, UNGROUPED, buildView, effectiveSize, mergeLayout, moveItem, pickUrl, shiftItem, shiftSection, templateFor, updateItem } from '../src/desktop/layout.js'
 
 const groups = [{ group_id: 'g-media', name: '影音', sort_order: 0 }, { group_id: 'g-dl', name: '下载', sort_order: 10 }]
 const cards = [
@@ -67,4 +67,21 @@ test('the internal address is used only from a home network', () => {
   for (const host of ['panel.example.com', '172.32.0.1', '8.8.8.8']) assert.equal(pickUrl(card, host), card.external_url, host)
   assert.equal(pickUrl({ internal_url: 'http://x' }, 'panel.example.com'), 'http://x')
   assert.equal(pickUrl({}, 'nas.local'), '')
+})
+
+test('desktop templates: ten layouts, kept per saved layout, unknown ones fall back', () => {
+  assert.deepEqual(DESKTOP_TEMPLATES.map((t) => t.id), ['s01', 's02', 's03', 's04', 's05', 's06', 's07', 's08', 's09', 's10'])
+  assert.equal(mergeLayout(null, groups, cards).template, 's01')
+  assert.equal(mergeLayout({ template: 's04' }, groups, cards).template, 's04')
+  assert.equal(mergeLayout({ template: 'x99' }, groups, cards).template, 's01')
+  assert.equal(templateFor({ template: 'nope' }).id, 's01')
+})
+
+test('templates with a fixed size override each tile, others keep the own size', () => {
+  const item = { id: 'jf', size: 'l' }
+  assert.equal(effectiveSize({ template: 's01' }, item), 'l')
+  assert.equal(effectiveSize({ template: 's03' }, item), 'l')
+  assert.equal(effectiveSize({ template: 's02' }, item), 's')
+  assert.equal(effectiveSize({ template: 's04' }, item), 'm')
+  assert.equal(effectiveSize({ template: 's09' }, { id: 'x', size: 's' }), 'l')
 })

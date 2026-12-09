@@ -47,3 +47,18 @@ class ServiceDesktopFrontendTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LayoutTemplateWiringTests(unittest.TestCase):
+    def test_layout_only_templates_keep_the_skin(self):
+        app = (SRC / "App.vue").read_text(encoding="utf-8")
+        self.assertEqual(app.count("if (template.skin) skin.value = template.skin"), 2, "apply and preview")
+        self.assertIn("(Boolean(base.skin) && skin.value !== base.skin)", app)
+        self.assertIn("import './dashboardLayouts.css'", app)
+        self.assertIn(':style="thumbStyle(item.thumb?.[n - 1])"', app)
+
+    def test_desktop_template_is_part_of_the_saved_layout(self):
+        desktop = (SRC / "desktop" / "ServiceDesktop.vue").read_text(encoding="utf-8")
+        self.assertIn(':data-template="template.id"', desktop)
+        self.assertIn("layout.value = { ...layout.value, template: id }", desktop)
+        self.assertIn("effectiveSize(layout.value, item)", desktop)

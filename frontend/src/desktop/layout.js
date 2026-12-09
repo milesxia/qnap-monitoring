@@ -6,8 +6,33 @@ export const UNGROUPED = '__ungrouped__'
 export const SIZES = ['s', 'm', 'l', 'w']
 export const CAROUSEL_CHOICES = [0, 10, 20, 30, 60]
 
+// S series: layout-only templates for the service desktop. `size` makes every
+// tile use one size (null keeps each tile's own); `fields` caps live fields.
+export const DESKTOP_TEMPLATES = [
+  { id: 's01', name: '标准磁贴', description: '方形磁贴，每张卡片可以单独调大小，中大卡显示实时数据。', size: null },
+  { id: 's02', name: '紧凑图标', description: '像手机主屏的小图标网格，只有图标和名称，服务多时最省地方。', size: 's' },
+  { id: 's03', name: '大卡片', description: '更大的磁贴和图标，大小仍可单独调整，适合服务不多的时候。', size: null },
+  { id: 's04', name: '单列列表', description: '每个服务一行：图标、名称、状态和两项实时数据。', size: 'm', fields: 2 },
+  { id: 's05', name: '多列列表', description: '紧凑的多列列表，每行一项实时数据，适合服务很多的时候。', size: 'm', fields: 1 },
+  { id: 's06', name: '分组面板', description: '每个分组装进一个面板，面板像瀑布流一样排列。', size: 's' },
+  { id: 's07', name: '分组并列', description: '分组横向并排成列，每列是一份服务清单，一屏看到所有分组。', size: 'm', fields: 0 },
+  { id: 's08', name: '居中启动器', description: '居中的大图标启动页，留白多，适合设为浏览器首页。', size: 's' },
+  { id: 's09', name: '数据墙', description: '所有卡片都按大卡显示四项实时数据，适合挂墙展示。', size: 'l' },
+  { id: 's10', name: '极简文字', description: '只有文字链接，按分组排成几列，最安静也最省空间。', size: 's', textOnly: true },
+]
+const TEMPLATE_IDS = DESKTOP_TEMPLATES.map((template) => template.id)
+
+export function templateFor(layout) {
+  return DESKTOP_TEMPLATES.find((template) => template.id === layout?.template) || DESKTOP_TEMPLATES[0]
+}
+
+// The size a tile is drawn at under the layout's template.
+export function effectiveSize(layout, item) {
+  return templateFor(layout).size || item.size
+}
+
 export function emptyLayout() {
-  return { version: 1, sections: [], items: [], carousel_seconds: 0 }
+  return { version: 1, template: 's01', sections: [], items: [], carousel_seconds: 0 }
 }
 
 function defaultSize(card) {
@@ -51,7 +76,8 @@ export function mergeLayout(saved, groups, cards) {
   for (const group of ordered) if (!known(group.group_id)) sections.push({ id: group.group_id, collapsed: false })
   if (!known(UNGROUPED)) sections.push({ id: UNGROUPED, collapsed: false })
   const seconds = Number(source.carousel_seconds)
-  return { version: 1, sections, items, carousel_seconds: CAROUSEL_CHOICES.includes(seconds) ? seconds : 0 }
+  const template = TEMPLATE_IDS.includes(source.template) ? source.template : 's01'
+  return { version: 1, template, sections, items, carousel_seconds: CAROUSEL_CHOICES.includes(seconds) ? seconds : 0 }
 }
 
 // Moves an item into `group`, before `beforeId` (or to the end of the group).

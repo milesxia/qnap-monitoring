@@ -103,3 +103,100 @@ export const DASHBOARD_TEMPLATES = [
     charts: { cpuMemory: 'smooth', temperature: 'smooth', fan: 'line', network: 'smooth', storage: 'smooth', pcie: 'line' },
   },
 ]
+
+// D series: layout-only templates. They arrange the realtime dashboard's
+// blocks and choose component forms, but keep the user's skin, colours and
+// wallpaper (no `skin` key). Arrangements live in dashboardLayouts.css.
+// `thumb` places the six preview blocks: 'columns|rows', or '-' to hide one.
+export const LAYOUT_TEMPLATES = [
+  {
+    id: 'd01-classic-stack', code: 'D01', name: '经典单列', layoutOnly: true,
+    description: '所有区块从上到下排成一列，阅读顺序最清楚，适合窄屏和竖屏。',
+    inspiration: '单列阅读', density: 'standard', layout: 'focus',
+    thumb: ['1/7|1', '1/7|2', '1/7|3', '1/4|4', '4/7|4', '-'],
+    visuals: { cpu: 'number', memory: 'number', temperature: 'number', fan: 'number', storage: 'bar', network: 'number' },
+    charts: { cpuMemory: 'area', temperature: 'line', fan: 'line', network: 'area', storage: 'line', pcie: 'line' },
+  },
+  {
+    id: 'd02-two-column', code: 'D02', name: '双栏均衡', layoutOnly: true,
+    description: '概览横跨整行，趋势图和明细两两并排，桌面浏览器的日常布局。',
+    inspiration: '均衡双栏', density: 'standard', layout: 'auto',
+    thumb: ['1/7|1', '1/4|2', '4/7|2', '1/7|3', '1/4|4', '4/7|4'],
+    visuals: { cpu: 'ring', memory: 'ring', temperature: 'number', fan: 'number', storage: 'bar', network: 'number' },
+    charts: { cpuMemory: 'area', temperature: 'smooth', fan: 'line', network: 'area', storage: 'line', pcie: 'line' },
+  },
+  {
+    id: 'd03-three-column', code: 'D03', name: '三栏宽屏', layoutOnly: true,
+    description: '宽屏三栏：主要趋势占两栏，次要信息收在右侧，一屏看到更多。',
+    inspiration: '宽屏工作台', density: 'compact', layout: 'wide',
+    thumb: ['1/7|1', '1/5|2', '5/7|2', '1/7|3', '1/5|4', '5/7|4'],
+    visuals: { cpu: 'bar', memory: 'bar', temperature: 'number', fan: 'number', storage: 'bar', network: 'lcd' },
+    charts: { cpuMemory: 'area', temperature: 'line', fan: 'line', network: 'area', storage: 'line', pcie: 'line' },
+  },
+  {
+    id: 'd04-trends-first', code: 'D04', name: '趋势优先', layoutOnly: true,
+    description: 'CPU、网络和温度趋势放在最前面，概览数字退到下方，适合排查波动。',
+    inspiration: '实时排查', density: 'compact', layout: 'auto',
+    thumb: ['1/4|1/3', '4/7|1/3', '1/7|3', '1/3|4', '3/5|4', '5/7|4'],
+    visuals: { cpu: 'number', memory: 'number', temperature: 'number', fan: 'number', storage: 'number', network: 'number' },
+    charts: { cpuMemory: 'smooth', temperature: 'smooth', fan: 'smooth', network: 'area', storage: 'line', pcie: 'smooth' },
+  },
+  {
+    id: 'd05-storage-first', code: 'D05', name: '存储优先', layoutOnly: true,
+    description: '硬盘、数据卷和共享文件夹紧跟概览，适合关心容量和硬盘健康的 NAS。',
+    inspiration: '存储管理', density: 'standard', layout: 'auto',
+    thumb: ['1/7|1', '1/5|2/4', '5/7|2', '5/7|3', '1/4|4', '4/7|4'],
+    visuals: { cpu: 'number', memory: 'bar', temperature: 'number', fan: 'number', storage: 'ring', network: 'number' },
+    charts: { cpuMemory: 'line', temperature: 'line', fan: 'line', network: 'line', storage: 'area', pcie: 'line' },
+  },
+  {
+    id: 'd06-sidebar-overview', code: 'D06', name: '侧栏概览', layoutOnly: true,
+    description: '概览卡片竖排固定在左侧，右侧滚动查看趋势和明细，宽屏上随时看到核心数字。',
+    inspiration: '侧栏仪表', density: 'compact', layout: 'wide',
+    thumb: ['1/3|1/5', '3/7|1', '3/7|2', '3/5|3', '5/7|3', '3/7|4'],
+    visuals: { cpu: 'bar', memory: 'bar', temperature: 'number', fan: 'number', storage: 'bar', network: 'number' },
+    charts: { cpuMemory: 'area', temperature: 'line', fan: 'line', network: 'area', storage: 'line', pcie: 'line' },
+  },
+  {
+    id: 'd07-network-focus', code: 'D07', name: '网络中心', layoutOnly: true,
+    description: '网络趋势放大到整行并排在最前，适合下载机、旁路由和多网口 NAS。',
+    inspiration: '流量观察', density: 'standard', layout: 'auto',
+    thumb: ['1/7|1/3', '1/3|3', '3/5|3', '5/7|3', '1/4|4', '4/7|4'],
+    visuals: { cpu: 'number', memory: 'number', temperature: 'number', fan: 'number', storage: 'bar', network: 'lcd' },
+    charts: { cpuMemory: 'line', temperature: 'line', fan: 'line', network: 'area', storage: 'line', pcie: 'line' },
+  },
+  {
+    id: 'd08-wallboard', code: 'D08', name: '墙面大屏', layoutOnly: true,
+    description: '大号仪表和双栏趋势，隐藏进程、共享文件夹和采集器明细，适合挂墙常亮展示。',
+    inspiration: '墙面展示', density: 'spacious', layout: 'wide',
+    thumb: ['1/3|1', '3/5|1', '5/7|1', '1/4|2/4', '4/7|2/4', '-'],
+    visuals: { cpu: 'gauge', memory: 'gauge', temperature: 'gauge', fan: 'lcd', storage: 'ring', network: 'lcd' },
+    charts: { cpuMemory: 'area', temperature: 'smooth', fan: 'smooth', network: 'area', storage: 'smooth', pcie: 'smooth' },
+  },
+  {
+    id: 'd09-minimal', code: 'D09', name: '极简', layoutOnly: true,
+    description: '只留概览、CPU 与内存、网络和温度，其余明细全部收起，适合手机和小屏。',
+    inspiration: '一眼看完', density: 'spacious', layout: 'focus',
+    thumb: ['1/4|1/3', '4/7|1/3', '1/7|3/5', '-', '-', '-'],
+    visuals: { cpu: 'ring', memory: 'ring', temperature: 'number', fan: 'number', storage: 'ring', network: 'number' },
+    charts: { cpuMemory: 'smooth', temperature: 'smooth', fan: 'smooth', network: 'smooth', storage: 'smooth', pcie: 'smooth' },
+  },
+  {
+    id: 'd10-hardware-check', code: 'D10', name: '硬件巡检', layoutOnly: true,
+    description: '温度、风扇、PCIe 设备和硬盘排在前面，CPU 与网络放后，适合定期检查硬件状态。',
+    inspiration: '硬件巡检', density: 'compact', layout: 'auto',
+    thumb: ['1/7|1', '1/4|2/4', '4/7|2', '4/7|3', '1/7|4', '-'],
+    visuals: { cpu: 'number', memory: 'number', temperature: 'gauge', fan: 'gauge', storage: 'bar', network: 'number' },
+    charts: { cpuMemory: 'line', temperature: 'smooth', fan: 'step', network: 'line', storage: 'line', pcie: 'smooth' },
+  },
+]
+
+DASHBOARD_TEMPLATES.push(...LAYOUT_TEMPLATES)
+
+// Inline placement for one preview block of a D template.
+export function thumbStyle(spec) {
+  if (!spec) return null
+  if (spec === '-') return { display: 'none' }
+  const [columns, rows] = spec.split('|')
+  return { gridColumn: columns.replace('/', ' / '), gridRow: rows.replace('/', ' / ') }
+}

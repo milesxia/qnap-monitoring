@@ -3,8 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { ApiError, apiGet, apiRequest } from '../lib/api.js'
 import { formatField, formatRelative } from '../lib/format.js'
 import { iconUrl, onIconError } from '../lib/icons.js'
-import { CAROUSEL_CHOICES, UNGROUPED, buildView, emptyLayout, mergeLayout, moveItem, pickUrl, shiftItem, shiftSection, toggleSection, updateItem } from './layout.js'
+import { CAROUSEL_CHOICES, DESKTOP_TEMPLATES, UNGROUPED, buildView, effectiveSize, emptyLayout, mergeLayout, moveItem, pickUrl, shiftItem, shiftSection, templateFor, toggleSection, updateItem } from './layout.js'
 import './desktop.css'
+import './desktopTemplates.css'
 
 const props = defineProps({ user: { type: Object, required: true } })
 const emit = defineEmits(['signed-out'])
@@ -31,6 +32,7 @@ const saving = ref(false)
 const drag = reactive({ id: null, x: 0, y: 0, title: '' })
 const display = reactive({ on: false, index: 0, clock: '', chrome: true, wakeNote: '', prompt: false })
 const readOnly = computed(() => Boolean(props.user.display))
+const template = computed(() => templateFor(layout.value))
 
 const cardById = computed(() => Object.fromEntries(cards.value.map((card) => [card.card_id, card])))
 const view = computed(() => buildView(layout.value, groups.value, { includeEmpty: editing.value }))
@@ -57,9 +59,13 @@ function urlFor(card) {
   return card ? pickUrl(card, window.location.hostname) : ''
 }
 
+function sizeOf(item) {
+  return effectiveSize(layout.value, item)
+}
+
 function fieldsFor(item) {
   const fields = live.value[item.id]?.fields || []
-  return fields.slice(0, FIELD_COUNT[item.size] || 0)
+  return fields.slice(0, template.value.fields ?? FIELD_COUNT[sizeOf(item)] ?? 0)
 }
 
 function stateOf(item) {
@@ -197,6 +203,11 @@ function collapse(id) {
   if (!editing.value) autosave()
 }
 
+function setTemplate(id) {
+  layout.value = { ...layout.value, template: id }
+  autosave()
+}
+
 function setCarousel(seconds) {
   layout.value = { ...layout.value, carousel_seconds: Number(seconds) }
   autosave()
@@ -228,7 +239,9 @@ function onDragMove(event) {
   let before = null
   if (tile && tile.dataset.id !== drag.id) {
     const rect = tile.getBoundingClientRect()
-    if (event.clientX < rect.left + rect.width / 2) {
+    // Rows in list templates split top/bottom; square tiles split left/right.
+    const row = rect.width > rect.height * 2.2
+    if (row ? event.clientY < rect.top + rect.height / 2 : event.clientX < rect.left + rect.width / 2) {
       before = tile.dataset.id
     } else {
       const items = view.value.find((entry) => entry.id === section)?.items || []
@@ -367,7 +380,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="desktop" :class="{ editing, displaying: display.on, dragging: Boolean(drag.id) }" @pointermove="display.on && showChrome()">
+  <div class="desktop" :class="{ editing, displaying: display.on, dragging: Boolean(drag.id) }" :data-template="template.id" @pointermove="display.on && showChrome()">
     <header v-if="!display.on" class="desktop-bar">
       <div class="desktop-title">
         <h2>服务桌面</h2>
@@ -380,6 +393,11 @@ onBeforeUnmount(() => {
           <button type="button" class="primary" :disabled="saving" @click="finishEditing">{{ saving ? '正在保存' : '完成' }}</button>
         </template>
         <template v-else>
+          <label v-if="!readOnly" class="desktop-template-pick" :title="template.description">模板
+            <select :value="template.id" @change="setTemplate($event.target.value)">
+              <option v-for="(choice, index) in DESKTOP_TEMPLATES" :key="choice.id" :value="choice.id">S{{ String(index + 1).padStart(2, '0') }} {{ choice.name }}</option>
+            </select>
+          </label>
           <label v-if="!readOnly" class="desktop-carousel">轮播
             <select :value="layout.carousel_seconds" @change="setCarousel($event.target.value)">
               <option v-for="seconds in CAROUSEL_CHOICES" :key="seconds" :value="seconds">{{ seconds ? `每 ${seconds} 秒` : '关闭' }}</option>
@@ -402,6 +420,7 @@ onBeforeUnmount(() => {
 
     <p v-if="loaded && !cards.length && !error" class="desktop-empty">还没有可以显示的服务。管理员可以在管理后台的“导航卡片”里添加，或从容器一键生成。</p>
 
+    <div class="desktop-sections">
     <section v-for="section in shownSections" :key="section.id" class="desktop-section" :data-section="section.id">
       <div class="desktop-section-head">
         <button type="button" class="section-toggle" :aria-expanded="!section.collapsed" @click="collapse(section.id)">
@@ -414,20 +433,20 @@ onBeforeUnmount(() => {
       </div>
       <div v-show="!section.collapsed || display.on" class="tile-grid">
         <component :is="!editing && urlFor(cardById[item.id]) ? 'a' : 'div'" v-for="item in section.items" :key="item.id"
-          class="tile" :class="[`size-${item.size}`, { selected: selectedId === item.id, ghosted: drag.id === item.id }]"
+          class="tile" :class="[`size-${sizeOf(item)}`, { selected: selectedId === item.id, ghosted: drag.id === item.id }]"
           :href="!editing ? urlFor(cardById[item.id]) || undefined : undefined" target="_blank" rel="noopener noreferrer"
           :tabindex="editing ? 0 : undefined" :role="editing ? 'button' : undefined" :aria-pressed="editing ? selectedId === item.id : undefined"
           data-tile :data-id="item.id" @click="onTileClick($event, item)" @keydown="onTileKey($event, item)">
-          <img class="tile-icon" :src="iconUrl(cardById[item.id]?.icon_ref)" alt="" loading="lazy" draggable="false" @error="onIconError" />
+          <img v-if="!template.textOnly" class="tile-icon" :src="iconUrl(cardById[item.id]?.icon_ref)" alt="" loading="lazy" draggable="false" @error="onIconError" />
           <div class="tile-text">
             <strong>{{ cardById[item.id]?.title }}</strong>
-            <span v-if="stateOf(item) && item.size !== 's'" class="tile-state" :data-tone="stateOf(item).tone">{{ stateOf(item).label }}</span>
+            <span v-if="stateOf(item) && sizeOf(item) !== 's'" class="tile-state" :data-tone="stateOf(item).tone">{{ stateOf(item).label }}</span>
           </div>
-          <i v-if="stateOf(item) && item.size === 's'" class="tile-dot" :data-tone="stateOf(item).tone" :title="stateOf(item).label"></i>
+          <i v-if="stateOf(item) && sizeOf(item) === 's'" class="tile-dot" :data-tone="stateOf(item).tone" :title="stateOf(item).label"></i>
           <dl v-if="fieldsFor(item).length" class="tile-fields">
             <div v-for="field in fieldsFor(item)" :key="field.key"><dt>{{ field.label }}</dt><dd>{{ formatField(field) }}</dd></div>
           </dl>
-          <span v-if="item.size === 'l' && live[item.id]?.observed_at" class="tile-updated">更新于 {{ formatRelative(live[item.id].observed_at) }}</span>
+          <span v-if="sizeOf(item) === 'l' && live[item.id]?.observed_at" class="tile-updated">更新于 {{ formatRelative(live[item.id].observed_at) }}</span>
           <button v-if="editing" type="button" class="tile-grip" :aria-label="`拖动 ${cardById[item.id]?.title}`" @pointerdown.stop.prevent="startDrag($event, item)" @click.stop.prevent>⠿</button>
         </component>
         <p v-if="editing && !section.items.length" class="tile-placeholder">把卡片拖到这里</p>
@@ -445,10 +464,12 @@ onBeforeUnmount(() => {
       </ul>
       <p class="desktop-hint">隐藏只影响你自己的桌面，不会停止数据采集和告警。</p>
     </section>
+    </div>
 
     <aside v-if="editing && selected" class="tile-inspector" aria-label="卡片设置">
       <strong>{{ cardById[selected.id]?.title }}</strong>
-      <div class="inspector-row">
+      <p v-if="template.size" class="inspector-note">当前模板“{{ template.name }}”统一了卡片大小；换成“标准磁贴”或“大卡片”可以单独调整。</p>
+      <div v-else class="inspector-row">
         <span>大小</span>
         <div class="segmented">
           <button v-for="(name, size) in SIZE_NAMES" :key="size" type="button" :aria-pressed="selected.size === size" @click="setSize(size)">{{ name }}</button>

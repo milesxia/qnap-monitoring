@@ -6,8 +6,10 @@
 .desktop-title span { color: var(--skin-muted); font-size: 13px; }
 .desktop-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .desktop-actions .primary { padding: 7px 16px; }
-.desktop-carousel { display: inline-flex; align-items: center; gap: 6px; color: var(--skin-muted); font-size: 13px; }
-.desktop-carousel select, .tile-inspector select { min-height: 32px; padding: 0 8px; border: 1px solid var(--skin-border); border-radius: 8px; background: var(--skin-input); color: var(--skin-text); }
+.desktop-sections { display: grid; gap: 22px; min-width: 0; }
+.desktop-carousel, .desktop-template-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--skin-muted); font-size: 13px; }
+.inspector-note { margin: 0; color: var(--skin-muted); font-size: 12px; line-height: 1.6; }
+.desktop-carousel select, .desktop-template-pick select, .tile-inspector select { min-height: 32px; padding: 0 8px; border: 1px solid var(--skin-border); border-radius: 8px; background: var(--skin-input); color: var(--skin-text); }
 .desktop-message { margin: -8px 0 0; color: var(--skin-muted); font-size: 13px; }
 .desktop-empty, .desktop-hint { color: var(--skin-muted); font-size: 14px; line-height: 1.65; }
 .desktop .ghost.small { padding: 4px 9px; font-size: 13px; }
@@ -83,6 +85,7 @@ body.qm-display-mode .topbar, body.qm-display-mode .mobile-bottom-nav, body.qm-d
 /* Phones: four narrow columns; wide tiles take the full row. */
 @media (max-width: 760px) {
   .desktop { --tile: 72px; --tile-gap: 10px; padding: 16px 16px 110px; gap: 18px; }
+  .desktop-sections { gap: 18px; }
   .tile-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(var(--tile), auto); }
   .tile { padding: 10px; border-radius: 14px; }
   .tile.size-s { padding: 8px 4px; }

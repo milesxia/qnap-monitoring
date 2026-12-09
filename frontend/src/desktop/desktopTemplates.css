@@ -1,0 +1,74 @@
+/* S series: layout-only templates for the service desktop. They change the
+   arrangement and shape of tiles and groups; colours always come from the skin. */
+
+/* Shared shapes */
+.desktop:is([data-template="s02"], [data-template="s08"], [data-template="s10"]) .tile,
+.desktop[data-template="s06"] .tile { background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; }
+.desktop:is([data-template="s02"], [data-template="s06"], [data-template="s08"], [data-template="s10"]) a.tile:hover { transform: none; background: var(--skin-nav-active); }
+.desktop.editing:is([data-template="s02"], [data-template="s06"], [data-template="s08"], [data-template="s10"]) .tile { border-color: var(--skin-border); }
+.desktop:is([data-template="s04"], [data-template="s05"], [data-template="s07"]) .tile-grid { grid-auto-rows: auto; }
+.desktop:is([data-template="s04"], [data-template="s05"], [data-template="s07"]) .tile { grid-column: auto; grid-row: auto; flex-direction: row; align-items: center; }
+.desktop:is([data-template="s06"], [data-template="s07"], [data-template="s10"]) .desktop-section { padding: 14px; border: 1px solid var(--skin-border-soft); border-radius: var(--skin-radius); background: var(--skin-surface); backdrop-filter: blur(var(--skin-blur)); }
+
+/* S02 紧凑图标：手机主屏式图标网格 */
+.desktop[data-template="s02"] { --tile: 96px; --tile-gap: 8px; }
+.desktop[data-template="s02"] .tile { padding: 8px 4px; gap: 6px; }
+.desktop[data-template="s02"] .tile-icon { width: 54px; height: 54px; border-radius: 14px; }
+
+/* S03 大卡片 */
+.desktop[data-template="s03"] { --tile: 176px; --tile-gap: 16px; }
+.desktop[data-template="s03"] .tile { padding: 18px; }
+.desktop[data-template="s03"] .tile-icon { width: 64px; height: 64px; }
+.desktop[data-template="s03"] .tile-text strong { font-size: 16px; }
+
+/* S04 单列列表 */
+.desktop[data-template="s04"] .tile-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.desktop[data-template="s04"] .tile { min-height: 62px; padding: 10px 16px; }
+.desktop[data-template="s04"] .tile-icon { width: 38px; height: 38px; }
+.desktop[data-template="s04"] .tile-fields { grid-auto-flow: column; grid-template-columns: none; gap: 4px 24px; }
+
+/* S05 多列列表 */
+.desktop[data-template="s05"] .tile-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.desktop[data-template="s05"] .tile { min-height: 54px; padding: 8px 12px; }
+.desktop[data-template="s05"] .tile-icon { width: 32px; height: 32px; }
+
+/* S06 分组面板：瀑布流 */
+.desktop[data-template="s06"] .desktop-sections { display: block; columns: 360px 3; column-gap: 18px; }
+.desktop[data-template="s06"] .desktop-section { break-inside: avoid; margin-bottom: 18px; }
+.desktop[data-template="s06"] { --tile: 86px; --tile-gap: 6px; }
+.desktop[data-template="s06"] .tile { padding: 6px 2px; gap: 4px; }
+.desktop[data-template="s06"] .tile-icon { width: 40px; height: 40px; border-radius: 10px; }
+
+/* S07 分组并列：每列一份清单 */
+.desktop[data-template="s07"] .desktop-sections { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); align-items: start; gap: 16px; }
+.desktop[data-template="s07"] .tile-grid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.desktop[data-template="s07"] .tile { padding: 6px 8px; gap: 10px; border-color: transparent; background: transparent; box-shadow: none; backdrop-filter: none; }
+.desktop[data-template="s07"] a.tile:hover { transform: none; background: var(--skin-nav-active); }
+.desktop[data-template="s07"] .tile-icon { width: 28px; height: 28px; border-radius: 7px; }
+
+/* S08 居中启动器 */
+.desktop[data-template="s08"] .desktop-sections { width: min(100%, 980px); margin: 0 auto; gap: 30px; }
+.desktop[data-template="s08"] { --tile: 116px; --tile-gap: 10px; }
+.desktop[data-template="s08"] .desktop-section-head { justify-content: center; }
+.desktop[data-template="s08"] .tile { gap: 10px; }
+.desktop[data-template="s08"] .tile-icon { width: 64px; height: 64px; border-radius: 16px; }
+
+/* S09 数据墙 */
+.desktop[data-template="s09"] { --tile: 150px; --tile-gap: 14px; }
+.desktop[data-template="s09"] .tile-fields dd { font-size: 17px; }
+
+/* S10 极简文字 */
+.desktop[data-template="s10"] .desktop-sections { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); align-items: start; gap: 16px; }
+.desktop[data-template="s10"] .tile-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; gap: 2px; }
+.desktop[data-template="s10"] .tile { grid-column: auto; grid-row: auto; flex-direction: row; align-items: center; justify-content: flex-start; padding: 4px 6px; text-align: left; }
+.desktop[data-template="s10"] .tile-text strong { font-size: 14px; font-weight: 500; }
+.desktop[data-template="s10"] .tile-dot { position: static; order: -1; }
+
+@media (max-width: 760px) {
+  .desktop:is([data-template="s04"], [data-template="s05"]) .tile-grid { grid-template-columns: minmax(0, 1fr); }
+  .desktop[data-template="s04"] .tile-fields { display: grid; }
+  .desktop[data-template="s06"] .desktop-sections { columns: 1; }
+  .desktop[data-template="s06"] .tile-grid, .desktop[data-template="s02"] .tile-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .desktop:is([data-template="s07"], [data-template="s10"]) .desktop-sections { grid-template-columns: minmax(0, 1fr); }
+  .desktop[data-template="s03"], .desktop[data-template="s09"] { --tile: 80px; }
+}

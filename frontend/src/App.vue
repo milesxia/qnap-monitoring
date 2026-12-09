@@ -7,8 +7,9 @@ import MySessions from './components/MySessions.vue'
 import { reloadTheme, resetTheme } from './theme/runtime.js'
 const ServiceDesktop = defineAsyncComponent(() => import('./desktop/ServiceDesktop.vue'))
 const ThemeEditor = defineAsyncComponent(() => import('./theme/ThemeEditor.vue'))
-import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS } from './dashboardTemplates.js'
+import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS, thumbStyle } from './dashboardTemplates.js'
 import './dashboardTemplates.css'
+import './dashboardLayouts.css'
 import './mobile.css'
 import './apple-ui.css'
 
@@ -141,7 +142,7 @@ const dashboardTemplateDirty = computed(() => {
   if (!base) return false
   return Object.keys(widgetOverrides.value || {}).length > 0
     || Object.keys(chartOverrides.value || {}).length > 0
-    || skin.value !== base.skin
+    || (Boolean(base.skin) && skin.value !== base.skin)
     || density.value !== base.density
     || layout.value !== base.layout
 })
@@ -425,7 +426,7 @@ async function previewDashboardTemplate(id) {
     }
   }
   templatePreview.value = template.id
-  skin.value = template.skin
+  if (template.skin) skin.value = template.skin
   density.value = template.density
   layout.value = template.layout
   applyAppearanceToDom()
@@ -458,7 +459,7 @@ async function applyDashboardTemplate(id, announce = true) {
   templatePreviewSnapshot = null
   widgetOverrides.value = {}
   chartOverrides.value = {}
-  skin.value = template.skin
+  if (template.skin) skin.value = template.skin
   density.value = template.density
   layout.value = template.layout
   applyAppearanceToDom()
@@ -1530,14 +1531,14 @@ onBeforeUnmount(() => {
             <div class="dashboard-template-head">
               <div>
                 <div class="panel-title"><h2>一键 Dashboard 模板</h2><span>{{ allDashboardTemplates.length }} 套</span></div>
-                <p class="muted">不想逐项设置时，直接选择整套视觉方案。会同时切换组件形态、趋势图形态、配色、密度与布局。</p>
+                <p class="muted">P 系列是整套视觉方案，会同时切换配色、组件形态、密度与布局；D 系列只调整区块排列、组件形态和密度，保留你的皮肤、主题色和壁纸。</p>
               </div>
               <span class="dashboard-template-state" :class="{ dirty: dashboardTemplateDirty }">{{ displayDashboardTemplate?.code }} · {{ displayDashboardTemplate?.name }}{{ dashboardTemplateDirty ? ' · 已自定义' : '' }}</span>
             </div>
             <div class="dashboard-template-grid">
               <article v-for="item in allDashboardTemplates" :key="item.id" class="dashboard-template-card" :class="{ active: dashboardTemplate===item.id && !templatePreview, previewing: templatePreview===item.id }">
                 <button type="button" class="dashboard-template-card__main" @click="previewDashboardTemplate(item.id)">
-                  <span class="dashboard-template-preview" :data-template-preview="item.preview || 'custom'"><i v-for="n in 6" :key="n"></i></span>
+                  <span class="dashboard-template-preview" :data-template-preview="item.thumb ? item.code.toLowerCase() : (item.preview || 'custom')"><i v-for="n in 6" :key="n" :style="thumbStyle(item.thumb?.[n - 1])"></i></span>
                   <span class="dashboard-template-card__copy"><strong>{{ item.code }} {{ item.name }}</strong><small>{{ item.description }}</small></span>
                   <span class="dashboard-template-card__meta"><b>{{ item.custom ? '我的模板' : '内置模板' }}</b><span>{{ item.inspiration }}</span></span>
                 </button>
