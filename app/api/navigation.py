@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -86,6 +87,13 @@ def card_visible_to(card: dict[str, Any], user: dict[str, Any]) -> bool:
 
 def _normalize_access(values: dict[str, Any]) -> dict[str, Any]:
     settings_value = values.get("settings")
+    if isinstance(settings_value, dict) and "integration_instance_id" in settings_value:
+        instance_id = settings_value.get("integration_instance_id")
+        if instance_id in (None, ""):
+            settings_value = {key: value for key, value in settings_value.items() if key != "integration_instance_id"}
+        elif not isinstance(instance_id, str) or len(instance_id) > 64 or not re.fullmatch(r"[A-Za-z0-9._:-]+", instance_id):
+            raise HTTPException(status_code=422, detail={"code": "invalid_integration_binding", "message": "integration_instance_id is invalid"})
+        values = {**values, "settings": settings_value}
     if not isinstance(settings_value, dict) or "allowed_user_ids" not in settings_value:
         return values
     raw = settings_value.get("allowed_user_ids") or []

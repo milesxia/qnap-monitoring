@@ -55,17 +55,17 @@ class ActionInput(BaseModel):
 
 
 @router.get("/catalog")
-def get_catalog(request: Request, user=Depends(require_role("viewer"))):
+def get_catalog(request: Request, user=Depends(require_role("operator"))):
     return {"items": manager(request).catalog()}
 
 
 @router.get("/summary")
-def get_summary(request: Request, user=Depends(require_role("viewer"))):
+def get_summary(request: Request, user=Depends(require_role("operator"))):
     return manager(request).summary()
 
 
 @router.get("/discover")
-async def discover_containers(request: Request, user=Depends(require_role("viewer"))):
+async def discover_containers(request: Request, user=Depends(require_role("operator"))):
     try:
         engine = getattr(request.app.state, "docker_engine", None)
         return await manager(request).discover_containers(engine)
@@ -74,7 +74,7 @@ async def discover_containers(request: Request, user=Depends(require_role("viewe
 
 
 @router.get("/instances")
-def list_instances(request: Request, user=Depends(require_role("viewer"))):
+def list_instances(request: Request, user=Depends(require_role("operator"))):
     return {"items": manager(request).list_instances()}
 
 
@@ -87,7 +87,7 @@ def create_instance(body: InstanceCreate, request: Request, user=Depends(require
 
 
 @router.get("/instances/{instance_id}")
-def get_instance(instance_id: str, request: Request, user=Depends(require_role("viewer"))):
+def get_instance(instance_id: str, request: Request, user=Depends(require_role("operator"))):
     value = manager(request).get_instance(instance_id)
     if not value:
         raise HTTPException(404, detail={"code": "instance_not_found", "message": "Integration instance was not found"})
@@ -127,7 +127,7 @@ async def refresh_instance(instance_id: str, request: Request, user=Depends(requ
 
 
 @router.post("/instances/{instance_id}/visibility")
-def set_visibility(instance_id: str, body: VisibilityInput, request: Request, user=Depends(require_role("viewer"))):
+def set_visibility(instance_id: str, body: VisibilityInput, request: Request, user=Depends(require_role("operator"))):
     try:
         session_token = request.cookies.get("qnap_session", "")
         identity = session_token or str(user.get("user_id") or user.get("id") or user.get("username") or "unknown")
@@ -138,7 +138,7 @@ def set_visibility(instance_id: str, body: VisibilityInput, request: Request, us
 
 
 @router.get("/instances/{instance_id}/snapshot")
-def get_snapshot(instance_id: str, request: Request, user=Depends(require_role("viewer"))):
+def get_snapshot(instance_id: str, request: Request, user=Depends(require_role("operator"))):
     value = manager(request).get_instance(instance_id)
     if not value:
         raise HTTPException(404, detail={"code": "instance_not_found", "message": "Integration instance was not found"})
