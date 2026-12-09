@@ -11,14 +11,14 @@ class Settings:
     hostname: str = os.environ.get("QNAP_HOSTNAME", "QNAP-NAS")
     default_mode: str = os.environ.get("QNAP_DEFAULT_MODE", "lite").lower()
     admin_user: str = os.environ.get("QNAP_ADMIN_USER", "qnap")
-    admin_password: str = os.environ.get("QNAP_ADMIN_PASSWORD", "qnap1234")
+    admin_password: str = os.environ.get("QNAP_ADMIN_PASSWORD", "")
     session_hours: int = max(1, int(os.environ.get("QNAP_SESSION_HOURS", "12")))
     cookie_secure: bool = os.environ.get("QNAP_COOKIE_SECURE", "false").lower() in {"1", "true", "yes", "on"}
     openapi_enabled: bool = os.environ.get("QNAP_OPENAPI_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
     retention_days: int = max(1, int(os.environ.get("QNAP_HISTORY_RETENTION_DAYS", "30")))
     raw_retention_hours: int = max(1, int(os.environ.get("QNAP_RAW_RETENTION_HOURS", "24")))
     web_port: int = int(os.environ.get("QNAP_WEB_PORT", "3000"))
-    version: str = os.environ.get("QNAP_MONITORING_VERSION", "10.0.0-alpha.2")
+    version: str = os.environ.get("QNAP_MONITORING_VERSION", "11.0.0-alpha.1")
 
     @property
     def app_db(self) -> Path:

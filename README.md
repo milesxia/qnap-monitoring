@@ -60,7 +60,7 @@ Full 历史分析覆盖 V8.17 的主要趋势图：CPU 与内存使用率、温�
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:10.0.0-alpha.2
+    image: milesxia/qnap-monitoring:11.0.0-alpha.1
     container_name: qnap-monitoring
     restart: unless-stopped
     privileged: true

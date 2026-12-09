@@ -1,12 +1,12 @@
-name: Build and Push QNAP Monitoring V10
+name: Build and Push QNAP Monitoring V11
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Docker image version, e.g. 10.0.0-alpha.2
+        description: Docker image version, e.g. 11.0.0-alpha.1
         required: true
-        default: "10.0.0-alpha.2"
+        default: "11.0.0-alpha.1"
       also_latest:
         description: Also push the latest tag
         required: true
@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: qnap-monitoring-v10-${{ github.ref }}
+  group: qnap-monitoring-v11-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

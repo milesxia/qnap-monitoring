@@ -170,6 +170,8 @@ def change_password(body: ChangePasswordBody, request: Request, response: Respon
         raise HTTPException(status_code=400, detail="新密码不能与当前密码相同")
     guard.record_success(user["username"])
     db.set_password(user["id"], body.new_password, must_change=False)
+    if user["username"] == db.initial_user:
+        db.clear_initial_password_note()
     token = db.create_session(user["id"], settings.session_hours * 3600, user_agent=request.headers.get("user-agent", ""), client_address=address)
     set_cookie(response, token, request)
     updated = db.get_user(user["id"])

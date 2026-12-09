@@ -1267,7 +1267,7 @@ onBeforeUnmount(() => {
       <header class="topbar">
         <div class="topbar-brand">
           <span class="brand-mark small">QM</span>
-          <div><h1>{{ summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p>{{ summary?.device?.model || 'QNAP NAS' }} · QNAP Monitoring V10</p></div>
+          <div><h1>{{ summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p>{{ summary?.device?.model || 'QNAP NAS' }} · QNAP Monitoring V11</p></div>
         </div>
         <div class="top-actions">
           <button type="button" class="top-nav-button" :class="{ active: page==='dashboard' }" @click="page='dashboard'">实时监控</button>

@@ -37,11 +37,27 @@ from app.api.automation_updates import router as automation_updates_router
 from app.services.automation_update_manager import AutomationUpdateManager
 
 
+def first_start_banner(username: str, password: str) -> str:
+    line = "=" * 64
+    return "\n".join([
+        line,
+        "QNAP Monitoring: first start / 首次启动",
+        f"  Username / 用户名:         {username}",
+        f"  Initial password / 初始密码: {password}",
+        "  You must change it at first sign-in. / 首次登录后必须修改。",
+        "  Also saved in initial-admin-password.txt in the data folder",
+        "  until it is changed. / 修改前也保存在数据目录的 initial-admin-password.txt。",
+        line,
+    ])
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     app.state.config = settings
     app.state.app_db = AppDB(settings.app_db, settings.default_mode, settings.admin_user, settings.admin_password)
+    if app.state.app_db.generated_password:
+        print(first_start_banner(settings.admin_user, app.state.app_db.generated_password), flush=True)
     app.state.metrics_db = MetricsDB(settings.metrics_db, settings.raw_retention_hours, settings.retention_days)
     app.state.docker_db = DockerDB(settings.app_db)
     app.state.docker_tasks = DockerTaskManager(settings.app_db)

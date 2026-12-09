@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import secrets
 import sqlite3
 import threading
@@ -24,6 +25,7 @@ def _burn_password_check(password: str) -> None:
     except Exception:
         pass
 ROLES = {"viewer", "operator", "admin"}
+INITIAL_PASSWORD_NOTE = "initial-admin-password.txt"
 
 
 class AppDB:
@@ -32,9 +34,38 @@ class AppDB:
         self.default_mode = default_mode if default_mode in {"lite", "full"} else "lite"
         self.initial_user = initial_user
         self.initial_password = initial_password
+        # Set when the first administrator received a generated password.
+        self.generated_password: str | None = None
         self._lock = threading.RLock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._init()
+
+    @property
+    def initial_password_note(self) -> Path:
+        return self.path.parent / INITIAL_PASSWORD_NOTE
+
+    def _write_initial_password_note(self, password: str) -> None:
+        """Keeps the generated password where the NAS owner can read it if the
+        log scrolled away; removed once the password is changed."""
+        note = self.initial_password_note
+        try:
+            note.write_text(
+                f"QNAP Monitoring\n"
+                f"用户名 / Username: {self.initial_user}\n"
+                f"初始密码 / Initial password: {password}\n"
+                f"首次登录后必须修改，修改后本文件会自动删除。\n"
+                f"You must change it at first sign-in; this file is then deleted.\n",
+                encoding="utf-8",
+            )
+            os.chmod(note, 0o600)
+        except OSError:
+            pass
+
+    def clear_initial_password_note(self) -> None:
+        try:
+            self.initial_password_note.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
@@ -114,10 +145,15 @@ class AppDB:
                 )""")
             now = int(time.time())
             if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+                password = self.initial_password
+                if not password:
+                    password = self.generated_password = secrets.token_urlsafe(12)
                 conn.execute(
                     "INSERT INTO users(username,password_hash,role,enabled,must_change_password,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                    (self.initial_user, PH.hash(self.initial_password), "admin", 1, 1, now, now),
+                    (self.initial_user, PH.hash(password), "admin", 1, 1, now, now),
                 )
+                if self.generated_password:
+                    self._write_initial_password_note(password)
             conn.execute(
                 "INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES('mode',?,?)",
                 (self.default_mode, now),
