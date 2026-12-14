@@ -27,7 +27,7 @@ test('ten D templates, layout only, with valid component forms', () => {
 test('every D template that rearranges has rules, and D01 keeps the natural order', () => {
   for (const template of LAYOUT_TEMPLATES.slice(1)) assert.ok(dashboardCss.includes(`"${template.id}"`), template.id)
   assert.equal(dashboardCss.includes('"d01-classic-stack"'), false)
-  assert.match(dashboardCss, /@media \(min-width: 1100px\)/)
+  assert.match(dashboardCss, /@container qm-monitor \(min-width: 1000px\)/)
 })
 
 test('every S template beyond the default has its own styles', () => {

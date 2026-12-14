@@ -14,19 +14,26 @@ import './dashboardTemplates.css'
 import './dashboardLayouts.css'
 import './mobile.css'
 import './apple-ui.css'
+import './home.css'
 
 const user = ref(null)
-const MAIN_PAGES = ['dashboard', 'history', 'desktop']
+// The home page shows live monitoring and the service desktop side by side.
+const MAIN_PAGES = ['home', 'history']
 const PAGE_KEY = 'qm.dashboard.page'
+// Pages of earlier versions, still found in browsers and app shortcuts.
+const OLD_PAGES = { dashboard: 'home', desktop: 'home' }
+function knownPage(value) {
+  const name = OLD_PAGES[value] || value
+  return MAIN_PAGES.includes(name) ? name : ''
+}
 function rememberedPage() {
-  // App shortcuts open a page directly, e.g. /?page=desktop.
-  const asked = new URLSearchParams(window.location.search).get('page')
-  if (MAIN_PAGES.includes(asked)) return asked
+  // App shortcuts open a page directly, e.g. /?page=history.
+  const asked = knownPage(new URLSearchParams(window.location.search).get('page'))
+  if (asked) return asked
   try {
-    const saved = window.localStorage.getItem(PAGE_KEY)
-    return MAIN_PAGES.includes(saved) ? saved : 'dashboard'
+    return knownPage(window.localStorage.getItem(PAGE_KEY)) || 'home'
   } catch {
-    return 'dashboard'
+    return 'home'
   }
 }
 const page = ref(rememberedPage())
@@ -95,8 +102,15 @@ let templatePreviewSnapshot = null
 const skin = ref('classic')
 const density = ref('standard')
 const layout = ref('auto')
+// Share of the home page width given to live monitoring (the cards get the rest).
+const HOME_SPLITS = [
+  { id: '40', name: '4 : 6', description: '\u5361\u7247\u66f4\u5bbd' },
+  { id: '50', name: '5 : 5', description: '\u5404\u5360\u4e00\u534a' },
+  { id: '60', name: '6 : 4', description: '\u76d1\u63a7\u66f4\u5bbd' },
+]
+const homeSplit = ref('50')
 const settingsSection = ref('appearance')
-const settingsReturnPage = ref('dashboard')
+const settingsReturnPage = ref('home')
 const skinMenuOpen = ref(false)
 
 
@@ -166,6 +180,7 @@ function appearancePayload() {
     skin: skin.value,
     density: density.value,
     layout: layout.value,
+    homeSplit: homeSplit.value,
     dashboardTemplate: dashboardTemplate.value,
     widgetOverrides: { ...(widgetOverrides.value || {}) },
     chartOverrides: { ...(chartOverrides.value || {}) },
@@ -202,6 +217,7 @@ function applyAppearancePayload(saved) {
   skin.value = SKINS.some(item => item.id === saved?.skin) ? saved.skin : 'classic'
   density.value = DENSITIES.some(item => item.id === saved?.density) ? saved.density : 'standard'
   layout.value = LAYOUTS.some(item => item.id === saved?.layout) ? saved.layout : 'auto'
+  homeSplit.value = HOME_SPLITS.some(item => item.id === saved?.homeSplit) ? saved.homeSplit : '50'
 }
 
 function updateBrowserThemeColor() {
@@ -321,7 +337,7 @@ function disposeDetachedCharts() {
 }
 
 async function refreshMountedChartsForAppearance() {
-  if (!['dashboard', 'history'].includes(page.value)) {
+  if (!['home', 'history'].includes(page.value)) {
     chartAppearanceRefreshPending = true
     disposeDetachedCharts()
     return
@@ -330,7 +346,7 @@ async function refreshMountedChartsForAppearance() {
   await nextChartFrame()
   await nextChartFrame()
   disposeDetachedCharts()
-  if (page.value === 'dashboard') renderRealtimeCharts()
+  if (page.value === 'home') renderRealtimeCharts()
   if (page.value === 'history') renderHistoryCharts()
   observeChartElements()
   resizeCharts()
@@ -357,6 +373,12 @@ async function setDensity(nextDensity) {
   applyAppearanceToDom()
   saveAppearance()
   await refreshChartsForAppearance()
+}
+
+function setHomeSplit(next) {
+  if (!HOME_SPLITS.some(item => item.id === next)) return
+  homeSplit.value = next
+  saveAppearance()
 }
 
 async function setLayout(nextLayout) {
@@ -527,14 +549,14 @@ function chartCssVar(name, fallback) {
 
 function openSettings(section = 'appearance') {
   if (page.value !== 'settings') {
-    settingsReturnPage.value = MAIN_PAGES.includes(page.value) ? page.value : 'dashboard'
+    settingsReturnPage.value = MAIN_PAGES.includes(page.value) ? page.value : 'home'
   }
   settingsSection.value = section
   page.value = 'settings'
 }
 
 function closeSettings() {
-  page.value = MAIN_PAGES.includes(settingsReturnPage.value) ? settingsReturnPage.value : 'dashboard'
+  page.value = MAIN_PAGES.includes(settingsReturnPage.value) ? settingsReturnPage.value : 'home'
 }
 
 async function api(path, options = {}) {
@@ -563,7 +585,7 @@ async function bootstrap() {
   try {
     const data = await api('/api/auth/me')
     user.value = data.user
-    if (data.user?.display) page.value = 'desktop'
+    if (data.user?.display) page.value = 'home'
     reloadTheme()
     await loadAppearance()
     await refreshAll()
@@ -592,7 +614,7 @@ async function logout() {
   try { await api('/api/auth/logout', { method: 'POST' }) } catch {}
   user.value = null
   summary.value = null
-  page.value = 'dashboard'
+  page.value = 'home'
   resetTheme()
 }
 
@@ -1213,7 +1235,7 @@ watch(page, async value => {
   }
   if (value === 'history') await loadHistoryDashboard()
   if (value === 'settings' && settingsSection.value === 'users') await loadUsers()
-  if (value === 'dashboard' || value === 'history') {
+  if (value === 'home' || value === 'history') {
     await refreshMountedChartsForAppearance()
   } else {
     await nextTick()
@@ -1266,16 +1288,15 @@ onBeforeUnmount(() => {
   </div>
 
   <div v-else class="app-shell">
-    <main class="main">
+    <main class="main" :class="{ 'main--home': page==='home' }">
       <header class="topbar">
         <div class="topbar-brand">
           <span class="brand-mark small">QM</span>
           <div><h1>{{ summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p>{{ summary?.device?.model || 'QNAP NAS' }} · QNAP Monitoring V11</p></div>
         </div>
         <div class="top-actions">
-          <button type="button" class="top-nav-button" :class="{ active: page==='dashboard' }" @click="page='dashboard'">实时监控</button>
+          <button type="button" class="top-nav-button" :class="{ active: page==='home' }" @click="page='home'">首页</button>
           <button type="button" class="top-nav-button" :class="{ active: page==='history' }" @click="page='history'">历史分析</button>
-          <button type="button" class="top-nav-button" :class="{ active: page==='desktop' }" @click="page='desktop'">服务桌面</button>
           <button v-if="canOperate" type="button" class="top-nav-button" @click="$router.push('/admin')">管理后台</button>
           <!-- ALPHA10_MOBILE_UX_V3: mode control is always visible; RBAC only controls operability. -->
           <div class="top-mode-control" aria-label="Lite / Full 模式切换">
@@ -1301,7 +1322,9 @@ onBeforeUnmount(() => {
         <button class="ghost" @click="openSettings('account')">去修改密码</button>
       </div>
 
-      <section v-if="page==='dashboard'" class="content dashboard-content">
+      <div v-if="page==='home'" class="home-split" :data-split="homeSplit">
+      <div class="home-pane home-pane--monitor">
+      <section class="content dashboard-content">
         <div class="mode-info">
           <span class="status-dot" :class="recording ? 'recording' : 'lite'"></span>
           <strong>{{ recording ? 'Full：实时监控 + SQLite 历史记录' : 'Lite：完整实时监控，不新增历史数据' }}</strong>
@@ -1490,6 +1513,12 @@ onBeforeUnmount(() => {
         </section>
       </section>
 
+      </div>
+      <div class="home-pane home-pane--desktop">
+        <ServiceDesktop :user="user" @signed-out="user = null" />
+      </div>
+      </div>
+
       <section v-else-if="page==='history'" class="content history-content">
         <div class="panel history-head"><div><h2>历史分析</h2><p>{{ recording ? 'Full 正在持续写入历史数据。' : '当前为 Lite，已有历史仍可查看，但不会新增记录。' }}</p></div><div class="filters"><select v-model="historyRange"><option value="1h">1 小时</option><option value="6h">6 小时</option><option value="24h">24 小时</option><option value="7d">7 天</option><option value="30d">30 天</option></select></div></div>
 
@@ -1514,8 +1543,6 @@ onBeforeUnmount(() => {
         <div class="cards three"><article class="metric-card"><span>数据库</span><strong class="smaller">{{ systemStatus?.metrics_db?.exists ? '已创建' : '尚未创建' }}</strong></article><article class="metric-card"><span>Raw 样本</span><strong class="smaller">{{ systemStatus?.metrics_db?.raw_samples || 0 }}</strong></article><article class="metric-card"><span>数据库大小</span><strong class="smaller">{{ formatBytes(systemStatus?.metrics_db?.size_bytes || 0) }}</strong></article></div>
       </section>
 
-      <ServiceDesktop v-else-if="page==='desktop'" :user="user" @signed-out="user = null" />
-
       <section v-else-if="page==='settings'" class="content settings-page">
         <div class="settings-center-head">
           <button type="button" class="ghost settings-back" @click="closeSettings">← 返回看板</button>
@@ -1533,6 +1560,13 @@ onBeforeUnmount(() => {
 
         <div v-if="settingsSection==='appearance'" class="settings-stack">
           <section class="panel language-panel"><div class="panel-title"><h2>界面语言</h2><span>只影响这台设备上的这个浏览器</span></div><LanguageSwitch /></section>
+          <section class="panel home-split-panel">
+            <div class="panel-title"><h2>首页左右比例</h2><span>左边实时监控，右边服务卡片</span></div>
+            <p class="muted">只在横屏的电脑和平板上左右分屏；手机和竖屏平板上下排列。会同步到这个账号的所有设备。</p>
+            <div class="settings-segmented home-split-options" role="group" aria-label="首页左右比例">
+              <button v-for="item in HOME_SPLITS" :key="item.id" type="button" :class="{ active: homeSplit===item.id }" :aria-pressed="homeSplit===item.id" @click="setHomeSplit(item.id)"><strong>{{ item.name }}</strong><small>{{ item.description }}</small></button>
+            </div>
+          </section>
           <ThemeEditor :can-admin="canOperate" />
           <section class="panel">
             <div class="dashboard-template-head">
@@ -1616,9 +1650,8 @@ onBeforeUnmount(() => {
     </main>
     <!-- V10_UNIFIED_RESPONSIVE_NAV -->
     <nav class="mobile-bottom-nav" :class="{ 'has-admin-entry': canOperate }" aria-label="手机端主导航">
-      <button type="button" :class="{ active: page==='dashboard' }" @click="page='dashboard'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg></span><span>实时</span></button>
+      <button type="button" :class="{ active: page==='home' }" @click="page='home'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/></svg></span><span>首页</span></button>
       <button type="button" :class="{ active: page==='history' }" @click="page='history'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M22 19H2"/></svg></span><span>历史</span></button>
-      <button type="button" :class="{ active: page==='desktop' }" @click="page='desktop'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><circle cx="17.5" cy="17.5" r="3.5"/></svg></span><span>桌面</span></button>
       <button v-if="canOperate" type="button" @click="$router.push('/admin')"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span>管理</span></button>
       <button v-if="!user?.display" type="button" :class="{ active: page==='settings' }" @click="openSettings('appearance')"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg></span><span>设置</span></button>
     </nav>

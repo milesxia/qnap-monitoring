@@ -32,6 +32,8 @@ _ALLOWED_DENSITIES = {"compact", "standard", "spacious"}
 _ALLOWED_LAYOUTS = {"auto", "wide", "focus"}
 _ALLOWED_OVERVIEW_MODES = {"number", "ring", "gauge", "bar", "led", "lcd"}
 _ALLOWED_CHART_MODES = {"line", "area", "smooth", "bar", "step"}
+# Share of the home page given to live monitoring; the service cards take the rest.
+_ALLOWED_HOME_SPLITS = {"40", "50", "60"}
 
 
 def _clean_mode_map(raw: Any, allowed: set[str], max_items: int = 32) -> dict[str, str]:
@@ -59,6 +61,7 @@ def normalize_appearance_preferences(raw: dict[str, Any]) -> dict[str, Any]:
         "skin": skin,
         "density": density,
         "layout": layout,
+        "homeSplit": raw.get("homeSplit") if raw.get("homeSplit") in _ALLOWED_HOME_SPLITS else "50",
         "dashboardTemplate": dashboard_template[:96],
         "widgetOverrides": _clean_mode_map(raw.get("widgetOverrides"), _ALLOWED_OVERVIEW_MODES),
         "chartOverrides": _clean_mode_map(raw.get("chartOverrides"), _ALLOWED_CHART_MODES),

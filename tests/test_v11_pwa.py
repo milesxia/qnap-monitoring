@@ -24,7 +24,7 @@ class PwaTests(unittest.TestCase):
         self.assertTrue({("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")} <= sizes)
         for icon in manifest["icons"]:
             self.assertTrue((PUBLIC / icon["src"].lstrip("/")).is_file(), icon["src"])
-        self.assertEqual({item["url"] for item in manifest["shortcuts"]}, {"/?page=desktop", "/admin"})
+        self.assertEqual({item["url"] for item in manifest["shortcuts"]}, {"/?page=history", "/admin"})
 
     def test_icons_have_the_declared_sizes(self):
         for name, size in (("icon-192.png", 192), ("icon-512.png", 512), ("icon-maskable-512.png", 512), ("apple-touch-icon.png", 180), ("favicon-32.png", 32)):

@@ -13,12 +13,22 @@ class ServiceDesktopFrontendTests(unittest.TestCase):
         self.desktop = (SRC / "desktop" / "ServiceDesktop.vue").read_text(encoding="utf-8")
         self.css = (SRC / "desktop" / "desktop.css").read_text(encoding="utf-8")
 
-    def test_dashboard_has_a_lazy_loaded_desktop_page(self):
+    def test_home_page_shows_monitoring_and_the_lazy_loaded_desktop_side_by_side(self):
         self.assertIn("defineAsyncComponent(() => import('./desktop/ServiceDesktop.vue'))", self.app)
-        self.assertIn("const MAIN_PAGES = ['dashboard', 'history', 'desktop']", self.app)
-        self.assertIn('<ServiceDesktop v-else-if="page===\'desktop\'"', self.app)
-        self.assertEqual(self.app.count("page='desktop'"), 2, "top bar and phone navigation both link the desktop")
-        self.assertIn("if (data.user?.display) page.value = 'desktop'", self.app)
+        self.assertIn("const MAIN_PAGES = ['home', 'history']", self.app)
+        self.assertIn('<div v-if="page===\'home\'" class="home-split" :data-split="homeSplit">', self.app)
+        monitor = self.app.index('class="home-pane home-pane--monitor"')
+        desktop = self.app.index('class="home-pane home-pane--desktop"')
+        self.assertLess(monitor, self.app.index('class="content dashboard-content"'))
+        self.assertLess(self.app.index('class="content dashboard-content"'), desktop)
+        self.assertLess(desktop, self.app.index('<ServiceDesktop :user="user"'))
+        self.assertEqual(self.app.count("page='home'"), 2, "top bar and phone navigation both link the home page")
+        self.assertNotIn("page='desktop'", self.app)
+        self.assertNotIn("page='dashboard'", self.app)
+        self.assertIn("if (data.user?.display) page.value = 'home'", self.app)
+
+    def test_old_page_names_and_shortcuts_open_the_home_page(self):
+        self.assertIn("const OLD_PAGES = { dashboard: 'home', desktop: 'home' }", self.app)
 
     def test_layout_is_saved_per_device_with_conflict_detection(self):
         self.assertIn("/api/layouts/desktop?device=${device.value}", self.desktop)

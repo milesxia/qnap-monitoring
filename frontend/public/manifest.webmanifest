@@ -15,7 +15,7 @@
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
   ],
   "shortcuts": [
-    { "name": "Service desktop / 服务桌面", "short_name": "Desktop", "url": "/?page=desktop", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "History / 历史分析", "short_name": "History", "url": "/?page=history", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
     { "name": "Admin / 管理后台", "short_name": "Admin", "url": "/admin", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ]
 }

@@ -1,6 +1,7 @@
 /* D series: layout-only dashboard templates (generated from one spec; keep
    the D templates in dashboardTemplates.js in step). Orders and hidden
-   blocks apply at every width; multi-column grids only on wide screens. */
+   blocks apply at every width; multi-column grids only when the monitoring
+   pane is wide (it shares the home page with the service cards). */
 :root[data-dashboard-template="d04-trends-first"] .dashboard-content > .mode-info { order: 0; }
 :root[data-dashboard-template="d04-trends-first"] .dashboard-content > .dashboard-section--cpu { order: 1; }
 :root[data-dashboard-template="d04-trends-first"] .dashboard-content > .dashboard-section--network { order: 2; }
@@ -49,7 +50,8 @@
 :root[data-dashboard-template="d10-hardware-check"] .dashboard-content > .dashboard-section--network { order: 9; }
 :root[data-dashboard-template="d10-hardware-check"] .dashboard-content > .dashboard-section--collectors { order: 10; }
 
-@media (min-width: 1100px) {
+/* Sized by the monitoring pane, not the window: the home page shares the screen with the cards. */
+@container qm-monitor (min-width: 1000px) {
   :root[data-dashboard-template="d02-two-column"] .dashboard-content { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   :root[data-dashboard-template="d02-two-column"] .dashboard-content > * { grid-column: 1 / -1; }
   :root[data-dashboard-template="d02-two-column"] .dashboard-content > .dashboard-section--cpu { grid-column: auto; }
@@ -81,7 +83,7 @@
   :root[data-dashboard-template="d06-sidebar-overview"] .dashboard-content { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); align-items: start; }
   :root[data-dashboard-template="d06-sidebar-overview"] .dashboard-content > * { grid-column: 2; }
   :root[data-dashboard-template="d06-sidebar-overview"] .dashboard-content > .overview-grid { grid-column: 1; }
-  :root[data-dashboard-template="d06-sidebar-overview"] .dashboard-content > .overview-grid { grid-row: 1 / span 12; align-self: start; position: sticky; top: 84px; grid-template-columns: 1fr !important; }
+  :root[data-dashboard-template="d06-sidebar-overview"] .dashboard-content > .overview-grid { grid-row: 1 / span 12; align-self: start; position: sticky; top: var(--home-sticky-top, 84px); grid-template-columns: 1fr !important; }
   :root[data-dashboard-template="d07-network-focus"] .dashboard-content { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   :root[data-dashboard-template="d07-network-focus"] .dashboard-content > * { grid-column: 1 / -1; }
   :root[data-dashboard-template="d07-network-focus"] .dashboard-content > .dashboard-section--cpu { grid-column: auto; }

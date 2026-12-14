@@ -73,7 +73,7 @@ class Alpha8DashboardTemplateTests(unittest.TestCase):
     def test_theme_switch_rebinds_echarts_without_waiting_for_next_poll(self):
         for marker in [
             'refreshMountedChartsForAppearance', 'disposeDetachedCharts', 'echarts.getInstanceByDom(el)',
-            'current.getDom?.() !== el', "if (value === 'dashboard' || value === 'history')",
+            'current.getDom?.() !== el', "if (value === 'home' || value === 'history')",
             'await nextChartFrame()',
         ]:
             self.assertIn(marker, APP)

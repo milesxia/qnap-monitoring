@@ -56,9 +56,7 @@ def main():
         visit("after-login (forced password change)")
         r = page.evaluate("""async () => (await fetch('/api/auth/change-password', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({current_password: '%s', new_password: '%s'})})).status""" % (PASSWORD, NEW_PASSWORD))
         print("password change status:", r)
-        visit("dashboard", "/", 3000)
-        page.evaluate("localStorage.setItem('qm.dashboard.page', 'desktop')")
-        visit("service desktop", "/", 2500)
+        visit("home (monitoring and service desktop)", "/", 3000)
         page.evaluate("localStorage.setItem('qm.dashboard.page', 'history')")
         visit("history", "/", 2500)
         for route in ["/admin", "/admin/docker", "/admin/nodes", "/admin/compose", "/admin/navigation", "/admin/integrations", "/admin/automation", "/admin/notifications", "/admin/security", "/admin/users", "/admin/system"]:

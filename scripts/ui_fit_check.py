@@ -27,7 +27,8 @@ ADMIN = ["/admin", "/admin/docker", "/admin/nodes", "/admin/compose", "/admin/na
 
 MEASURE = """() => {
   const vw = document.documentElement.clientWidth
-  const scrolls = (el) => { for (let a = el.parentElement; a; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll') return true } return false }
+  // A home-page pane scrolls vertically; what sticks out of it still counts.
+  const scrolls = (el) => { for (let a = el.parentElement; a; a = a.parentElement) { if (a.classList.contains('home-pane')) return false; const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll') return true } return false }
   const found = []
   const selector = 'button, [role=tab], a.admin-nav-link, .admin-button, .top-nav-button, label, .tone-label, .chip, th, .te-label, h1, h2, h3, .panel-title span'
   for (const el of document.querySelectorAll(selector)) {
@@ -39,10 +40,13 @@ MEASURE = """() => {
     const text = (el.innerText || '').trim().replace(/\\s+/g, ' ')
     if (!text) continue
     const clipped = el.scrollWidth > el.clientWidth + 1
-    const outside = !scrolls(el) && (r.right > vw + 1 || r.left < -1)
+    const pane = el.closest('.home-pane')
+    const box = pane ? pane.getBoundingClientRect() : { left: 0, right: vw }
+    const outside = !scrolls(el) && (r.right > box.right + 1 || r.left < box.left - 1)
     if (clipped || outside) found.push(`${clipped ? 'clipped' : 'outside'} <${el.tagName.toLowerCase()} .${String(el.className).split(' ')[0]}> ${text.slice(0, 50)}`)
   }
-  return { wide: document.documentElement.scrollWidth > vw + 1, found }
+  const widePane = [...document.querySelectorAll('.home-pane')].some(pane => pane.scrollWidth > pane.clientWidth + 1)
+  return { wide: document.documentElement.scrollWidth > vw + 1 || widePane, found }
 }"""
 
 
@@ -80,10 +84,19 @@ def main() -> None:
                 page.evaluate("""async ([old, fresh]) => fetch('/api/auth/change-password', {method: 'POST', headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({current_password: old, new_password: fresh})})""", [state["password"], new_password])
                 state.update(password=new_password, changed=True)
-            for name in ("dashboard", "desktop", "history"):
+            for name in ("home", "history"):
                 page.evaluate(f"localStorage.setItem('qm.dashboard.page', '{name}')")
                 measure(name, "/", 2500)
-            page.evaluate("localStorage.setItem('qm.dashboard.page', 'dashboard')")
+            page.evaluate("localStorage.setItem('qm.dashboard.page', 'home')")
+            if width > height:
+                # The home page split ratios (the default 5:5 was measured above).
+                for split in ("40", "60"):
+                    page.evaluate("""async (split) => { localStorage.clear(); localStorage.setItem('qm.lang', '%s');
+                        await fetch('/api/auth/appearance', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({preferences: {homeSplit: split}})}) }""" % LANG, split)
+                    measure(f"home {split}%", "/", 2500)
+                page.evaluate("""async () => fetch('/api/auth/appearance', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({preferences: {homeSplit: '50'}})})""")
             page.goto(BASE + "/", wait_until="networkidle")
             page.wait_for_timeout(1500)
             settings = page.locator(".settings-button:visible, .mobile-bottom-nav button:visible").last
