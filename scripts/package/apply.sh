@@ -310,5 +310,7 @@ if [ "$PUSHED" = "1" ]; then
     在 QNAP 上部署：Container Station → 创建 → 创建应用程序，名称填 qnap-monitoring，
     粘贴仓库里的 docker-compose.yml，改好 NAS_IP、SNMP_COMMUNITY 和 TZ 即可。
     首次登录的随机密码在容器日志里，或数据目录的 initial-admin-password.txt。
+
+    别忘了更新 Docker Hub 页面上的概览（推送镜像不会改它）：内容在仓库的 DOCKERHUB.md。
 DONE
 fi

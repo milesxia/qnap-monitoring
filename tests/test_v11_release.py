@@ -88,3 +88,26 @@ class ReleasePackageTests(unittest.TestCase):
         self.assertLess(self.script.index("docker_logged_in"), self.script.index("git fetch"))
         self.assertNotIn("--password", self.script)
         self.assertNotIn("git push", self.script)
+
+
+class DockerHubOverviewTests(unittest.TestCase):
+    """DOCKERHUB.md is pasted into the Docker Hub overview at each release."""
+
+    def setUp(self):
+        import yaml
+        self.text = (ROOT / "DOCKERHUB.md").read_text(encoding="utf-8")
+        block = self.text.split("```yaml\n", 1)[1].split("```", 1)[0]
+        self.snippet = yaml.safe_load(block)["services"]["qnap-monitoring"]
+        self.compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["qnap-monitoring"]
+
+    def test_fits_docker_hub_and_names_this_version(self):
+        self.assertLess(len(self.text.encode("utf-8")), 25000)
+        self.assertIn(f"`{VERSION}`", self.text)
+        self.assertIn("not affiliated", self.text)
+
+    def test_compose_snippet_matches_the_deployment_file(self):
+        for key in ("image", "privileged", "ports", "volumes", "logging"):
+            self.assertEqual(self.snippet[key], self.compose[key], key)
+        for name, value in self.snippet["environment"].items():
+            self.assertEqual(self.compose["environment"].get(name), value, name)
+        self.assertNotIn("QNAP_ADMIN_PASSWORD", self.snippet["environment"])

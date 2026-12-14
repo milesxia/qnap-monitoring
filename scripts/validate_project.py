@@ -30,6 +30,7 @@ REQUIRED = [
     "exporters/qnap-fan-exporter/qnap-fan-exporter.py",
     # V11
     "README.zh-CN.md",
+    "DOCKERHUB.md",
     "LICENSE",
     "CHANGELOG.md",
     "pytest.ini",

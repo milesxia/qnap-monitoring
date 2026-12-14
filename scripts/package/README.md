@@ -28,3 +28,9 @@ Build a package:
 Update PACKAGE and VERSION in apply.sh for each package; VERSION must match
 `app/config.py`, `frontend/package.json`, the compose image tag and the
 Dockerfile, which `scripts/validate_project.py` already checks.
+
+After publishing, update the Docker Hub page by hand (pushing images does not
+change it): Repository → General → edit the overview and paste `DOCKERHUB.md`;
+short description:
+
+    威联通 NAS 看板：硬件监控、服务桌面、Docker 管理 | QNAP NAS dashboard, service desktop & Docker manager
