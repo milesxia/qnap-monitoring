@@ -4,7 +4,7 @@
 # Docker Hub. Nothing is ever pushed to GitHub.
 set -uo pipefail
 
-PACKAGE="qm-v11.0.0-alpha.1-release"
+PACKAGE="qm-v11.0.0-alpha.1-release-b"
 VERSION="11.0.0-alpha.1"
 REPOSITORY="milesxia/qnap-monitoring"
 PUBLISH=1
@@ -222,8 +222,12 @@ else
     sleep 2
   done
   PAGE_OK=0; MANIFEST_OK=0; PASSWORD_OK=0
-  curl -fsS "http://127.0.0.1:$SMOKE_PORT/" 2>/dev/null | grep -q 'id="app"' && PAGE_OK=1
-  curl -fsS "http://127.0.0.1:$SMOKE_PORT/manifest.webmanifest" 2>/dev/null | grep -q '"standalone"' && MANIFEST_OK=1
+  curl -fsS -o "$LOG_DIR/index.html" "http://127.0.0.1:$SMOKE_PORT/" 2>/dev/null && grep -q 'id="app"' "$LOG_DIR/index.html" && PAGE_OK=1
+  curl -fsS -o "$LOG_DIR/manifest.webmanifest" "http://127.0.0.1:$SMOKE_PORT/manifest.webmanifest" 2>/dev/null \
+    && grep -q '"standalone"' "$LOG_DIR/manifest.webmanifest" \
+    && curl -fsS -o "$LOG_DIR/sw.js" "http://127.0.0.1:$SMOKE_PORT/sw.js" 2>/dev/null \
+    && grep -q "qm-shell" "$LOG_DIR/sw.js" \
+    && curl -fsS -o /dev/null "http://127.0.0.1:$SMOKE_PORT/icon-192.png" 2>/dev/null && MANIFEST_OK=1
   docker logs "$SMOKE_NAME" >"$LOG_DIR/container.log" 2>&1
   grep -q "Initial password" "$LOG_DIR/container.log" && PASSWORD_OK=1
   docker rm -f "$SMOKE_NAME" >/dev/null 2>&1
@@ -231,9 +235,9 @@ else
   [ "$HEALTHY" = "1" ] || fail "容器启动后 90 秒内健康检查没有通过。" "$LOG_DIR/container.log"
   grep -q "\"$VERSION\"" "$LOG_DIR/health.json" || fail "容器报告的版本不是 $VERSION：$(cat "$LOG_DIR/health.json")"
   [ "$PAGE_OK" = "1" ] || fail "容器能启动，但首页没有返回前端页面。" "$LOG_DIR/container.log"
-  [ "$MANIFEST_OK" = "1" ] || fail "容器没有提供 PWA 清单文件。" "$LOG_DIR/container.log"
+  [ "$MANIFEST_OK" = "1" ] || fail "容器里缺少 PWA 文件（清单、Service Worker 或图标）。" "$LOG_DIR/container.log"
   [ "$PASSWORD_OK" = "1" ] || fail "首次启动没有在日志里打印随机管理员密码。" "$LOG_DIR/container.log"
-  ok "试运行正常：$(cat "$LOG_DIR/health.json")；首页、PWA 清单和首次启动的随机密码都正常；试运行的容器已删除"
+  ok "试运行正常：$(cat "$LOG_DIR/health.json")；首页、PWA 文件和首次启动的随机密码都正常；试运行的容器已删除"
   IMAGE_RESULT="$IMAGE（只在这台 Codespace 里）"
 fi
 

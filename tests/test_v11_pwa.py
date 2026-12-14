@@ -48,3 +48,11 @@ class PwaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PwaImageTests(unittest.TestCase):
+    def test_image_build_copies_every_frontend_input(self):
+        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        stage = dockerfile.split("AS frontend-build", 1)[1].split("\nFROM ", 1)[0]
+        for item in ("frontend/index.html", "frontend/vite.config.js", "frontend/src", "frontend/public"):
+            self.assertIn(f"COPY {item} ", stage, item)
