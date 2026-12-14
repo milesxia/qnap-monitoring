@@ -37,6 +37,8 @@ class ComposeProjectEditorTests(unittest.TestCase):
 
     def editor(self, writable=True, **kwargs):
         roots = [str(self.root)] if writable else []
+        # Never use the host's docker: its compose version would decide the result.
+        kwargs.setdefault("compose_cli", "/definitely/missing/docker-compose")
         return ComposeProjectEditor(
             writable_roots=roots, share_base=self.base, data_dir=self.data_dir, **kwargs,
         )
