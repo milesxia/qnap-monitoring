@@ -15,7 +15,7 @@ RUN npm ci --no-audit --no-fund \
 FROM telegraf:${TELEGRAF_VERSION} AS telegraf
 
 FROM python:${PYTHON_VERSION}
-ARG APP_VERSION=11.0.0-alpha.1
+ARG APP_VERSION=11.0.0-alpha.2
 LABEL org.opencontainers.image.title="QNAP Monitoring" \
       org.opencontainers.image.description="Self-hosted QNAP NAS dashboard, service desktop and Docker management" \
       org.opencontainers.image.version="${APP_VERSION}" \
@@ -81,7 +81,6 @@ ENV PYTHONPATH=/app \
     QNAP_REALTIME_SYS_ROOT=/host-sys \
     QNAP_REALTIME_CONFIG_ROOT=/host-etc-config \
     QNAP_PROCESS_PROC_ROOT=/host-proc \
-    QNAP_PROCESS_PASSWD=/host-etc-config/passwd \
     QNAP_PROCESS_EXPORTER_PORT=9276 \
     QNAP_HOST_SYS_ROOT=/host-sys \
     QNAP_HOST_PROC_ROOT=/host-proc \

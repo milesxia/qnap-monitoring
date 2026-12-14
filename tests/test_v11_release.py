@@ -1,4 +1,4 @@
-"""Release 11.0.0-alpha.1: one version everywhere and a random first password."""
+"""Release 11.0.0-alpha.2: one version everywhere and a random first password."""
 from __future__ import annotations
 
 import stat
@@ -10,7 +10,7 @@ from app.main import first_start_banner
 from app.storage.app_db import AppDB
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "11.0.0-alpha.1"
+VERSION = "11.0.0-alpha.2"
 
 
 class ReleaseTests(unittest.TestCase):
@@ -61,7 +61,7 @@ class DocumentationTests(unittest.TestCase):
             self.assertIn("QNAP_UPDATE_CHECK", text)
             self.assertIn("[MIT](LICENSE)", text)
         self.assertTrue((ROOT / "LICENSE").read_text(encoding="utf-8").startswith("MIT License"))
-        self.assertIn("## 11.0.0-alpha.1", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        self.assertIn(f"## {VERSION}", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
         self.assertIn('org.opencontainers.image.licenses="MIT"', (ROOT / "Dockerfile").read_text(encoding="utf-8"))
 
     def test_documented_settings_exist_in_the_code(self):

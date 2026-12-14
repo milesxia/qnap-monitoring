@@ -1,4 +1,4 @@
-# QNAP Monitoring 11.0.0-alpha.1
+# QNAP Monitoring 11.0.0-alpha.2
 #
 # 部署：Container Station → 创建 → 创建应用程序，应用名称填 qnap-monitoring，粘贴本文件。
 # Deploy: Container Station → Create → Create Application, name it qnap-monitoring, paste this file.
@@ -15,7 +15,7 @@
 
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:11.0.0-alpha.1
+    image: milesxia/qnap-monitoring:11.0.0-alpha.2
     container_name: qnap-monitoring
     restart: unless-stopped
     # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged。

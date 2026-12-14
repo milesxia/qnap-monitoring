@@ -1,5 +1,12 @@
 # Changelog / 版本记录
 
+## 11.0.0-alpha.2
+
+- Home page puts live monitoring and the service cards on one screen: monitoring on the left, cards on the right, each side scrolling on its own; ratio 4:6, 5:5 or 6:4 in Settings; phones and portrait tablets stack them; wall-screen display mode keeps the split. / 首页左边实时监控、右边服务卡片，可选 4:6、5:5、6:4；手机和竖屏平板上下排列；墙面展示也分屏。
+- Actions work when the panel is opened through the HTTPS reverse proxy (they failed with "The request origin is not allowed"); `QNAP_ALLOWED_ORIGINS` adds addresses by hand if ever needed. / 通过 HTTPS 反向代理访问时，扫描容器等操作不再报“请求来源不被允许”。
+- The container log starts with the running version. / 容器日志第一行显示运行的版本。
+- Fewer warnings in the container log and the image build. / 减少日志和构建中的无关警告。
+
 ## 11.0.0-alpha.1
 
 First pre-release of V11. / V11 的第一个预发布版。

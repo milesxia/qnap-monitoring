@@ -6,10 +6,11 @@
 
 > 这是社区项目，与威联通（QNAP Systems, Inc.）没有隶属或背书关系。QNAP、QTS、QuTS hero 是 QNAP Systems, Inc. 的商标。
 
-当前版本：**11.0.0-alpha.1**（预发布版）。镜像 `milesxia/qnap-monitoring:11.0.0-alpha.1`（同时有 `latest`），支持 linux/amd64 和 linux/arm64。
+当前版本：**11.0.0-alpha.2**（预发布版）。镜像 `milesxia/qnap-monitoring:11.0.0-alpha.2`（同时有 `latest`），支持 linux/amd64 和 linux/arm64。
 
 ## 功能
 
+- **首页一屏看全**：左边实时监控，右边服务卡片，两边各自滚动；比例可选 4:6、5:5、6:4；手机和竖屏平板上下排列。
 - **系统看板**：
   - 覆盖 CPU、内存、温度、风扇、硬盘与存储池和共享文件夹、网络（含链路聚合）、PCIe 设备和 NVIDIA GPU。
   - Lite 模式只看实时数据；Full 模式同时记录历史，供“历史分析”使用。

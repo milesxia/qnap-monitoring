@@ -1,7 +1,8 @@
 // QNAP Monitoring service worker. It makes the panel installable as an app and
 // opens it faster: interface files are cached, data never is. Everything under
 // /api (live data, sign-in, wallpapers) always goes to the panel.
-const SHELL = 'qm-shell-v1'
+// Raise the number whenever cached files such as the manifest or icons change.
+const SHELL = 'qm-shell-v2'
 const START = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png']
 
 self.addEventListener('install', (event) => {

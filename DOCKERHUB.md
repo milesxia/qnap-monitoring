@@ -6,13 +6,20 @@
 
 | 标签 | 说明 |
 |---|---|
-| `11.0.0-alpha.1`、`latest` | V11 第一个预发布版（2026-12-14），linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.2`、`latest` | V11 第二个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.1` | V11 第一个预发布版（2026-12-14） |
 | `10.0.0-alpha.1` | V10，仍可拉取 |
 | `9.0.0-alpha.*` | V9 历史版本 |
 
 源码、英文说明和完整版本记录：<https://github.com/milesxia/qnap-monitoring>
 
-## 11.0.0-alpha.1 新内容
+## 11.0.0-alpha.2 新内容
+
+- **首页一屏看全**：左边是实时监控（CPU、内存、温度、风扇、存储、网络），右边是服务卡片（Docker 容器、常用链接），两边各自滚动。左右比例在“设置 → 首页左右比例”里选 4:6、5:5 或 6:4；手机和竖屏平板上下排列；墙面展示模式同样分屏，轮播只切换右边的卡片分组。
+- **通过 HTTPS 域名访问时可以正常操作**：修复经过威联通反向代理访问时，扫描容器等操作报 “The request origin is not allowed” 的问题。
+- 容器日志第一行显示正在运行的版本；减少日志里的无关警告。
+
+## V11 主要功能
 
 - **管理后台**：容器、镜像、网络、数据卷、Compose 项目；远程主机（SSH 或 Agent，带网页终端和文件浏览）；导航、集成、自动化、通知、安全中心、用户与系统，每个模块一个页面。
 - **服务桌面**：常用服务做成磁贴，每人、每类设备（电脑和手机分开）各有一份布局；卡片显示 70 种集成服务的实时数据；展示模式给墙上平板或电视用：全屏、防息屏、按分组轮播。
@@ -35,7 +42,7 @@
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:11.0.0-alpha.1
+    image: milesxia/qnap-monitoring:11.0.0-alpha.2
     container_name: qnap-monitoring
     restart: unless-stopped
     # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged
@@ -92,11 +99,15 @@ services:
 
 带完整中英双语注释的版本（包括如何允许在面板里保存 Compose 修改）见 GitHub 仓库里的 [`docker-compose.yml`](https://github.com/milesxia/qnap-monitoring/blob/main/docker-compose.yml)。
 
+## 从 11.0.0-alpha.1 升级
+
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.2`，重新创建容器即可，其他不用改。
+
 ## 从 V10 升级
 
 1. 先在旧版里备份 `/share/Container/qnap-monitoring` 文件夹。
 2. 在 Container Station 里编辑应用程序：
-   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.1`；
+   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.2`；
    - `volumes` 里加上 `- /var/run/docker.sock:/var/run/docker.sock`；
    - `environment` 里加上 `QNAP_DOCKER_ENABLED`、`QNAP_DOCKER_MUTATIONS_ENABLED`、`QNAP_REMOTE_MUTATIONS_ENABLED`、`QNAP_COMPOSE_ROOTS`、`QNAP_UPDATE_CHECK` 五项（值见上面）。
 3. 重新创建容器。数据目录会保留并自动迁移，原有账号和密码不变。

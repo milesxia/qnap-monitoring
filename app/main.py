@@ -56,6 +56,8 @@ def first_start_banner(username: str, password: str) -> str:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # One clear line in the container log: which version is running.
+    print(f"QNAP Monitoring {settings.version} starting (data folder: {settings.data_dir})", flush=True)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     app.state.config = settings
     app.state.app_db = AppDB(settings.app_db, settings.default_mode, settings.admin_user, settings.admin_password)

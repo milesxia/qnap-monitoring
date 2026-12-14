@@ -10,8 +10,8 @@ CSS = (ROOT / "frontend/src/apple-ui.css").read_text(encoding="utf-8")
 class V10Alpha2AppleUITests(unittest.TestCase):
     def test_version_is_alpha2(self):
         for rel in ["Dockerfile", "docker-compose.yml", ".github/workflows/build-and-push.yml", "frontend/package.json", "frontend/package-lock.json", "app/config.py"]:
-            self.assertIn("11.0.0-alpha.1", (ROOT / rel).read_text(encoding="utf-8"))
-        self.assertIn("milesxia/qnap-monitoring:11.0.0-alpha.1", (ROOT / "README.md").read_text(encoding="utf-8"))
+            self.assertIn("11.0.0-alpha.2", (ROOT / rel).read_text(encoding="utf-8"))
+        self.assertIn("milesxia/qnap-monitoring:11.0.0-alpha.2", (ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_apple_layer_is_loaded_after_mobile_layer(self):
         self.assertIn("import './mobile.css'", APP)

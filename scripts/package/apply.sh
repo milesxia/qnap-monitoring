@@ -4,8 +4,8 @@
 # Docker Hub. Nothing is ever pushed to GitHub.
 set -uo pipefail
 
-PACKAGE="qm-v11.0.0-alpha.1-release-b"
-VERSION="11.0.0-alpha.1"
+PACKAGE="qm-v11.0.0-alpha.2-release"
+VERSION="11.0.0-alpha.2"
 REPOSITORY="milesxia/qnap-monitoring"
 PUBLISH=1
 BASE="555ce6db506af8b3efff6e5e791bad0620fe704f"
@@ -171,9 +171,11 @@ if [ "$(git symbolic-ref --quiet --short HEAD)" != "$BRANCH" ]; then
   git switch --quiet "$BRANCH" 2>"$LOG_DIR/switch.log" || fail "切换到 $BRANCH 失败（可能有未跟踪的文件和新文件同名）。" "$LOG_DIR/switch.log"
 fi
 COUNT="$(git rev-list --count "$FROM..HEAD" 2>/dev/null || echo "?")"
-ok "当前在 $BRANCH（${NEW:0:7}），比之前的 ${FROM:0:7} 新增 $COUNT 个提交"
-git log --oneline "$FROM..HEAD" 2>/dev/null | head -n 12 | sed 's/^/      /'
-[ "$COUNT" != "?" ] && [ "$COUNT" -gt 12 ] 2>/dev/null && printf '      ……共 %s 个\n' "$COUNT"
+if [ "$COUNT" != "0" ]; then
+  ok "当前在 $BRANCH（${NEW:0:7}），比之前的 ${FROM:0:7} 新增 $COUNT 个提交"
+  git log --oneline "$FROM..HEAD" 2>/dev/null | head -n 12 | sed 's/^/      /'
+  [ "$COUNT" != "?" ] && [ "$COUNT" -gt 12 ] 2>/dev/null && printf '      ……共 %s 个\n' "$COUNT"
+fi
 
 step "4/$STEPS 后端测试和项目校验"
 PY="$(command -v python3 || command -v python)" || fail "找不到 Python。"
@@ -230,6 +232,8 @@ else
     && curl -fsS -o /dev/null "http://127.0.0.1:$SMOKE_PORT/icon-192.png" 2>/dev/null && MANIFEST_OK=1
   docker logs "$SMOKE_NAME" >"$LOG_DIR/container.log" 2>&1
   grep -q "Initial password" "$LOG_DIR/container.log" && PASSWORD_OK=1
+  VERSION_LINE=0
+  grep -q "QNAP Monitoring $VERSION starting" "$LOG_DIR/container.log" && VERSION_LINE=1
   docker rm -f "$SMOKE_NAME" >/dev/null 2>&1
   docker volume rm "$SMOKE_NAME-data" >/dev/null 2>&1
   [ "$HEALTHY" = "1" ] || fail "容器启动后 90 秒内健康检查没有通过。" "$LOG_DIR/container.log"
@@ -237,6 +241,7 @@ else
   [ "$PAGE_OK" = "1" ] || fail "容器能启动，但首页没有返回前端页面。" "$LOG_DIR/container.log"
   [ "$MANIFEST_OK" = "1" ] || fail "容器里缺少 PWA 文件（清单、Service Worker 或图标）。" "$LOG_DIR/container.log"
   [ "$PASSWORD_OK" = "1" ] || fail "首次启动没有在日志里打印随机管理员密码。" "$LOG_DIR/container.log"
+  [ "$VERSION_LINE" = "1" ] || fail "容器日志里没有 QNAP Monitoring $VERSION starting 这一行。" "$LOG_DIR/container.log"
   ok "试运行正常：$(cat "$LOG_DIR/health.json")；首页、PWA 文件和首次启动的随机密码都正常；试运行的容器已删除"
   IMAGE_RESULT="$IMAGE（只在这台 Codespace 里）"
 fi
@@ -246,7 +251,7 @@ if [ "$PUBLISH" = "0" ]; then
   step "7/$STEPS 发布到 Docker Hub（按参数跳过）"
 else
   step "7/$STEPS 构建 amd64 + arm64 镜像并发布到 Docker Hub"
-  warn "arm64 部分在模拟器里编译，通常需要 10 到 30 分钟，请不要关闭这个终端"
+  warn "arm64 部分在模拟器里构建，通常需要几分钟，请不要关闭这个终端"
   if [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
     ok "arm64 模拟器已就绪"
   else
@@ -276,7 +281,14 @@ else
       printf '      已用 %s 分钟…\n' "$(( ($(date +%s) - START) / 60 ))"
     fi
   done
-  wait "$BUILD_PID" || fail "构建或推送失败。如果日志里是 unauthorized / denied，说明登录的账号没有 $REPOSITORY 的推送权限。" "$LOG_DIR/publish.log"
+  if ! wait "$BUILD_PID"; then
+    if grep -qiE "insufficient.scope|unauthorized|denied" "$LOG_DIR/publish.log"; then
+      fail "推送被 Docker Hub 拒绝：登录用的令牌没有推送权限，或账号不是 ${REPOSITORY%%/*}。
+    请在 hub.docker.com → Account settings → Personal access tokens 新建一个 Read & Write 权限的令牌，
+    运行 docker logout && docker login -u ${REPOSITORY%%/*} 粘贴新令牌，再重新运行同一条命令。" "$LOG_DIR/publish.log"
+    fi
+    fail "构建或推送失败。" "$LOG_DIR/publish.log"
+  fi
   PUSHED=1
   ok "已推送 $REPOSITORY:$VERSION 和 $REPOSITORY:latest（用时 $(( ($(date +%s) - START) / 60 )) 分钟）"
   docker buildx imagetools inspect "$REPOSITORY:$VERSION" >"$LOG_DIR/published.txt" 2>&1 || fail "无法从 Docker Hub 读取刚发布的镜像。" "$LOG_DIR/published.txt"
