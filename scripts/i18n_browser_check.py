@@ -59,7 +59,7 @@ def main():
         visit("home (monitoring and service desktop)", "/", 3000)
         page.evaluate("localStorage.setItem('qm.dashboard.page', 'history')")
         visit("history", "/", 2500)
-        for route in ["/admin", "/admin/docker", "/admin/nodes", "/admin/compose", "/admin/navigation", "/admin/integrations", "/admin/automation", "/admin/notifications", "/admin/security", "/admin/users", "/admin/system"]:
+        for route in ["/admin", "/admin/docker", "/admin/nodes", "/admin/compose", "/admin/navigation", "/admin/integrations", "/admin/schedules", "/admin/images", "/admin/networks", "/admin/mounts", "/admin/proxy", "/admin/docker-settings", "/admin/notifications", "/admin/security", "/admin/users", "/admin/system", "/admin/logs"]:
             visit(route, route, 2000)
         page.goto(BASE + "/admin/navigation", wait_until="networkidle"); page.wait_for_timeout(1200)
         page.get_by_role("button", name="Import").click(); page.wait_for_timeout(800)

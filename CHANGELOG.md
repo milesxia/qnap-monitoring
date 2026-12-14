@@ -1,5 +1,18 @@
 # Changelog / 版本记录
 
+## 11.0.0-alpha.3
+
+- Admin area laid out like Docker-Panel: container management (containers, Compose, scheduled restarts, images, networks and volumes), nodes, home-page content, configuration (mount check, proxy and mirrors, Docker settings, security), notifications, accounts and the run log. / 后台按 Docker-Panel 的结构重新整理。
+- Containers: tiles, task bar, card or list view; start, stop, restart, update, edit and delete on each card. Editing a container that was not started with Compose generates a Compose file for it and takes it over (the old container is kept until the new one runs). / 容器卡片可启动、停止、重启、更新、编辑和删除；非 Compose 容器可一键生成 Compose 文件并接管。
+- Compose works on QNAP: the image now includes Docker Compose, Container Station's application folder is mounted, and projects with several files (`docker-compose.yml` + `docker-compose.resource.yml`) are handled. Project cards, a detail window with containers, logs, YAML (save and rebuild), `.env` and path; new projects; update pulls the latest images. / Compose 可以在威联通上编辑、重建、新建和更新。
+- Mount check: shows the panel's mounts and, for every Compose project, whether its files can be read and saved, with the exact line to add. / 挂载检查，直接给出要加的挂载行。
+- HTTP proxy for Telegram, the version check and mirror tests (stored encrypted); mirror modes "native only", "fallback" and "force" for every pull the panel makes. / 代理设置与三种镜像源模式。
+- Protected containers: only administrators see them, their cards and their Compose entries. / 受保护容器只有管理员能看到。
+- Run log: the panel's own records, kept across restarts; filter, search, export, clear. / 运行日志。
+- Restore a backup from the browser: upload, check, confirm the checksum; the panel restarts and restores. / 网页上恢复备份。
+- Smaller image: Telegraf is built with only the plugins the panel uses (falls back to the official build if that fails), supervisor comes from pip. / 镜像瘦身。
+- Image cleanup and container deletion (data volumes are kept). / 清理镜像、删除容器。
+
 ## 11.0.0-alpha.2
 
 - Home page puts live monitoring and the service cards on one screen: monitoring on the left, cards on the right, each side scrolling on its own; ratio 4:6, 5:5 or 6:4 in Settings; phones and portrait tablets stack them; wall-screen display mode keeps the split. / 首页左边实时监控、右边服务卡片，可选 4:6、5:5、6:4；手机和竖屏平板上下排列；墙面展示也分屏。

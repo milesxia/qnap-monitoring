@@ -144,6 +144,11 @@ function blocked(element) {
   return SKIP.has(element.tagName) || element.getAttribute('translate') === 'no' || element.classList.contains('xterm')
 }
 
+// A text box's content is the user's, but its placeholder and title are ours.
+function labelsOnly(element) {
+  return element.tagName === 'TEXTAREA' && element.getAttribute('translate') !== 'no' && !(element.parentElement && insideBlocked(element.parentElement))
+}
+
 function insideBlocked(node) {
   for (let element = node.nodeType === 1 ? node : node.parentElement; element; element = element.parentElement) {
     if (blocked(element)) return true
@@ -173,10 +178,18 @@ function translateTree(root) {
     translateTextNode(root)
     return
   }
-  if (root.nodeType !== 1 || blocked(root)) return
+  if (root.nodeType !== 1) return
+  if (blocked(root)) {
+    if (labelsOnly(root)) translateAttributes(root)
+    return
+  }
   translateAttributes(root)
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => (node.nodeType === 1 && blocked(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    acceptNode: (node) => {
+      if (node.nodeType !== 1 || !blocked(node)) return NodeFilter.FILTER_ACCEPT
+      if (node.tagName === 'TEXTAREA' && node.getAttribute('translate') !== 'no') translateAttributes(node)
+      return NodeFilter.FILTER_REJECT
+    },
   })
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.nodeType === 3) translateTextNode(node)
@@ -186,6 +199,10 @@ function translateTree(root) {
 
 function onMutations(records) {
   for (const record of records) {
+    if (record.type === 'attributes' && record.target.nodeType === 1 && labelsOnly(record.target)) {
+      translateAttributes(record.target)
+      continue
+    }
     if (insideBlocked(record.target)) continue
     if (record.type === 'characterData') translateTextNode(record.target)
     else if (record.type === 'attributes') translateAttributes(record.target)

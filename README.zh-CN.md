@@ -6,7 +6,7 @@
 
 > 这是社区项目，与威联通（QNAP Systems, Inc.）没有隶属或背书关系。QNAP、QTS、QuTS hero 是 QNAP Systems, Inc. 的商标。
 
-当前版本：**11.0.0-alpha.2**（预发布版）。镜像 `milesxia/qnap-monitoring:11.0.0-alpha.2`（同时有 `latest`），支持 linux/amd64 和 linux/arm64。
+当前版本：**11.0.0-alpha.3**（预发布版）。镜像 `milesxia/qnap-monitoring:11.0.0-alpha.3`（同时有 `latest`），支持 linux/amd64 和 linux/arm64。
 
 ## 功能
 
@@ -21,7 +21,9 @@
   - 10 套布局可选。
   - 展示模式给墙上平板或电视用：全屏、防息屏、按分组轮播。
 - **管理后台**：
-  - 容器、镜像、网络、数据卷，以及 Compose 项目。
+  - 容器、镜像、网络、数据卷：启动、停止、重启、更新、编辑、删除；非 Compose 容器可以一键生成 Compose 文件并接管。
+  - Compose 项目：编辑 YAML 和 .env、保存并重建、拉取最新镜像、新建项目；挂载检查告诉你缺哪一行挂载。
+  - 代理与镜像源（仅原生 / 失败兜底 / 强制使用）、受保护容器（只有管理员能看到）、运行日志。
   - 通过 SSH 或小型 Agent 连接的远程主机，带网页终端和文件浏览。
   - 定时重启和镜像更新。
   - 通知渠道：Telegram、企业微信、钉钉、飞书、邮件。
@@ -102,7 +104,9 @@
 
 在 Container Station 里改镜像版本号，然后重新创建容器即可。数据目录会保留，并自动迁移到新版本。升级前请先下载一份加密备份。
 
-从 V10 升级时，还需要把 [`docker-compose.yml`](docker-compose.yml) 里新增的两部分加到你的应用程序里：Docker socket 挂载，以及新的环境变量。版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+从 V10 升级时，还需要把 [`docker-compose.yml`](docker-compose.yml) 里新增的两部分加到你的应用程序里：Docker socket 挂载，以及新的环境变量。
+
+从 11.0.0-alpha.1 或 alpha.2 升级时，要在面板里编辑 Compose 项目，还需要加上 `docker-compose.yml` 里的两行 Compose 目录挂载（`/share/Container` 和 Container Station 的应用目录，按原路径挂载），并更新 `QNAP_COMPOSE_ROOTS`。版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 开发
 

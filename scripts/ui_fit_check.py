@@ -23,7 +23,7 @@ LANG = os.environ.get("QM_LANG", "en")
 CHROME = os.environ.get("QM_CHROME", "/usr/bin/google-chrome")
 VIEWPORTS = [(1440, 900), (1100, 800), (820, 1180), (390, 844)]
 ADMIN = ["/admin", "/admin/docker", "/admin/nodes", "/admin/compose", "/admin/navigation", "/admin/integrations",
-         "/admin/automation", "/admin/notifications", "/admin/security", "/admin/users", "/admin/system"]
+         "/admin/schedules", "/admin/images", "/admin/networks", "/admin/mounts", "/admin/proxy", "/admin/docker-settings", "/admin/notifications", "/admin/security", "/admin/users", "/admin/system", "/admin/logs"]
 
 MEASURE = """() => {
   const vw = document.documentElement.clientWidth

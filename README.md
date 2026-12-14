@@ -6,14 +6,14 @@ A self-hosted dashboard for QNAP NAS in one container: live hardware monitoring,
 
 > This is a community project and is not affiliated with or endorsed by QNAP Systems, Inc. QNAP, QTS and QuTS hero are trademarks of QNAP Systems, Inc.
 
-Current version: **11.0.0-alpha.2** (pre-release). Image: `milesxia/qnap-monitoring:11.0.0-alpha.2` (also `latest`), for linux/amd64 and linux/arm64.
+Current version: **11.0.0-alpha.3** (pre-release). Image: `milesxia/qnap-monitoring:11.0.0-alpha.3` (also `latest`), for linux/amd64 and linux/arm64.
 
 ## What it does
 
 - **One-screen home page.** Live monitoring on the left, service tiles on the right, each scrolling on its own; ratio 4:6, 5:5 or 6:4; phones and portrait tablets stack them.
 - **System dashboard.** CPU, memory, temperatures, fans, disks, volumes and shared folders, network (including link aggregation), PCIe devices and NVIDIA GPUs. *Lite* mode shows live data only; *Full* mode also keeps history for the History page. Twelve visual styles and ten layout templates.
 - **Service desktop.** Tiles for your services, arranged per person and per device (computer and phone separately), with live data from more than 60 integrations (download clients, media servers, *arr apps, Home Assistant and more). Ten layouts. A display mode for wall tablets and TVs: full screen, keeps the screen on, rotates through groups.
-- **Admin area.** Docker containers, images, networks and volumes; Compose projects; remote hosts over SSH or a small agent (with a web terminal and file browser); scheduled restarts and image updates; notifications through Telegram, WeCom, DingTalk, Feishu and email; users and roles; a security centre with a tamper-evident audit log and encrypted backups.
+- **Admin area.** Docker containers, images, networks and volumes (start, stop, restart, update, edit, delete; non-Compose containers can be taken over with a generated Compose file); Compose projects (edit YAML and `.env`, save and rebuild, pull and update, new projects, a mount check); a proxy and registry mirror modes; protected containers only administrators see; a run log; remote hosts over SSH or a small agent (with a web terminal and file browser); scheduled restarts and image updates; notifications through Telegram, WeCom, DingTalk, Feishu and email; users and roles; a security centre with a tamper-evident audit log and encrypted backups.
 - **Imports** from Sun-Panel, Docker-Panel, Homepage, Dashy, Homarr (legacy JSON), Heimdall and Flame. Only names, addresses, descriptions and icons are imported; never passwords or API keys.
 - **Themes and animated wallpapers**, Chinese and English interface, and installable as an app (PWA) when opened over HTTPS.
 
@@ -71,7 +71,7 @@ More in [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
 
 ## Upgrading
 
-Change the image version in Container Station and recreate the container; the data folder is kept and migrated automatically. Download an encrypted backup first. Coming from V10, add the Docker socket mount and the new settings from [`docker-compose.yml`](docker-compose.yml) to your application. See [CHANGELOG.md](CHANGELOG.md).
+Change the image version in Container Station and recreate the container; the data folder is kept and migrated automatically. Download an encrypted backup first. Coming from V10, add the Docker socket mount and the new settings from [`docker-compose.yml`](docker-compose.yml) to your application. Coming from 11.0.0-alpha.1 or alpha.2, add the two Compose folder mounts from `docker-compose.yml` (same path inside and outside) and update `QNAP_COMPOSE_ROOTS` to edit Compose projects in the panel. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Development
 

@@ -6,18 +6,25 @@
 
 | 标签 | 说明 |
 |---|---|
-| `11.0.0-alpha.2`、`latest` | V11 第二个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.3`、`latest` | V11 第三个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.2` | V11 第二个预发布版 |
 | `11.0.0-alpha.1` | V11 第一个预发布版（2026-12-14） |
 | `10.0.0-alpha.1` | V10，仍可拉取 |
 | `9.0.0-alpha.*` | V9 历史版本 |
 
 源码、英文说明和完整版本记录：<https://github.com/milesxia/qnap-monitoring>
 
-## 11.0.0-alpha.2 新内容
+## 11.0.0-alpha.3 新内容
 
-- **首页一屏看全**：左边是实时监控（CPU、内存、温度、风扇、存储、网络），右边是服务卡片（Docker 容器、常用链接），两边各自滚动。左右比例在“设置 → 首页左右比例”里选 4:6、5:5 或 6:4；手机和竖屏平板上下排列；墙面展示模式同样分屏，轮播只切换右边的卡片分组。
-- **通过 HTTPS 域名访问时可以正常操作**：修复经过威联通反向代理访问时，扫描容器等操作报 “The request origin is not allowed” 的问题。
-- 容器日志第一行显示正在运行的版本；减少日志里的无关警告。
+- **后台按 Docker-Panel 的结构整理**：容器管理（容器、Compose、定时重启、镜像、网络与数据卷）、节点、首页内容、配置管理（挂载检查、代理与镜像源、Docker 设置、安全中心）、消息通知、账户与系统、运行日志。
+- **容器卡片**：启动、停止、重启、更新、编辑、删除。不是用 Compose 创建的容器，点“编辑”会生成 Compose 文件并接管它，新容器跑起来后才删除旧容器。
+- **Compose 能编辑了**：镜像里自带 Docker Compose；挂载 Container Station 的应用目录后，可以改 YAML 和 `.env`、保存并重建、拉取最新镜像更新、新建项目。
+- **挂载检查**：列出面板的挂载，逐个检查 Compose 项目能否读写，缺什么直接给出要加的那一行。
+- **代理与镜像源**：Telegram 和版本检查可以走 HTTP 代理；镜像源有“仅原生 / 失败兜底 / 强制使用”三种模式。
+- **受保护容器**：只有管理员能看到，运维、只读用户和展示屏都看不到它和它的导航卡片。
+- **运行日志**：筛选、搜索、导出、清空，重启后保留。
+- **网页上恢复备份**：上传、核对校验值，面板自动重启并恢复，失败自动回滚。
+- **镜像更小**：Telegraf 只编译面板用到的插件。
 
 ## V11 主要功能
 
@@ -42,7 +49,7 @@
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:11.0.0-alpha.2
+    image: milesxia/qnap-monitoring:11.0.0-alpha.3
     container_name: qnap-monitoring
     restart: unless-stopped
     # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged
@@ -100,18 +107,26 @@ services:
         max-file: "3"
 ```
 
-带完整中英双语注释的版本（包括如何允许在面板里保存 Compose 修改）见 GitHub 仓库里的 [`docker-compose.yml`](https://github.com/milesxia/qnap-monitoring/blob/main/docker-compose.yml)。
+带完整中英双语注释的版本见 GitHub 仓库里的 [`docker-compose.yml`](https://github.com/milesxia/qnap-monitoring/blob/main/docker-compose.yml)。
 
-## 从 11.0.0-alpha.1 升级
+## 从 11.0.0-alpha.1 或 alpha.2 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.2`，重新创建容器即可，其他不用改。
+1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.3`。
+2. 要在面板里编辑 Compose 项目，在 `volumes` 里加上这两行（必须按原路径挂载）：
+   ```yaml
+   - /share/Container:/share/Container
+   - /share/CACHEDEV1_DATA/.qpkg/container-station/data/application:/share/CACHEDEV1_DATA/.qpkg/container-station/data/application
+   ```
+   并把 `environment` 里的 `QNAP_COMPOSE_ROOTS` 改成上面示例里的值。不加也能正常使用，只是 Compose 项目只能查看。
+3. 重新创建容器。升级后可以在“管理后台 → 挂载检查”确认每个项目都能读写。
 
 ## 从 V10 升级
 
 1. 先在旧版里备份 `/share/Container/qnap-monitoring` 文件夹。
 2. 在 Container Station 里编辑应用程序：
-   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.2`；
+   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.3`；
    - `volumes` 里加上 `- /var/run/docker.sock:/var/run/docker.sock`；
+   - `volumes` 里加上上面示例中的两行 Compose 目录挂载；
    - `environment` 里加上 `QNAP_DOCKER_ENABLED`、`QNAP_DOCKER_MUTATIONS_ENABLED`、`QNAP_REMOTE_MUTATIONS_ENABLED`、`QNAP_COMPOSE_ROOTS`、`QNAP_UPDATE_CHECK` 五项（值见上面）。
 3. 重新创建容器。数据目录会保留并自动迁移，原有账号和密码不变。
 

@@ -601,7 +601,7 @@ onBeforeUnmount(() => {
         <h2>网络</h2>
         <div v-if="canOperate" class="wb-pull">
           <input v-model="newNetwork.name" class="admin-input mono" type="text" placeholder="新网络名称" aria-label="新网络名称" @keydown.enter="createNetwork" />
-          <label class="te-check"><input v-model="newNetwork.internal" type="checkbox" /> 内部网络（不能访问外网）</label>
+          <label class="form-check wb-check"><input v-model="newNetwork.internal" type="checkbox" /> 内部网络（不能访问外网）</label>
           <button type="button" class="admin-button primary" :disabled="!mutationsEnabled || !newNetwork.name.trim() || Boolean(busy['network-new'])" @click="createNetwork">新建网络</button>
         </div>
         <div class="admin-table-wrap">

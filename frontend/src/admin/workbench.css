@@ -48,3 +48,4 @@ button.wb-stat { cursor: pointer; }
 .wb-fix { display: grid; gap: 8px; justify-items: start; margin: 12px 0; padding: 12px 14px; border-left: 3px solid var(--skin-warn, #d97706); border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--skin-warn, #d97706) 10%, transparent); }
 .wb-fix p { margin: 0; }
 .wb-lock { margin-left: 6px; font-size: 12px; }
+.wb-check { flex: 0 1 auto; min-width: 0; white-space: normal; }
