@@ -288,7 +288,7 @@ else
     if grep -qiE "insufficient.scope|unauthorized|denied" "$LOG_DIR/publish.log"; then
       fail "推送被 Docker Hub 拒绝：登录用的令牌没有推送权限，或账号不是 ${REPOSITORY%%/*}。
     请在 hub.docker.com → Account settings → Personal access tokens 新建一个 Read & Write 权限的令牌，
-    运行 docker logout && docker login -u ${REPOSITORY%%/*} 粘贴新令牌，再重新运行同一条命令。" "$LOG_DIR/publish.log"
+    再运行 docker login -u ${REPOSITORY%%/*} 粘贴新令牌（直接覆盖旧的登录，不用先退出），然后重新运行同一条命令。" "$LOG_DIR/publish.log"
     fi
     fail "构建或推送失败。" "$LOG_DIR/publish.log"
   fi

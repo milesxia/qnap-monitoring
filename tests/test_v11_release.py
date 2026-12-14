@@ -118,3 +118,9 @@ class DockerHubOverviewTests(unittest.TestCase):
         for name, value in self.snippet["environment"].items():
             self.assertEqual(self.compose["environment"].get(name), value, name)
         self.assertNotIn("QNAP_ADMIN_PASSWORD", self.snippet["environment"])
+
+
+class NoLogoutAdviceTests(unittest.TestCase):
+    def test_release_script_never_tells_the_user_to_log_out(self):
+        # The user publishes repeatedly from the same Codespace; logging out only gets in the way.
+        self.assertNotIn("docker logout", (ROOT / "scripts/package/apply.sh").read_text(encoding="utf-8"))
