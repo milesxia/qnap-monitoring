@@ -156,6 +156,20 @@ class ComposeProjectManager:
     def register(self, tasks: Any) -> None:
         tasks.register_handler("compose.takeover", self._takeover)
 
+    def _staging_path(self, container_id: str) -> Path:
+        folder = Path(self.editor._data_dir) / "compose-takeover"
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        return folder / f"{self.engine.validate_container_id(container_id)}.yml"
+
+    def stage_takeover_yaml(self, container_id: str, content: str) -> None:
+        """Keep an edited file out of the task queue: task requests are stored and
+        shown to operators, and this file holds the container's environment values."""
+        if len(content.encode("utf-8")) > MAX_YAML_BYTES or not validate_compose_yaml(content).get("valid"):
+            raise ComposeEditorError("compose_config_invalid", "Compose file is not valid", 422)
+        path = self._staging_path(container_id)
+        path.unlink(missing_ok=True)
+        _write_new_file(path, content.encode("utf-8"), 0o600)
+
     async def _takeover(self, request: dict[str, Any], progress) -> dict[str, Any]:
         """Replace a plain container with the same container run by Compose.
 
@@ -168,10 +182,14 @@ class ComposeProjectManager:
         self.operations._require_engine(mutations=True)
         container_id = self.engine.validate_container_id(request.get("container_id", ""))
         plan = await asyncio.to_thread(self.preview_takeover, container_id)
-        if request.get("yaml"):
-            plan["yaml"] = str(request["yaml"])
-            if not validate_compose_yaml(plan["yaml"]).get("valid"):
-                raise ComposeOperationError("compose_config_invalid", "Compose file is not valid", 422)
+        if request.get("staged"):
+            staged = self._staging_path(container_id)
+            try:
+                plan["yaml"] = staged.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise ComposeOperationError("takeover_file_missing", "The edited Compose file is gone; open the dialog again", 409) from exc
+            finally:
+                staged.unlink(missing_ok=True)
         directory = Path(plan["directory"])
         await progress({"phase": "writing", "percent": 10})
         directory.mkdir(mode=0o755)

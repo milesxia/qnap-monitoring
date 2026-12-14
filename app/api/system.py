@@ -62,6 +62,69 @@ async def diagnostics(request: Request, user=Depends(require_role("operator"))):
     return await asyncio.to_thread(collect)
 
 
+class NetworkBody(BaseModel):
+    proxy_url: str | None = Field(default=None, max_length=512)
+    keep_proxy: bool = False
+    scopes: list[str] = Field(default_factory=list, max_length=8)
+    mirror_mode: str = Field(default="native", pattern="^(native|fallback|force)$")
+    default_mirror_id: str = Field(default="", max_length=80)
+
+
+class ProxyTestBody(BaseModel):
+    proxy_url: str | None = Field(default=None, max_length=512)
+
+
+def _network_error(exc) -> HTTPException:
+    return HTTPException(status_code=422, detail={"code": exc.code, "message": exc.message})
+
+
+@router.get("/network")
+def network_settings(user=Depends(require_role("admin"))):
+    from app.services import outbound_proxy
+    return outbound_proxy.public_settings()
+
+
+@router.put("/network")
+def save_network_settings(body: NetworkBody, request: Request, user=Depends(require_role("admin"))):
+    from app.services import outbound_proxy
+    from app.services.registry_mirrors import RegistryMirrorCatalog, RegistryMirrorError
+
+    catalog = RegistryMirrorCatalog(settings.app_db)
+
+    def exists(mirror_id: str) -> bool:
+        try:
+            catalog.get(mirror_id)
+            return True
+        except RegistryMirrorError:
+            return False
+
+    try:
+        result = outbound_proxy.save(proxy_url=body.proxy_url, keep_proxy=body.keep_proxy, scopes=body.scopes, mirror_mode=body.mirror_mode, default_mirror_id=body.default_mirror_id, mirror_exists=exists)
+    except outbound_proxy.NetworkSettingsError as exc:
+        raise _network_error(exc) from exc
+    request.app.state.app_db.audit(user, "update_network_settings", {"proxy_configured": result["proxy_configured"], "scopes": result["scopes"], "mirror_mode": result["mirror_mode"], "default_mirror_id": result["default_mirror_id"]})
+    return result
+
+
+@router.post("/network/test")
+async def test_network_proxy(body: ProxyTestBody, user=Depends(require_role("admin"))):
+    import asyncio
+    from app.services import outbound_proxy
+    try:
+        return await asyncio.to_thread(outbound_proxy.test_proxy, body.proxy_url or None)
+    except outbound_proxy.NetworkSettingsError as exc:
+        raise _network_error(exc) from exc
+
+
+@router.get("/mounts")
+async def mounts(request: Request, user=Depends(require_role("admin"))):
+    """The panel's own mounts and whether each Compose project's files are reachable."""
+    import asyncio
+    from app.services.mount_inspection import inspect
+    state = request.app.state
+    return await asyncio.to_thread(inspect, getattr(state, "docker_engine", None), getattr(state, "compose_discovery", None))
+
+
 def update_checker(request: Request):
     from app.services.update_check import UpdateChecker
     checker = getattr(request.app.state, "update_checker", None)

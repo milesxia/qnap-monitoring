@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { apiGet, apiPost, apiRequest } from '../../lib/api.js'
 import { confirmAction } from '../../lib/confirm.js'
 import { formatDateTime, formatRelative, shortId } from '../../lib/format.js'
@@ -26,9 +26,21 @@ const ERRORS = {
   confirmation_required: '需要确认后才能执行。',
 }
 
+// One page behind three admin entries: 定时重启, Docker 设置 (updates and their
+// history) and 代理与镜像源 (mirrors).
+const props = defineProps({ section: { type: String, default: 'schedules' } })
+const SECTION_TABS = { schedules: ['schedules'], updates: ['updates', 'runs'], mirrors: ['mirrors'] }
+const TAB_NAMES = { schedules: '定时重启', updates: '更新检查、自动升级与自动恢复', mirrors: '镜像加速', runs: '更新记录' }
+const SCOPE_NAMES = { telegram: 'Telegram 通知', update_check: '面板新版本检查', mirror_probe: '加速源测速' }
+const MIRROR_MODES = [
+  ['native', '仅原生', '直接从镜像仓库拉取。容器单独选了加速源时才用加速源。'],
+  ['fallback', '失败兜底', '先直接拉取，失败后自动改用默认加速源再试一次。'],
+  ['force', '强制使用', 'Docker Hub 的镜像一律通过默认加速源拉取。'],
+]
 const { hasRole } = useSession()
 const isAdmin = computed(() => hasRole('admin'))
-const tab = ref('schedules')
+const sectionTabs = computed(() => SECTION_TABS[props.section] || SECTION_TABS.schedules)
+const tab = ref((SECTION_TABS[props.section] || SECTION_TABS.schedules)[0])
 const health = ref(null)
 const containers = ref([])
 const schedules = reactive({ items: [], loaded: false, error: '' })
@@ -38,6 +50,7 @@ const updates = reactive({ policies: [], loaded: false, error: '', busy: {} })
 const preview = reactive({ open: false, container: null, plan: null, loading: false, error: '', acknowledged: false, applying: false })
 const policyForm = reactive({ open: false, container: null, values: {}, busy: false, error: '' })
 const mirrors = reactive({ items: [], loaded: false, probes: {}, form: { name: '', url: '' }, error: '' })
+const network = reactive({ loaded: false, proxyUrl: '', configured: false, editing: false, scopes: [], mode: 'native', defaultMirror: '', saving: false, testing: false, test: null, error: '' })
 const runs = reactive({ items: [], loaded: false, error: '' })
 const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai'
 
@@ -274,6 +287,43 @@ async function resetCircuit(item) {
   await loadUpdates()
 }
 
+async function loadNetwork() {
+  if (!isAdmin.value) return
+  try {
+    const result = await apiGet('/api/system/network')
+    Object.assign(network, { loaded: true, proxyUrl: result.proxy_url, configured: result.proxy_configured, editing: !result.proxy_configured, scopes: result.scopes, mode: result.mirror_mode, defaultMirror: result.default_mirror_id, error: '' })
+  } catch (failure) {
+    network.error = explain(failure)
+  }
+}
+
+async function saveNetwork() {
+  network.saving = true
+  network.error = ''
+  try {
+    const keep = network.configured && !network.editing
+    const result = await apiRequest('/api/system/network', { method: 'PUT', body: { proxy_url: keep ? null : network.proxyUrl.trim(), keep_proxy: keep, scopes: network.scopes, mirror_mode: network.mode, default_mirror_id: network.defaultMirror } })
+    Object.assign(network, { proxyUrl: result.proxy_url, configured: result.proxy_configured, editing: !result.proxy_configured, test: null })
+    notify('已保存网络设置', 'ok')
+  } catch (failure) {
+    network.error = explain(failure)
+  } finally {
+    network.saving = false
+  }
+}
+
+async function testProxy() {
+  network.testing = true
+  network.test = null
+  try {
+    network.test = await apiPost('/api/system/network/test', { proxy_url: network.editing ? network.proxyUrl.trim() : null })
+  } catch (failure) {
+    network.test = { ok: false, error: explain(failure) }
+  } finally {
+    network.testing = false
+  }
+}
+
 async function loadMirrors() {
   try {
     mirrors.items = (await apiGet('/api/automation/registry-mirrors'))?.items || []
@@ -336,8 +386,10 @@ async function loadRuns() {
 
 function showTab(key) {
   tab.value = key
+  if (key === 'schedules') loadSchedules()
   if (key === 'updates' && !updates.loaded) loadUpdates()
   if (key === 'mirrors' && !mirrors.loaded) loadMirrors()
+  if (key === 'mirrors' && !network.loaded) loadNetwork()
   if (key === 'runs') loadRuns()
 }
 
@@ -346,14 +398,17 @@ function refresh() {
   loadContainers()
   if (tab.value === 'schedules') loadSchedules()
   if (tab.value === 'updates') loadUpdates()
-  if (tab.value === 'mirrors') loadMirrors()
+  if (tab.value === 'mirrors') { loadMirrors(); loadNetwork() }
   if (tab.value === 'runs') loadRuns()
 }
+
+watch(() => props.section, () => showTab(sectionTabs.value[0]))
 
 onMounted(() => {
   loadHealth()
   loadContainers()
-  loadSchedules()
+  if (props.section === 'schedules') loadSchedules()
+  showTab(tab.value)
 })
 </script>
 
@@ -372,11 +427,8 @@ onMounted(() => {
     <p v-if="health?.last_error" class="admin-error">最近一次检查出错：{{ health.last_error }}</p>
 
     <div class="admin-toolbar">
-      <div class="admin-segmented" role="tablist" aria-label="自动化">
-        <button type="button" role="tab" :aria-selected="tab === 'schedules'" @click="showTab('schedules')">定时重启</button>
-        <button type="button" role="tab" :aria-selected="tab === 'updates'" @click="showTab('updates')">镜像更新</button>
-        <button type="button" role="tab" :aria-selected="tab === 'mirrors'" @click="showTab('mirrors')">镜像加速</button>
-        <button type="button" role="tab" :aria-selected="tab === 'runs'" @click="showTab('runs')">更新记录</button>
+      <div v-if="sectionTabs.length > 1" class="admin-segmented" role="tablist" :aria-label="TAB_NAMES[sectionTabs[0]]">
+        <button v-for="key in sectionTabs" :key="key" type="button" role="tab" :aria-selected="tab === key" @click="showTab(key)">{{ TAB_NAMES[key] }}</button>
       </div>
     </div>
 
@@ -434,6 +486,41 @@ onMounted(() => {
     </template>
 
     <template v-else-if="tab === 'mirrors'">
+      <form v-if="isAdmin" class="drawer-section network-form" @submit.prevent="saveNetwork">
+        <h2>HTTP 代理</h2>
+        <p class="admin-hint">面板自己访问外网时使用，例如发送 Telegram 通知、检查面板新版本。拉取镜像由 Docker 完成，不走这里的代理，请用下面的加速源。</p>
+        <div class="wb-toolbar">
+          <input v-if="network.editing" v-model="network.proxyUrl" class="admin-input mono" type="text" autocomplete="off" placeholder="http://192.168.1.2:7890 或 http://用户名:密码@地址:端口" aria-label="代理地址" />
+          <span v-else class="mono grow">{{ network.proxyUrl }}</span>
+          <button v-if="!network.editing" type="button" class="admin-button small" @click="network.editing = true; network.proxyUrl = ''">修改</button>
+          <button v-if="network.configured && network.editing" type="button" class="admin-button small" @click="loadNetwork">取消修改</button>
+          <button type="button" class="admin-button small" :disabled="network.testing || (network.editing && !network.proxyUrl.trim())" @click="testProxy">{{ network.testing ? '正在测试' : '测试' }}</button>
+        </div>
+        <p v-if="network.test" class="admin-hint"><span class="tone-label" :data-tone="network.test.ok ? 'ok' : 'error'">{{ network.test.ok ? '可用' : '不可用' }}</span> {{ network.test.ok ? `通过代理访问 Docker Hub 用时 ${network.test.latency_ms} 毫秒` : network.test.error === 'proxy_auth_required' ? '代理要求账号密码' : network.test.error || `状态码 ${network.test.status}` }}</p>
+        <div class="check-row">
+          <span>用于</span>
+          <label v-for="(label, key) in SCOPE_NAMES" :key="key" class="form-check"><input v-model="network.scopes" type="checkbox" :value="key" /> {{ label }}</label>
+        </div>
+        <p class="cell-sub">留空保存即不使用代理。账号密码加密保存，页面上不会显示密码。</p>
+
+        <h2>镜像源模式</h2>
+        <div class="mode-list" role="radiogroup" aria-label="镜像源模式">
+          <label v-for="[value, label, note] in MIRROR_MODES" :key="value" class="mode-option" :data-active="network.mode === value">
+            <input v-model="network.mode" type="radio" name="mirror-mode" :value="value" />
+            <span><strong>{{ label }}</strong><span class="cell-sub">{{ note }}</span></span>
+          </label>
+        </div>
+        <label v-if="network.mode !== 'native'" class="form-field">默认加速源
+          <select v-model="network.defaultMirror" class="admin-select" required>
+            <option value="" disabled>选择一个加速源</option>
+            <option v-for="item in mirrors.items" :key="item.id" :value="item.id">{{ item.name }}（{{ item.url }}）</option>
+          </select>
+        </label>
+        <p class="cell-sub">对“容器 → 更新”、自动升级和镜像页的拉取都生效；只有 Docker Hub 的镜像会走加速源。</p>
+        <p v-if="network.error" class="admin-error">{{ network.error }}</p>
+        <div class="admin-actions"><button type="submit" class="admin-button primary" :disabled="network.saving">{{ network.saving ? '正在保存' : '保存' }}</button></div>
+      </form>
+      <h2 class="drawer-section">加速源</h2>
       <p class="admin-hint">在国内直接从 Docker Hub 拉取镜像经常很慢或失败，可以在容器的自动化设置里选一个加速源。公共加速源的可用性经常变化，建议先测速。</p>
       <p v-if="mirrors.error" class="admin-error">{{ mirrors.error }}</p>
       <ul class="remote-list">
@@ -589,4 +676,14 @@ onMounted(() => {
 .pick-chip { min-height: 30px; padding: 0 12px; border: 1px solid var(--skin-border); border-radius: 999px; background: transparent; color: var(--skin-muted); font-size: 13px; }
 .pick-chip[aria-pressed="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 18%, transparent); color: var(--skin-text); }
 .policy-section { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--skin-border-soft); }
+</style>
+
+<style>
+.network-form h2 { margin: 18px 0 6px; font-size: 15px; }
+.network-form h2:first-child { margin-top: 0; }
+.check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0; }
+.mode-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.mode-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--skin-border); border-radius: 10px; cursor: pointer; }
+.mode-option[data-active="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 10%, transparent); }
+.mode-option span { display: grid; gap: 2px; }
 </style>

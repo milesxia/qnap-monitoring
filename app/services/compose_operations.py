@@ -401,6 +401,8 @@ class ComposeProjectOperations:
         })
         if operation == "up":
             command = base + ["up", "-d", "--no-build"]
+            if request.get("pull") is True:
+                command += ["--pull", "always"]
         elif operation == "restart":
             command = base + ["restart", "--timeout", str(timeout)]
         else:

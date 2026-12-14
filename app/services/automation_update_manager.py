@@ -12,7 +12,7 @@ from typing import Any
 
 from app.config import settings
 from app.services.automation_update_store import AutomationUpdateStore, AutomationUpdateStoreError
-from app.services.registry_mirrors import RegistryMirrorCatalog, RegistryMirrorError, pull_via_mirror
+from app.services.registry_mirrors import RegistryMirrorCatalog, RegistryMirrorError, pull_with_policy
 from app.services.docker_update_engine_adapter import DockerUpdateEngineAdapter
 
 
@@ -284,7 +284,7 @@ class AutomationUpdateManager:
         try:
             old_image = self.engine.inspect_image(old_image_id)
             mirror = self.mirror_catalog.get(mirror_id) if mirror_id else None
-            pulled = pull_via_mirror(self.engine, f"{repository}:{tag}", mirror)
+            pulled = pull_with_policy(self.engine, self.mirror_catalog, f"{repository}:{tag}", mirror)
             pull = pulled.get("pull", {})
             new_image = pulled.get("image") or self.engine.inspect_image(f"{repository}:{tag}")
         except RegistryMirrorError as exc:
@@ -342,7 +342,7 @@ class AutomationUpdateManager:
         self._require_mutations()
         try:
             mirror = self.mirror_catalog.get(mirror_id) if mirror_id else None
-            return pull_via_mirror(self.engine, image_reference, mirror, on_progress=on_progress)
+            return pull_with_policy(self.engine, self.mirror_catalog, image_reference, mirror, on_progress=on_progress)
         except RegistryMirrorError as exc:
             raise AutomationUpdateError(exc.code, exc.message, exc.status_code) from exc
         except Exception as exc:

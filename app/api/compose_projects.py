@@ -84,8 +84,10 @@ async def enqueue_takeover(container_id: str, body: TakeoverBody, request: Reque
         raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "Review the generated file, then set confirm=true"})
     manager = _manager(request)
     _call(manager.preview_takeover, container_id)
+    if body.yaml:
+        _call(manager.stage_takeover_yaml, container_id, body.yaml)
     tasks = request.app.state.docker_tasks
     requested_by = user.get("id") if isinstance(user, dict) and isinstance(user.get("id"), int) else None
-    task = await tasks.enqueue("compose.takeover", {"container_id": container_id, "confirm": True, "yaml": body.yaml}, requested_by=requested_by)
+    task = await tasks.enqueue("compose.takeover", {"container_id": container_id, "confirm": True, "staged": bool(body.yaml)}, requested_by=requested_by)
     request.app.state.app_db.audit(user, "compose_takeover", {"container_id": container_id[:12], "task_id": task.get("id")})
     return {"task": task}

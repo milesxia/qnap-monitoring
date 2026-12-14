@@ -5,6 +5,7 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 from app.auth.dependencies import current_user, require_role
 from app.services.docker_engine import DockerEngineError
@@ -98,6 +99,13 @@ def list_docker_modules(request: Request, user=Depends(current_user)):
 
 
 
+def _guard_protected(request: Request, user, container_id: str) -> None:
+    """Protected containers do not exist for anyone but administrators."""
+    from app.services import protected_containers
+    if protected_containers.hidden_for(user, container_id, request.app.state.app_db, getattr(request.app.state, "docker_engine", None)):
+        raise HTTPException(status_code=404, detail={"code": "container_not_found", "message": "Container not found"})
+
+
 def _docker_engine_call(request: Request, method_name: str, *args):
     engine = getattr(request.app.state, "docker_engine", None)
     if engine is None:
@@ -131,7 +139,8 @@ def list_engine_containers(
     limit: int = Query(default=100, ge=1, le=200),
     user=Depends(current_user),
 ):
-    return _docker_engine_call(request, "list_containers", limit)
+    from app.services import protected_containers
+    return protected_containers.filter_listing(_docker_engine_call(request, "list_containers", limit), request.app.state.app_db, user)
 
 
 @router.get("/images")
@@ -258,13 +267,36 @@ def _enqueue_container_action(request: Request, container_id: str, user: dict):
     return safe_id, requested_by, tasks
 
 
+class ProtectedBody(BaseModel):
+    names: list[str] = Field(default_factory=list, max_length=200)
+
+
+@router.get("/protected")
+def get_protected_containers(request: Request, user=Depends(require_role("admin"))):
+    from app.services import protected_containers
+    return {"names": protected_containers.names(request.app.state.app_db)}
+
+
+@router.put("/protected")
+def set_protected_containers(body: ProtectedBody, request: Request, user=Depends(require_role("admin"))):
+    from app.services import protected_containers
+    try:
+        saved = protected_containers.save(request.app.state.app_db, body.names)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc), "message": "Too many protected containers"}) from exc
+    request.app.state.app_db.audit(user, "docker_protected_containers", {"count": len(saved)})
+    return {"names": saved}
+
+
 @router.get("/containers/{container_id}")
 def get_engine_container_detail(container_id: str, request: Request, user=Depends(current_user)):
+    _guard_protected(request, user, container_id)
     return _docker_engine_call(request, "inspect_container", container_id)
 
 
 @router.post("/containers/{container_id}/start", status_code=202)
 async def enqueue_container_start(container_id: str, request: Request, user=Depends(require_role("operator"))):
+    _guard_protected(request, user, container_id)
     safe_id, requested_by, tasks = _enqueue_container_action(request, container_id, user)
     task = await tasks.enqueue("container.start", {"container_id": safe_id}, requested_by=requested_by)
     return {"task": task}
@@ -272,6 +304,7 @@ async def enqueue_container_start(container_id: str, request: Request, user=Depe
 
 @router.post("/containers/{container_id}/stop", status_code=202)
 async def enqueue_container_stop(container_id: str, request: Request, user=Depends(require_role("operator"))):
+    _guard_protected(request, user, container_id)
     safe_id, requested_by, tasks = _enqueue_container_action(request, container_id, user)
     task = await tasks.enqueue("container.stop", {"container_id": safe_id}, requested_by=requested_by)
     return {"task": task}
@@ -279,6 +312,7 @@ async def enqueue_container_stop(container_id: str, request: Request, user=Depen
 
 @router.post("/containers/{container_id}/restart", status_code=202)
 async def enqueue_container_restart(container_id: str, request: Request, user=Depends(require_role("operator"))):
+    _guard_protected(request, user, container_id)
     safe_id, requested_by, tasks = _enqueue_container_action(request, container_id, user)
     task = await tasks.enqueue("container.restart", {"container_id": safe_id}, requested_by=requested_by)
     return {"task": task}
@@ -288,6 +322,7 @@ async def enqueue_container_remove(container_id: str, request: Request, user=Dep
     body = await request.json() if request.headers.get("content-length") not in (None, "0") else {}
     if not isinstance(body, dict) or body.get("confirm") is not True:
         raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "Deleting a container needs confirm=true"})
+    _guard_protected(request, user, container_id)
     safe_id, requested_by, tasks = _enqueue_container_action(request, container_id, user)
     task = await tasks.enqueue("container.remove", {"container_id": safe_id, "confirm": True}, requested_by=requested_by)
     request.app.state.app_db.audit(user, "docker_container_remove", {"container_id": safe_id[:12], "task_id": task.get("id")})
@@ -311,6 +346,7 @@ async def enqueue_image_prune(request: Request, user=Depends(require_role("admin
 @router.get("/containers/{container_id}/stats")
 def get_engine_container_stats(container_id: str, request: Request, user=Depends(current_user)):
     """Return one bounded Docker stats sample; unavailable metrics remain null."""
+    _guard_protected(request, user, container_id)
     return _docker_engine_call(request, "container_stats", container_id)
 
 
@@ -323,11 +359,13 @@ def get_engine_container_logs(
     user=Depends(require_role("operator")),
 ):
     """Return a bounded log tail; logs are operator-only because they may contain secrets."""
+    _guard_protected(request, user, container_id)
     return _docker_engine_call(request, "container_logs", container_id, tail, timestamps)
 
 @router.get("/containers/{container_id}/attachments")
 def get_container_attachments(container_id: str, request: Request, user=Depends(require_role("operator"))):
     """Inspect the container's live network and mount relationships."""
+    _guard_protected(request, user, container_id)
     return _docker_engine_call(request, "container_attachments", container_id)
 
 

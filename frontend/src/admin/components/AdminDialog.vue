@@ -1,7 +1,7 @@
 <script setup>
 import { nextTick, onMounted, ref, watch } from 'vue'
 
-const props = defineProps({ open: Boolean, title: { type: String, default: '' }, wide: Boolean })
+const props = defineProps({ open: Boolean, title: { type: String, default: '' }, wide: Boolean, xwide: Boolean })
 const emit = defineEmits(['close'])
 const dialog = ref(null)
 
@@ -17,7 +17,7 @@ onMounted(sync)
 </script>
 
 <template>
-  <dialog ref="dialog" class="admin-dialog" :class="{ wide }" @cancel.prevent="emit('close')">
+  <dialog ref="dialog" class="admin-dialog" :class="{ wide, xwide }" @cancel.prevent="emit('close')">
     <div class="dialog-body">
       <h2>{{ title }}</h2>
       <slot />

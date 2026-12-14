@@ -70,7 +70,10 @@ async def lifespan(app: FastAPI):
     app.state.docker_engine = DockerEngineClient.from_environment()
     app.state.docker_container_operations = DockerContainerOperations(app.state.docker_engine)
     app.state.docker_container_operations.register(app.state.docker_tasks)
-    app.state.docker_image_operations = DockerImageOperations(app.state.docker_engine)
+    from app.services import outbound_proxy
+    from app.services.registry_mirrors import RegistryMirrorCatalog
+    outbound_proxy.configure(app.state.app_db, settings.data_dir)
+    app.state.docker_image_operations = DockerImageOperations(app.state.docker_engine, RegistryMirrorCatalog(settings.app_db))
     app.state.docker_image_operations.register(app.state.docker_tasks)
     app.state.docker_network_volume_operations = DockerNetworkVolumeOperations(app.state.docker_engine)
     app.state.docker_network_volume_operations.register(app.state.docker_tasks)

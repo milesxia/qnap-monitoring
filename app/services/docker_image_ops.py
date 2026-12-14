@@ -10,8 +10,11 @@ from app.services.docker_tasks import DockerTaskManager
 class DockerImageOperations:
     """Register explicit image pull and safe, non-forced image removal tasks."""
 
-    def __init__(self, engine: DockerEngineClient):
+    def __init__(self, engine: DockerEngineClient, mirror_catalog: Any = None):
         self.engine = engine
+        # Set when the panel has a mirror catalog: plain pulls then follow the
+        # mirror mode chosen under 代理与镜像源.
+        self.mirror_catalog = mirror_catalog
 
     def register(self, tasks: DockerTaskManager) -> None:
         tasks.register_handler("image.pull", self._pull_handler)
@@ -38,7 +41,13 @@ class DockerImageOperations:
                 # Progress delivery must never abort a valid Docker image pull.
                 pass
 
-        result = await asyncio.to_thread(self.engine.pull_image, reference, tag, publish_from_worker)
+        if self.mirror_catalog is not None:
+            from app.services.registry_mirrors import pull_with_policy
+            full = f"{reference}:{tag}" if tag else reference
+            pulled = await asyncio.to_thread(pull_with_policy, self.engine, self.mirror_catalog, full, None, publish_from_worker)
+            result = {**(pulled.get("pull") or {}), "mirror": pulled.get("mirror"), "fallback": bool(pulled.get("fallback"))}
+        else:
+            result = await asyncio.to_thread(self.engine.pull_image, reference, tag, publish_from_worker)
         await progress({"phase": "completed", "percent": 100, "operation": "image.pull"})
         return result
 

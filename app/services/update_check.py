@@ -58,7 +58,9 @@ def enabled_from_environment() -> bool:
 
 def fetch_tags(timeout: float = 5.0) -> list[str]:
     request = urllib.request.Request(TAGS_URL, headers={"Accept": "application/json", "User-Agent": "qnap-monitoring-update-check"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https URL
+    from app.services import outbound_proxy
+    opener = urllib.request.build_opener(outbound_proxy.handler("update_check"))
+    with opener.open(request, timeout=timeout) as response:  # noqa: S310 - fixed https URL
         body = response.read(MAX_RESPONSE_BYTES + 1)
     if len(body) > MAX_RESPONSE_BYTES:
         raise ValueError("response too large")

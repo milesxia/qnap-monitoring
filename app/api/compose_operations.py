@@ -12,6 +12,8 @@ router = APIRouter(tags=["compose-operations"])
 class ComposeOperationBody(BaseModel):
     file: str | None = Field(default=None, max_length=64)
     timeout: int = Field(default=120, ge=1, le=600)
+    # Pull newer images first (the card's "update" button).
+    pull: bool = False
 
 
 class ComposeDownBody(ComposeOperationBody):
@@ -81,7 +83,7 @@ async def enqueue_compose_up(
     tasks, requested_by = _task_context(request, project_id, body.file, user)
     task = await tasks.enqueue(
         "compose.up",
-        {"project_id": project_id, "file": body.file, "timeout": body.timeout},
+        {"project_id": project_id, "file": body.file, "timeout": body.timeout, "pull": body.pull},
         requested_by=requested_by,
     )
     return {"task": task}

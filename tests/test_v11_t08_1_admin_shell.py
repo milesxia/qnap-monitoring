@@ -60,10 +60,13 @@ class AdminShellContractTests(unittest.TestCase):
     def test_every_module_is_in_exactly_one_navigation_group(self):
         modules_js = _read("admin/modules.js")
         keys = re.findall(r"\{ key: '([a-z]+)'", modules_js)
-        grouped = re.findall(r"'([a-z]+)'", " ".join(re.findall(r"items: \[([^\]]*)\]", modules_js)))
-        self.assertEqual(len(keys), 10)
+        sidebar = modules_js.split("export const ADMIN_GROUPS", 1)[1].split("export const OVERVIEW_GROUPS", 1)[0]
+        grouped = re.findall(r"'([a-z]+)'", " ".join(re.findall(r"items: \[([^\]]*)\]", sidebar)))
+        self.assertEqual(len(keys), 15)
         self.assertEqual(sorted(keys), sorted(grouped))
         self.assertEqual(len(grouped), len(set(grouped)))
+        overview = modules_js.split("export const OVERVIEW_GROUPS", 1)[1]
+        self.assertLessEqual(set(re.findall(r"'([a-z]+)'", " ".join(re.findall(r"items: \[([^\]]*)\]", overview)))), set(keys))
 
     def test_overview_only_calls_existing_backend_get_routes(self):
         paths = sorted(set(re.findall(r"'(/api/[^']+)'", _read("admin/AdminOverview.vue"))))
@@ -102,9 +105,10 @@ class AdminShellContractTests(unittest.TestCase):
 
 
     def test_every_admin_module_has_its_own_page(self):
-        keys = re.findall(r"\{ key: '([a-z]+)'", _read("admin/modules.js"))
+        pages = {key: page or key for key, page in re.findall(r"\{ key: '([a-z]+)'(?:, path: '[a-z-]+')?(?:, page: '([a-z]+)')?", _read("admin/modules.js"))}
         routed = re.findall(r"^  ([a-z]+): \(\) => import\('./admin/pages/", _read("router.js"), re.M)
-        self.assertEqual(sorted(set(keys) - set(routed)), [])
+        self.assertEqual(len(pages), 15)
+        self.assertEqual(sorted(key for key, page in pages.items() if page not in routed), [])
 
 
 if __name__ == "__main__":

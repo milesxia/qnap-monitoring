@@ -4,7 +4,7 @@ import { uiLocale } from '../i18n/index.js'
 import { RouterLink } from 'vue-router'
 import { apiGet } from '../lib/api.js'
 import { useSession } from '../lib/session.js'
-import { ADMIN_GROUPS, moduleByKey } from './modules.js'
+import { OVERVIEW_GROUPS, moduleByKey } from './modules.js'
 
 const REFRESH_MS = 30000
 
@@ -15,7 +15,7 @@ const SOURCES = {
   nodes: ['/api/nodes'],
   integrations: ['/api/integrations/summary'],
   navigation: ['/api/navigation/cards'],
-  automation: ['/api/automation/update-manager/health', '/api/automation/schedules'],
+  schedules: ['/api/automation/update-manager/health', '/api/automation/schedules'],
   notifications: ['/api/notifications/channels'],
   security: ['/api/security/capabilities', '/api/security/audit/integrity'],
   users: ['/api/users'],
@@ -97,7 +97,7 @@ const builders = {
     if (!cards.length) return { tone: 'muted', label: '暂无卡片', facts: [], note: '可以从 Docker 容器直接生成导航卡片。' }
     return { tone: 'ok', label: '已配置', facts: [['卡片', cards.length]] }
   },
-  automation([health, schedules]) {
+  schedules([health, schedules]) {
     if (!health.ok) return unavailable(health)
     const h = health.data || {}
     const facts = [
@@ -213,7 +213,7 @@ onBeforeUnmount(() => {
         <button type="button" class="admin-button" :disabled="loading" @click="load">{{ loading ? '正在刷新' : '刷新' }}</button>
       </div>
     </div>
-    <section v-for="group in ADMIN_GROUPS" :key="group.title" class="ledger-group">
+    <section v-for="group in OVERVIEW_GROUPS" :key="group.title" class="ledger-group">
       <h2>{{ group.title }}</h2>
       <ul class="ledger">
         <li v-for="key in group.items" :key="key" class="ledger-row" :data-tone="rows[key]?.tone || 'pending'">

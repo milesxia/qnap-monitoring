@@ -153,7 +153,8 @@ class RegistryMirrorCatalog:
         except OSError as exc:
             raise RegistryMirrorError("mirror_dns_failed", "镜像域名解析失败", 502) from exc
         request = urllib.request.Request(url, headers={"User-Agent": "QNAP-Monitoring/11 registry-probe"})
-        opener = urllib.request.build_opener(_NoRedirect())
+        from app.services import outbound_proxy
+        opener = urllib.request.build_opener(outbound_proxy.handler("mirror_probe"), _NoRedirect())
         started = time.monotonic()
         try:
             response = opener.open(request, timeout=5)
@@ -166,6 +167,39 @@ class RegistryMirrorCatalog:
         latency = round((time.monotonic() - started) * 1000)
         reachable = status in {200, 401, 403}
         return {"mirror_id": mirror_id, "reachable": reachable, "status": status, "latency_ms": latency, "state": "reachable" if status in {200,401} else "restricted" if status == 403 else "unexpected_status"}
+
+
+def is_dockerhub_reference(reference: str) -> bool:
+    try:
+        split_dockerhub_reference(reference)
+    except RegistryMirrorError:
+        return False
+    return True
+
+
+def pull_with_policy(engine: Any, catalog: "RegistryMirrorCatalog | None", reference: str, mirror: dict[str, Any] | None, on_progress=None) -> dict[str, Any]:
+    """Pull with an explicit mirror, or else by the panel's mirror mode
+    (仅原生 / 失败兜底 / 强制使用). Only Docker Hub images go through a mirror."""
+    if mirror is not None or catalog is None:
+        return pull_via_mirror(engine, reference, mirror, on_progress=on_progress)
+    from app.services import outbound_proxy
+    mode, default_id = outbound_proxy.mirror_policy()
+    default = None
+    if mode != "native" and default_id and is_dockerhub_reference(reference):
+        try:
+            default = catalog.get(default_id)
+        except RegistryMirrorError:
+            default = None
+    if mode == "force" and default is not None:
+        return pull_via_mirror(engine, reference, default, on_progress=on_progress)
+    try:
+        return pull_via_mirror(engine, reference, None, on_progress=on_progress)
+    except Exception:
+        if mode != "fallback" or default is None:
+            raise
+    result = pull_via_mirror(engine, reference, default, on_progress=on_progress)
+    result["fallback"] = True
+    return result
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

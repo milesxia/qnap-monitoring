@@ -85,6 +85,18 @@ def card_visible_to(card: dict[str, Any], user: dict[str, Any]) -> bool:
     return not allowed or user.get("id") in allowed
 
 
+def _visible_cards(request: Request, user: dict[str, Any], cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Per-user card access, and protected containers' cards only for administrators."""
+    from app.services import protected_containers
+    cards = [card for card in cards if card_visible_to(card, user)]
+    if protected_containers.is_admin(user):
+        return cards
+    hidden = protected_containers.protected_ids(request.app.state.app_db, getattr(request.app.state, "docker_engine", None))
+    if not hidden:
+        return cards
+    return [card for card in cards if not (card.get("container_id") and protected_containers.id_protected(card["container_id"], hidden))]
+
+
 def _normalize_access(values: dict[str, Any]) -> dict[str, Any]:
     settings_value = values.get("settings")
     if isinstance(settings_value, dict) and "integration_instance_id" in settings_value:
@@ -155,7 +167,7 @@ def get_navigation(request: Request, include_hidden: bool = Query(default=False)
     store = _store(request)
     return {
         "groups": _call(store.list_groups, include_hidden),
-        "cards": [card for card in _call(store.list_cards, include_hidden) if card_visible_to(card, user)],
+        "cards": _visible_cards(request, user, _call(store.list_cards, include_hidden)),
     }
 
 
@@ -197,7 +209,7 @@ def list_navigation_cards(
 ):
     if include_hidden and user.get("role") not in {"admin", "operator"}:
         raise HTTPException(status_code=403, detail={"code": "insufficient_permission", "message": "Hidden navigation cards require operator permission"})
-    return {"cards": [card for card in _call(_store(request).list_cards, include_hidden, group_id) if card_visible_to(card, user)]}
+    return {"cards": _visible_cards(request, user, _call(_store(request).list_cards, include_hidden, group_id))}
 
 
 @router.post("/cards", status_code=201)

@@ -340,7 +340,11 @@ def _post_json(kind: str, url: str, body: dict[str, Any]) -> None:
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             return None
 
-    opener = urllib.request.build_opener(NoRedirect())
+    handlers = [NoRedirect()]
+    if kind == "telegram":
+        from app.services import outbound_proxy
+        handlers.insert(0, outbound_proxy.handler("telegram"))
+    opener = urllib.request.build_opener(*handlers)
     request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
     try:
         with opener.open(request, timeout=8) as response:

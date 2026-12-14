@@ -193,3 +193,15 @@ class UnmountedProjectTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StagedTakeoverTests(ProjectTests):
+    def test_edited_file_is_staged_privately_and_used_once(self):
+        edited = "services:\n  whoami:\n    image: traefik/whoami\n    container_name: whoami\n    network_mode: bridge\n    ports: ['8082:80']\n"
+        self.manager.stage_takeover_yaml(CID, edited)
+        staged = Path(self.temp.name, "data", "compose-takeover", f"{CID}.yml")
+        self.assertEqual(oct(staged.stat().st_mode & 0o777), "0o600")
+        self.manager.register(type("T", (), {"register_handler": lambda s, n, h: setattr(self, "handler", h)})())
+        asyncio.run(self.handler({"container_id": CID, "confirm": True, "staged": True}, no_progress))
+        self.assertIn("8082:80", (self.root / "whoami" / "docker-compose.yml").read_text())
+        self.assertFalse(staged.exists())

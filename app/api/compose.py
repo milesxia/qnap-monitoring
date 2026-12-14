@@ -27,7 +27,24 @@ def list_compose_projects(
     Compose YAML and .env file contents are never read or returned in this task.
     """
     engine = getattr(request.app.state, "docker_engine", None)
-    return _discovery_service(request).discover(engine=engine, force=refresh)
+    result = _discovery_service(request).discover(engine=engine, force=refresh)
+    from app.services import protected_containers
+    if protected_containers.is_admin(user):
+        return result
+    protected = frozenset(name.casefold() for name in protected_containers.names(request.app.state.app_db))
+    if not protected:
+        return result
+    projects = []
+    for project in result.get("projects", []):
+        containers = [item for item in project.get("containers", []) if not protected_containers.item_protected(item, protected)]
+        if project.get("containers") and not containers:
+            continue
+        removed = len(project.get("containers", [])) - len(containers)
+        if removed:
+            project = {**project, "containers": containers, "container_count": max(0, int(project.get("container_count", 0)) - removed),
+                       "running_count": sum(1 for item in containers if item.get("state") == "running")}
+        projects.append(project)
+    return {**result, "projects": projects}
 
 from app.api.compose_editor import router as compose_editor_router
 router.include_router(compose_editor_router)

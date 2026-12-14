@@ -18,6 +18,7 @@ const MODULE_PAGES = {
   navigation: () => import('./admin/pages/NavigationPage.vue'),
   integrations: () => import('./admin/pages/IntegrationsPage.vue'),
   automation: () => import('./admin/pages/AutomationPage.vue'),
+  mounts: () => import('./admin/pages/MountsPage.vue'),
 }
 
 export const routes = [
@@ -30,7 +31,8 @@ export const routes = [
       ...ADMIN_MODULES.map((module) => ({
         path: module.path,
         name: `admin-${module.key}`,
-        component: MODULE_PAGES[module.key] || AdminModulePending,
+        component: MODULE_PAGES[module.page || module.key] || AdminModulePending,
+        props: module.section ? { section: module.section } : false,
         meta: { title: module.title, moduleKey: module.key },
       })),
     ],
