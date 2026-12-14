@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -60,6 +62,9 @@ async def lifespan(app: FastAPI):
     # One clear line in the container log: which version is running.
     print(f"QNAP Monitoring {settings.version} starting (data folder: {settings.data_dir})", flush=True)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    from app.services import panel_log
+    panel_log.install(settings.data_dir)
+    logging.getLogger("qnap.panel").info("QNAP Monitoring %s started", settings.version)
     app.state.config = settings
     app.state.app_db = AppDB(settings.app_db, settings.default_mode, settings.admin_user, settings.admin_password)
     if app.state.app_db.generated_password:

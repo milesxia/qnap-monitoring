@@ -235,6 +235,83 @@ async def download_backup(body: BackupInput, request: Request, user=Depends(requ
     })
 
 
+class RestoreCheckInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class RestoreApplyInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    password: str = Field(min_length=1, max_length=1024)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirm: bool = False
+
+
+def _restart_web_process(delay: float = 1.5) -> None:
+    """Exit after the response is sent; supervisor starts the web process again."""
+    import os
+    import signal
+    loop = asyncio.get_running_loop()
+    loop.call_later(delay, os.kill, os.getpid(), signal.SIGTERM)
+
+
+@router.get("/backups/restore")
+def restore_status(request: Request, user=Depends(require_role("admin"))):
+    from app.services.security_center import online_restore
+    data_dir = center_for(request).data_dir
+    return {"pending": online_restore.pending(data_dir), "last_result": online_restore.last_result(data_dir)}
+
+
+@router.post("/backups/restore/upload", status_code=201)
+async def upload_restore_archive(request: Request, user=Depends(require_role("admin"))):
+    from app.services.security_center import online_restore
+    from app.services.security_center.backup import MAX_ARCHIVE_BYTES
+    center = center_for(request)
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_ARCHIVE_BYTES:
+            raise SecurityError("upload_too_large", "The backup is larger than the restore limit", 413)
+        raw.extend(chunk)
+    try:
+        return await asyncio.to_thread(online_restore.store, center.data_dir, bytes(raw))
+    except BackupError as exc:
+        raise SecurityError(exc.code, exc.message, 422) from exc
+
+
+@router.post("/backups/restore/check")
+async def check_restore_archive(body: RestoreCheckInput, request: Request, user=Depends(require_role("admin"))):
+    from app.services.security_center import online_restore
+    try:
+        return await asyncio.to_thread(online_restore.check, center_for(request).data_dir, body.password)
+    except BackupError as exc:
+        raise SecurityError(exc.code, exc.message, 422) from exc
+
+
+@router.delete("/backups/restore")
+def discard_restore_archive(request: Request, user=Depends(require_role("admin"))):
+    from app.services.security_center import online_restore
+    online_restore.discard(center_for(request).data_dir)
+    return {"discarded": True}
+
+
+@router.post("/backups/restore/apply", status_code=202)
+async def apply_restore(body: RestoreApplyInput, request: Request, user=Depends(require_role("admin"))):
+    """Replace the panel's data with the staged backup: the web process restarts."""
+    from app.services.security_center import online_restore
+    db = request.app.state.app_db
+    if not body.confirm:
+        raise SecurityError("restore_confirmation_required", "Confirm the restore", 400)
+    if not db.session_elevated_until(request.cookies.get(COOKIE_NAME)):
+        raise SecurityError("step_up_required", "Re-enter your password before restoring a backup", 403)
+    try:
+        await asyncio.to_thread(online_restore.schedule, center_for(request).data_dir, body.password, body.sha256)
+    except BackupError as exc:
+        raise SecurityError(exc.code, exc.message, 422) from exc
+    db.audit(user, "backup_restore_scheduled", {"sha256": body.sha256})
+    _restart_web_process()
+    return {"scheduled": True, "restarting": True}
+
+
 @router.get("/account-events")
 def account_events(request: Request, limit: int = Query(100, ge=1, le=500),
                    before: int | None = Query(None, ge=1, le=9223372036854775807),

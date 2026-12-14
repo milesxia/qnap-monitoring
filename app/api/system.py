@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.auth.dependencies import current_user, require_role
@@ -114,6 +114,42 @@ async def test_network_proxy(body: ProxyTestBody, user=Depends(require_role("adm
         return await asyncio.to_thread(outbound_proxy.test_proxy, body.proxy_url or None)
     except outbound_proxy.NetworkSettingsError as exc:
         raise _network_error(exc) from exc
+
+
+def _panel_log():
+    from app.services import panel_log
+    log = panel_log.current()
+    if log is None:
+        raise HTTPException(status_code=503, detail={"code": "log_unavailable", "message": "The run log is not available"})
+    return log
+
+
+@router.get("/logs")
+def run_log(
+    level: str = Query(default="", max_length=10),
+    source: str = Query(default="", max_length=20),
+    q: str = Query(default="", max_length=200),
+    since_id: int = Query(default=0, ge=0),
+    limit: int = Query(default=500, ge=1, le=3000),
+    user=Depends(require_role("admin")),
+):
+    from app.services import panel_log
+    return {"items": _panel_log().query(level=level, source=source, text=q, since_id=since_id, limit=limit), "sources": [key for key, _ in panel_log.SOURCES] + ["system"]}
+
+
+@router.get("/logs/export")
+def export_run_log(request: Request, user=Depends(require_role("admin"))):
+    from fastapi.responses import Response
+    stamp = time.strftime("%Y%m%d-%H%M", time.localtime())
+    return Response(content=_panel_log().export_text(), media_type="text/plain; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="qnap-monitoring-log-{stamp}.txt"', "Cache-Control": "private, no-store"})
+
+
+@router.delete("/logs")
+def clear_run_log(request: Request, user=Depends(require_role("admin"))):
+    _panel_log().clear()
+    request.app.state.app_db.audit(user, "clear_run_log", {})
+    return {"cleared": True}
 
 
 @router.get("/mounts")

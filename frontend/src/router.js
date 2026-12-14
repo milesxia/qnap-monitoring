@@ -19,6 +19,7 @@ const MODULE_PAGES = {
   integrations: () => import('./admin/pages/IntegrationsPage.vue'),
   automation: () => import('./admin/pages/AutomationPage.vue'),
   mounts: () => import('./admin/pages/MountsPage.vue'),
+  logs: () => import('./admin/pages/LogsPage.vue'),
 }
 
 export const routes = [

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ApiError, apiGet } from '../../lib/api.js'
+import { ApiError, apiGet, apiPost, apiRequest } from '../../lib/api.js'
 import { formatBytes, formatDateTime } from '../../lib/format.js'
 import { useSession } from '../../lib/session.js'
 import { notify } from '../../lib/toast.js'
@@ -30,6 +30,7 @@ const isAdmin = computed(() => hasRole('admin'))
 const tab = ref('account')
 const account = reactive({ items: [], next: null, failuresOnly: false, loaded: false, error: '' })
 const requests = reactive({ items: [], next: null, loaded: false, error: '', integrity: null })
+const restore = reactive({ file: null, password: '', checked: null, confirmed: false, busy: false, error: '', stepUp: false, restarting: false, last: null })
 const backup = reactive({ inventory: null, error: '', password: '', repeat: '', includeMetrics: false, busy: false, result: null, stepUp: false })
 const version = ref('')
 
@@ -122,6 +123,7 @@ function showTab(key) {
   if (key === 'account' && !account.loaded) loadAccount()
   if (key === 'requests' && !requests.loaded) loadRequests()
   if (key === 'backup' && !backup.inventory) loadBackup()
+  if (key === 'backup') loadRestoreStatus()
 }
 
 async function createBackup() {
@@ -164,7 +166,89 @@ async function createBackup() {
 
 function stepUpDone() {
   backup.stepUp = false
+  if (restore.stepUp) {
+    restore.stepUp = false
+    applyRestore()
+    return
+  }
   createBackup()
+}
+
+const RESTORE_ERRORS = {
+  archive_authentication_failed: '备份密码不正确，或者文件已被修改。',
+  unsupported_archive: '这个文件不是本面板的备份。',
+  password_length: '备份密码至少 12 个字符。',
+  external_key_required: '这份备份依赖外部导航密钥，请先在部署文件中设置 QNAP_NAVIGATION_ENCRYPTION_KEY。',
+  not_a_backup: '这个文件不是普通备份。',
+  upload_too_large: '文件超过 128 MB，不能在网页上恢复。',
+  restore_archive_changed: '上传的文件已经变化，请重新上传。',
+  nothing_staged: '请重新上传备份文件。',
+}
+
+async function loadRestoreStatus() {
+  try {
+    const result = await apiGet('/api/security/backups/restore')
+    restore.last = result.last_result
+  } catch {
+    restore.last = null
+  }
+}
+
+async function checkRestore() {
+  restore.busy = true
+  restore.error = ''
+  restore.checked = null
+  restore.confirmed = false
+  try {
+    const response = await fetch('/api/security/backups/restore/upload', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: restore.file })
+    if (!response.ok) {
+      let detail = null
+      try { detail = (await response.json())?.detail } catch { detail = null }
+      throw new ApiError(detail?.message || `上传失败（HTTP ${response.status}）`, response.status, detail?.code, detail)
+    }
+    restore.checked = await apiPost('/api/security/backups/restore/check', { password: restore.password })
+  } catch (failure) {
+    restore.error = RESTORE_ERRORS[failure.code] || failure.message
+  } finally {
+    restore.busy = false
+  }
+}
+
+async function discardRestore() {
+  restore.checked = null
+  restore.confirmed = false
+  try { await apiRequest('/api/security/backups/restore', { method: 'DELETE' }) } catch { /* nothing staged */ }
+}
+
+async function applyRestore() {
+  restore.busy = true
+  restore.error = ''
+  try {
+    await apiPost('/api/security/backups/restore/apply', { password: restore.password, sha256: restore.checked.sha256, confirm: true })
+    restore.restarting = true
+    restore.password = ''
+    window.setTimeout(waitForRestart, 6000)
+  } catch (failure) {
+    if (failure.code === 'step_up_required') {
+      restore.stepUp = true
+      backup.stepUp = true
+      return
+    }
+    restore.error = RESTORE_ERRORS[failure.code] || failure.message
+  } finally {
+    restore.busy = false
+  }
+}
+
+async function waitForRestart(attempt = 0) {
+  try {
+    const response = await fetch('/api/health', { cache: 'no-store' })
+    if (response.ok) {
+      window.location.assign('/')
+      return
+    }
+  } catch { /* still restarting */ }
+  if (attempt < 60) window.setTimeout(() => waitForRestart(attempt + 1), 3000)
 }
 
 async function copyText(text) {
@@ -270,7 +354,36 @@ onMounted(() => {
 
         <section class="drawer-section">
           <h3>恢复备份</h3>
-          <p class="admin-hint">恢复会整体替换面板的数据，必须先停止面板，再用一个临时容器执行。整个过程有事务日志，中途失败可以回滚。下面的命令假设数据目录是 {{ DATA_DIR }}、容器名是 qnap-monitoring；如果你改过，请相应替换。</p>
+          <p class="admin-hint">上传备份文件并输入备份密码，核对校验值后恢复。面板会自动重启一次，在启动前用备份替换所有数据；恢复前会先保存一份当前数据，失败时自动回滚。恢复后所有账号和登录状态都以备份为准，需要重新登录。</p>
+          <p v-if="restore.last" class="admin-hint">
+            上次恢复：<span class="tone-label" :data-tone="restore.last.status === 'restored' ? 'ok' : 'error'">{{ restore.last.status === 'restored' ? '成功' : '失败' }}</span>
+            {{ formatDateTime(restore.last.finished_at) }}{{ restore.last.code ? `（${restore.last.code}）` : '' }}
+          </p>
+          <div class="restore-form">
+            <label class="form-field">备份文件<input class="admin-input" type="file" accept=".qnbk,.qmb,application/octet-stream" @change="restore.file = $event.target.files?.[0] || null; restore.checked = null" /></label>
+            <label class="form-field">备份密码<input v-model="restore.password" class="admin-input" type="password" autocomplete="off" /></label>
+            <div class="admin-actions">
+              <button type="button" class="admin-button" :disabled="restore.busy || !restore.file || !restore.password" @click="checkRestore">{{ restore.busy && !restore.checked ? '正在检查' : '上传并检查' }}</button>
+            </div>
+          </div>
+          <template v-if="restore.checked">
+            <dl class="kv">
+              <dt>备份时间</dt><dd>{{ formatDateTime(restore.checked.created_at) }}</dd>
+              <dt>包含文件</dt><dd>{{ restore.checked.files.join('、') }}</dd>
+              <dt>SHA256</dt><dd class="mono">{{ restore.checked.sha256 }}</dd>
+            </dl>
+            <p class="admin-hint">把上面的校验值和下载备份时记下的校验值比对，一致才说明文件没有被替换或损坏。</p>
+            <label class="form-check"><input v-model="restore.confirmed" type="checkbox" /> 我已核对校验值，确认用这份备份替换面板当前的全部数据</label>
+            <div class="admin-actions">
+              <button type="button" class="admin-button danger" :disabled="restore.busy || !restore.confirmed" @click="applyRestore">{{ restore.busy ? '正在准备' : '恢复并重启面板' }}</button>
+              <button type="button" class="admin-button" :disabled="restore.busy" @click="discardRestore">取消</button>
+            </div>
+          </template>
+          <p v-if="restore.error" class="admin-error">{{ restore.error }}</p>
+          <p v-if="restore.restarting" class="admin-hint">面板正在重启并恢复数据，通常需要半分钟左右。页面会自动刷新，然后用备份里的账号重新登录。</p>
+          <details class="drawer-section">
+            <summary>也可以停止面板后用命令恢复</summary>
+          <p class="admin-hint">下面的命令假设数据目录是 {{ DATA_DIR }}、容器名是 qnap-monitoring；如果你改过，请相应替换。</p>
           <ol class="restore-steps">
             <li v-for="([text, command], index) in restoreCommands" :key="index">
               <span>{{ text }}</span>
@@ -278,6 +391,7 @@ onMounted(() => {
               <button type="button" class="admin-button small" @click="copyText(command)">复制命令</button>
             </li>
           </ol>
+          </details>
         </section>
 
         <section v-if="backup.inventory" class="drawer-section">
@@ -295,11 +409,13 @@ onMounted(() => {
       </template>
     </template>
 
-    <StepUpDialog :open="backup.stepUp" reason="备份文件包含全部账号和密钥，下载前需要确认是你本人。验证通过后 10 分钟内不用再次输入。" @close="backup.stepUp = false" @done="stepUpDone" />
+    <StepUpDialog :open="backup.stepUp" :reason="restore.stepUp ? '恢复会替换全部账号和密钥，需要先确认是你本人。验证通过后 10 分钟内不用再次输入。' : '备份文件包含全部账号和密钥，下载前需要确认是你本人。验证通过后 10 分钟内不用再次输入。'" @close="backup.stepUp = false; restore.stepUp = false" @done="stepUpDone" />
   </div>
 </template>
 
 <style scoped>
 .restore-steps { margin: 0; padding-left: 20px; display: grid; gap: 14px; line-height: 1.6; }
 .restore-steps pre { margin: 6px 0; }
+.restore-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; align-items: end; margin: 10px 0; }
+details summary { cursor: pointer; color: var(--skin-muted); }
 </style>

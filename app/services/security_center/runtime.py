@@ -60,8 +60,8 @@ def capabilities_for(app) -> dict:
             "max_upload_bytes": 20 * 1024 * 1024, "max_batch_files": 8,
             "max_batch_upload_bytes": 64 * 1024 * 1024,
         },
-        "native_backup": {"inventory": "admin_api", "backup": "offline_cli",
-                          "restore": "offline_cli", "password_encryption_required": True,
+        "native_backup": {"inventory": "admin_api", "backup": "admin_api_online",
+                          "restore": "admin_api_restart_or_offline_cli", "password_encryption_required": True,
                           "container_volume_contents": "outside_scope"},
         "frontend": {"desktop": "T08.1", "mobile_tablet": "T08.2", "selection_before_implementation": True},
     }
@@ -85,6 +85,10 @@ def install_security_center(app, settings) -> None:
     async def secured_lifespan(application):
         # Lock acquisition/journal inspection precede every old DB, collector,
         # scheduler and integration worker. An interrupted restore stops startup.
+        # A restore requested from the settings page runs here, while nothing
+        # has opened a database yet (the web process restarted for it).
+        from .online_restore import run_pending
+        await asyncio.to_thread(run_pending, Path(settings.data_dir))
         with runtime_lock(Path(settings.data_dir)) as root:
             center = None
             try:

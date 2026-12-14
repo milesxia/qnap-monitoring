@@ -17,6 +17,7 @@ export const ADMIN_MODULES = [
   { key: 'notifications', path: 'notifications', title: '通知中心', summary: '通知渠道、规则与发送记录。' },
   { key: 'users', path: 'users', title: '用户与权限', summary: '账号、角色与密码。' },
   { key: 'system', path: 'system', title: '系统设置', summary: '运行模式、版本、采集状态与备份恢复。' },
+  { key: 'logs', path: 'logs', title: '运行日志', summary: '面板的运行记录，可以筛选、搜索、导出和清空。' },
 ]
 
 // Sidebar.
@@ -26,7 +27,7 @@ export const ADMIN_GROUPS = [
   { title: '首页内容', items: ['navigation', 'integrations'] },
   { title: '配置管理', items: ['mounts', 'proxy', 'dockersettings', 'security'] },
   { title: '消息通知', items: ['notifications'] },
-  { title: '账户与系统', items: ['users', 'system'] },
+  { title: '账户与系统', items: ['users', 'system', 'logs'] },
 ]
 
 // The overview's status rows (one per area that reports its own health).

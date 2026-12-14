@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import closing
 import json
 import math
@@ -317,10 +318,12 @@ class DockerTaskManager:
             async def progress(data: dict[str, Any]) -> None:
                 await self.events.publish("task.progress", {"task_id": task_id, "progress": data})
 
+            task_log = logging.getLogger("qnap.compose" if str(task["task_type"]).startswith("compose.") else "qnap.docker")
             try:
                 result = await handler(task["request"], progress)
                 completed = await asyncio.to_thread(self.store.finish, task_id, "succeeded", result or {})
                 await self.events.publish("task.succeeded", {"task": completed or {"id": task_id}})
+                task_log.info("%s finished (task %s)", task["task_type"], str(task_id)[:12])
             except asyncio.CancelledError:
                 failed = await asyncio.to_thread(self.store.finish, task_id, "failed", {}, "Worker stopped while task was running")
                 await self.events.publish("task.failed", {"task": failed or {"id": task_id}, "reason": "worker_stopped"})
@@ -328,3 +331,4 @@ class DockerTaskManager:
             except Exception as exc:
                 failed = await asyncio.to_thread(self.store.finish, task_id, "failed", {}, str(exc))
                 await self.events.publish("task.failed", {"task": failed or {"id": task_id}})
+                task_log.warning("%s failed (task %s): %s", task["task_type"], str(task_id)[:12], exc)

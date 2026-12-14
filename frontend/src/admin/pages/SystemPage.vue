@@ -179,6 +179,10 @@ onMounted(() => {
         <p class="admin-hint drawer-section">诊断只读取信息，不会修改 QTS 的任何设置。检测于 {{ formatDateTime(diag.checked_at) }}。</p>
       </template>
     </section>
+    <section class="drawer-section">
+      <h2>备份与恢复</h2>
+      <p class="admin-hint">生成加密备份、上传备份并恢复，都在 <RouterLink to="/admin/security">安全中心 → 备份与恢复</RouterLink>。面板的运行记录在 <RouterLink to="/admin/logs">运行日志</RouterLink>。</p>
+    </section>
   </div>
 </template>
 
