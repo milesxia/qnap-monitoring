@@ -6,6 +6,9 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+import mimetypes
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 from app.api import auth, dashboard, docker, history, system, users, compose
 from app.api import notifications as notification_api

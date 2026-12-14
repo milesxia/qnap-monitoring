@@ -19,6 +19,9 @@ const user = ref(null)
 const MAIN_PAGES = ['dashboard', 'history', 'desktop']
 const PAGE_KEY = 'qm.dashboard.page'
 function rememberedPage() {
+  // App shortcuts open a page directly, e.g. /?page=desktop.
+  const asked = new URLSearchParams(window.location.search).get('page')
+  if (MAIN_PAGES.includes(asked)) return asked
   try {
     const saved = window.localStorage.getItem(PAGE_KEY)
     return MAIN_PAGES.includes(saved) ? saved : 'dashboard'

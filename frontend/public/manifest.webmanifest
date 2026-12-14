@@ -1,0 +1,21 @@
+{
+  "name": "QNAP Monitoring",
+  "short_name": "QNAP Monitor",
+  "description": "QNAP NAS dashboard, service desktop and container management / 威联通 NAS 看板、服务桌面与容器管理",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Service desktop / 服务桌面", "short_name": "Desktop", "url": "/?page=desktop", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Admin / 管理后台", "short_name": "Admin", "url": "/admin", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
