@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # QNAP Monitoring V11 package: applies the commits in the Codespace, checks
-# everything, and (for a release package) publishes the multi-arch image to
-# Docker Hub. Nothing is ever pushed to GitHub.
+# everything, publishes the multi-arch image to Docker Hub, then pushes the
+# branch and version tag to GitHub and moves main forward (fast-forward only).
 set -uo pipefail
 
 PACKAGE="qm-v11.0.0-alpha.2-release"
 VERSION="11.0.0-alpha.2"
 REPOSITORY="milesxia/qnap-monitoring"
 PUBLISH=1
+GITHUB=1
 BASE="555ce6db506af8b3efff6e5e791bad0620fe704f"
 # First commit of the QNAP Monitoring repository: identifies the project.
 ROOT="a472f7b8ebfed0f910d17f3f6dfc5714c9837c34"
@@ -23,23 +24,25 @@ SKIP_IMAGE=0
 
 usage() {
   cat <<'USAGE'
-用法：bash apply.sh [--no-push] [--skip-image]
-  --no-push      做完全部检查和本地镜像，但不发布到 Docker Hub
+用法：bash apply.sh [--no-github] [--no-push] [--skip-image]
+  --no-github    发布到 Docker Hub，但不推送到 GitHub
+  --no-push      做完全部检查和本地镜像，但不发布到 Docker Hub，也不推送到 GitHub
   --skip-image   跳过 Docker 镜像构建、启动检查和发布（只应用提交、跑测试、构建前端）
 USAGE
 }
 
 for arg in "$@"; do
   case "$arg" in
-    --no-push) PUBLISH=0 ;;
-    --skip-image) SKIP_IMAGE=1; PUBLISH=0 ;;
+    --no-github) GITHUB=0 ;;
+    --no-push) PUBLISH=0; GITHUB=0 ;;
+    --skip-image) SKIP_IMAGE=1; PUBLISH=0; GITHUB=0 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "未知参数：$arg"; usage; exit 2 ;;
   esac
 done
 
 mkdir -p "$LOG_DIR"
-STEPS=8
+STEPS=9
 step() { printf '\n==> %s\n' "$*"; }
 ok() { printf '    ✓ %s\n' "$*"; }
 warn() { printf '    ! %s\n' "$*"; }
@@ -301,19 +304,54 @@ else
   if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
     [ "$(git rev-parse "v$VERSION^{commit}")" = "$NEW" ] || warn "本地已有标签 v$VERSION 指向别的提交，没有改动它"
   else
-    git -c user.name=Claude -c user.email=noreply@anthropic.com tag -a "v$VERSION" "$NEW" -m "QNAP Monitoring $VERSION" && ok "已在本地打标签 v$VERSION（没有推送到 GitHub）"
+    git -c user.name=Claude -c user.email=noreply@anthropic.com tag -a "v$VERSION" "$NEW" -m "QNAP Monitoring $VERSION" && ok "已在本地打标签 v$VERSION"
   fi
 fi
 
-step "8/$STEPS 完成"
+# GitHub comes last: the image is already published, so a problem here
+# only skips GitHub and says so; it never undoes the release.
+GITHUB_RESULT="没有推送"
+if [ "$GITHUB" = "0" ] || [ "$PUSHED" != "1" ]; then
+  step "8/$STEPS 推送到 GitHub（跳过）"
+elif ! git remote get-url origin >/dev/null 2>&1; then
+  step "8/$STEPS 推送到 GitHub"
+  warn "这个仓库没有 origin，没有推送"
+else
+  step "8/$STEPS 推送到 GitHub（$(git remote get-url origin)）"
+  if ! git fetch --quiet origin >"$LOG_DIR/github.log" 2>&1; then
+    warn "连不上 GitHub，没有推送（详情：$LOG_DIR/github.log）"
+  elif ! git push --quiet origin "refs/heads/$BRANCH:refs/heads/$BRANCH" "refs/tags/v$VERSION:refs/tags/v$VERSION" >>"$LOG_DIR/github.log" 2>&1; then
+    warn "推送分支和标签失败，没有改动 GitHub 上的 main（详情：$LOG_DIR/github.log）"
+  else
+    ok "已推送分支 $BRANCH 和标签 v$VERSION"
+    GITHUB_RESULT="分支 $BRANCH 和标签 v$VERSION"
+    REMOTE_MAIN="$(git rev-parse -q --verify refs/remotes/origin/main || true)"
+    if [ -z "$REMOTE_MAIN" ]; then
+      warn "GitHub 上没有 main 分支，没有改动"
+    elif [ "$REMOTE_MAIN" = "$NEW" ]; then
+      ok "GitHub 上的 main 已经是这个版本"
+      GITHUB_RESULT="$GITHUB_RESULT，main 已是 ${NEW:0:7}"
+    elif git merge-base --is-ancestor "$REMOTE_MAIN" "$NEW"; then
+      if git push --quiet origin "$NEW:refs/heads/main" >>"$LOG_DIR/github.log" 2>&1; then
+        ok "GitHub 上的 main 从 ${REMOTE_MAIN:0:7} 前进到 ${NEW:0:7}"
+        GITHUB_RESULT="$GITHUB_RESULT，main 前进到 ${NEW:0:7}"
+      else
+        warn "main 推送被拒绝（可能开了分支保护），请在 GitHub 上开 PR 把 $BRANCH 合并到 main（详情：$LOG_DIR/github.log）"
+      fi
+    else
+      warn "GitHub 上的 main 有这个包里没有的提交，没有改动 main；请在 GitHub 上开 PR 把 $BRANCH 合并到 main"
+    fi
+  fi
+fi
+
+step "9/$STEPS 完成"
 cat <<DONE
     发布包：$PACKAGE
     分支：$BRANCH（${NEW:0:7}），原来所在：$PREVIOUS
     本地镜像：$IMAGE_RESULT
     Docker Hub：$PUBLISHED
+    GitHub：$GITHUB_RESULT
     日志：$LOG_DIR
-
-    没有推送到 GitHub。
 DONE
 [ "$PREVIOUS" != "$BRANCH" ] && printf '    切回原来的分支：git switch %s\n' "$PREVIOUS"
 if [ "$PUSHED" = "1" ]; then

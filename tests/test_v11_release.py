@@ -87,7 +87,14 @@ class ReleasePackageTests(unittest.TestCase):
             self.assertLess(self.script.index(check), push, check)
         self.assertLess(self.script.index("docker_logged_in"), self.script.index("git fetch"))
         self.assertNotIn("--password", self.script)
-        self.assertNotIn("git push", self.script)
+
+    def test_github_comes_after_docker_hub_and_never_forces(self):
+        verified = self.script.index("imagetools inspect")
+        for push in [i for i in range(len(self.script)) if self.script.startswith("git push", i)]:
+            self.assertGreater(push, verified)
+        self.assertNotIn("--force", self.script)
+        self.assertNotIn("+refs", self.script.split("git push", 1)[1])
+        self.assertIn('git merge-base --is-ancestor "$REMOTE_MAIN" "$NEW"', self.script)
 
 
 class DockerHubOverviewTests(unittest.TestCase):

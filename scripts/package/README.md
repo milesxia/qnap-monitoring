@@ -14,9 +14,12 @@ Codespace it:
    manifest, first-start password);
 6. builds `linux/amd64` + `linux/arm64` with buildx and pushes
    `milesxia/qnap-monitoring:VERSION` and `:latest`, then reads the pushed
-   manifest back to confirm both platforms, and tags the commit locally.
+   manifest back to confirm both platforms, and tags the commit;
+7. pushes the branch and the `vVERSION` tag to GitHub (`origin`) and moves
+   `main` forward when that is a fast-forward; otherwise it leaves `main`
+   alone and says to open a pull request. Nothing is ever force-pushed.
 
-It never pushes to GitHub. `--no-push` stops after step 5; `--skip-image`
+`--no-github` skips step 7; `--no-push` stops after step 5; `--skip-image`
 stops after step 4.
 
 Build a package:
