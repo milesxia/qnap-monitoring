@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import uuid
 from urllib.parse import urlsplit
@@ -11,6 +12,8 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Match
+
+from app.auth.login_guard import _is_trusted, _parse_ip, _trusted_config, _trusted_networks
 
 
 LOG = logging.getLogger("qnap.security.audit")
@@ -82,6 +85,85 @@ def _headers(scope, name: bytes) -> list[str]:
     return [value.decode("latin-1") for key, value in scope.get("headers", []) if key.lower() == name]
 
 
+ORIGIN_SETTINGS = ("QNAP_ALLOWED_ORIGINS", "QNAP_SECURITY_ALLOWED_ORIGINS")
+
+
+def allowed_origins_from_env(environ=None) -> tuple[frozenset[str], bool]:
+    """Extra origins the panel is reached from, e.g. a reverse proxy's HTTPS address."""
+    environ = os.environ if environ is None else environ
+    combined, malformed = set(), False
+    for name in ORIGIN_SETTINGS:
+        origins, invalid = configured_origins(environ.get(name, ""))
+        combined |= origins
+        malformed = malformed or invalid
+    return frozenset(combined), malformed
+
+
+def _first_value(values: list[str]) -> str:
+    return values[0].split(",")[0].strip() if values else ""
+
+
+def own_origins(scope) -> set[str]:
+    """Origins this request was addressed to: the Host header, plus what a trusted
+    reverse proxy reports (X-Forwarded-Proto / -Host / -Port) about the browser's address."""
+    hosts = _headers(scope, b"host")
+    found = set()
+    if len(hosts) != 1:
+        return found
+    scheme = {"ws": "http", "wss": "https"}.get(str(scope.get("scheme", "http")), str(scope.get("scheme", "http")))
+    try:
+        found.add(normalize_origin(scheme + "://" + hosts[0]))
+    except ValueError:
+        pass
+    client = scope.get("client") or ("", 0)
+    peer = _parse_ip(str(client[0] or ""))
+    if not _is_trusted(peer, _trusted_networks(_trusted_config())):
+        return found
+    proto = _first_value(_headers(scope, b"x-forwarded-proto")).lower()
+    host = _first_value(_headers(scope, b"x-forwarded-host")) or hosts[0]
+    port = _first_value(_headers(scope, b"x-forwarded-port"))
+    if port.isdigit() and not host.endswith("]") and ":" not in host:
+        host = host + ":" + port
+    # Without X-Forwarded-Proto the proxy may still have served HTTPS.
+    for candidate in ([proto] if proto in {"http", "https"} else ["http", "https"]):
+        try:
+            found.add(normalize_origin(candidate + "://" + host))
+        except ValueError:
+            pass
+    return found
+
+
+def origin_check(scope, allowed=frozenset()) -> tuple[str | None, str]:
+    """Decide whether a state-changing browser request comes from the panel itself.
+
+    Browsers label every request with Sec-Fetch-Site, which pages cannot forge.
+    "same-origin" is trusted as is, so the check keeps working behind a reverse
+    proxy that changes the Host header or terminates HTTPS. Browsers too old to
+    send it fall back to comparing Origin with the request's own address.
+    Returns (error code or None, the rejected origin for the message).
+    """
+    origins = _headers(scope, b"origin")
+    sites = _headers(scope, b"sec-fetch-site")
+    if len(origins) > 1 or len(sites) > 1 or len(_headers(scope, b"host")) != 1:
+        return "origin_rejected", ""
+    origin = None
+    if origins:
+        try:
+            origin = normalize_origin(origins[0])
+        except ValueError:
+            return "origin_rejected", origins[0][:200]
+    if origin is not None and origin in allowed:
+        return None, ""
+    if sites:
+        if sites[0].strip().lower() in {"same-origin", "none"}:
+            return None, ""
+        # cross-site, or a sibling origin, which is not the same origin.
+        return "origin_rejected", origin or ""
+    if origin is None or origin in own_origins(scope):
+        return None, ""
+    return "origin_rejected", origin
+
+
 def _route(owner, scope) -> tuple[str, dict]:
     current = scope.get("route")
     path = getattr(current, "path", None)
@@ -123,27 +205,10 @@ class SecurityAuditMiddleware:
         self.allowed_origins = frozenset(allowed_origins)
         self.origin_configuration_error = bool(origin_configuration_error)
 
-    def _origin_error(self, scope) -> str | None:
+    def _origin_error(self, scope) -> tuple[str | None, str]:
         if self.origin_configuration_error:
-            return "origin_configuration_invalid"
-        origins = _headers(scope, b"origin")
-        sites = _headers(scope, b"sec-fetch-site")
-        hosts = _headers(scope, b"host")
-        if len(origins) > 1 or len(sites) > 1 or len(hosts) != 1:
-            return "origin_rejected"
-        if origins:
-            try:
-                origin = normalize_origin(origins[0])
-                own = normalize_origin(str(scope.get("scheme", "http")) + "://" + hosts[0])
-            except ValueError:
-                return "origin_rejected"
-            if origin != own and origin not in self.allowed_origins:
-                return "origin_rejected"
-            return None
-        if sites and sites[0].strip().lower() in {"cross-site", "same-site"}:
-            # A sibling origin is not equivalent to the same origin.
-            return "origin_rejected"
-        return None
+            return "origin_configuration_invalid", ""
+        return origin_check(scope, self.allowed_origins)
 
     def _identity(self, scope) -> tuple[str, str]:
         request = Request(scope)
@@ -207,7 +272,7 @@ class SecurityAuditMiddleware:
                 LOG.error("security_audit_start_failed request_id=%s", request_id)
                 await self._error(scope, receive, identified_send, "audit_unavailable", "Security audit could not begin; this operation was not started", 503)
                 return
-        denied_code = self._origin_error(scope)
+        denied_code, denied_origin = self._origin_error(scope)
         interrupted = False
         body_limit = (20 if first_template == UPLOAD_ROUTE else 2) * 1024 * 1024
         enforce_body_limit = scope.get("path", "").startswith("/api/security/")
@@ -223,10 +288,15 @@ class SecurityAuditMiddleware:
             return message
 
         try:
+            if denied_code == "origin_rejected":
+                shown = denied_origin or "未知来源"
+                await self._error(scope, receive, identified_send, denied_code,
+                                  f"请求来源 {shown} 不被允许。如果这是你打开面板的地址，请在 docker-compose.yml 里设置 QNAP_ALLOWED_ORIGINS: {shown}",
+                                  403)
+                return
             if denied_code:
                 await self._error(scope, receive, identified_send, denied_code,
-                                  "The request origin is not allowed" if denied_code == "origin_rejected" else "The configured origin policy needs correction",
-                                  403 if denied_code == "origin_rejected" else 503)
+                                  "QNAP_ALLOWED_ORIGINS 的格式不正确，请填写完整地址，例如 https://nas.example.com，多个用逗号分隔", 503)
                 return
             lengths = _headers(scope, b"content-length") if enforce_body_limit else []
             if lengths:

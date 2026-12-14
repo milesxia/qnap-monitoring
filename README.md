@@ -63,6 +63,7 @@ The ones you are most likely to change (all in `docker-compose.yml`):
 | `QNAP_REMOTE_MUTATIONS_ENABLED` | `true` | Container actions on remote hosts (each host must also allow it) |
 | `QNAP_COMPOSE_ROOTS` / `QNAP_COMPOSE_WRITABLE_ROOTS` | `/share/Container` / empty | Where Compose projects are found / may be saved |
 | `QNAP_TRUSTED_PROXIES` | automatic | Reverse proxies whose forwarding headers are trusted; `none` trusts none |
+| `QNAP_ALLOWED_ORIGINS` | empty | Extra addresses the panel is opened from, e.g. `https://nas.example.com`; usually not needed, set it only if actions report that the origin is not allowed |
 | `QNAP_UPDATE_CHECK` | `true` | New-version notice in the admin area |
 
 More in [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).

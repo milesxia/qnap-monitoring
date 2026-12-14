@@ -6,8 +6,6 @@ import hashlib
 import json
 import re
 import time
-from urllib.parse import urlsplit
-import os
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, WebSocket, WebSocketDisconnect
@@ -444,18 +442,11 @@ async def ssh_terminal(websocket: WebSocket, node_id: str):
     if not user or user.get("role") != "admin" or user.get("must_change_password") or user.get("display_link_id"):
         await websocket.close(code=4401)
         return
-    origin = websocket.headers.get("origin", "")
-    host = websocket.headers.get("host", "")
     try:
-        parsed = urlsplit(origin)
-        own_host_match = bool(parsed.netloc) and parsed.netloc.casefold() == host.casefold()
-        allowed = False
-        if not own_host_match:
-            from app.services.security_center.middleware import configured_origins, normalize_origin
-            configured, invalid = configured_origins(os.environ.get("QNAP_ALLOWED_ORIGINS", ""))
-            candidate = normalize_origin(origin)
-            allowed = not invalid and candidate in configured
-        if not (own_host_match or allowed):
+        from app.services.security_center.middleware import allowed_origins_from_env, origin_check
+        configured, invalid = allowed_origins_from_env()
+        # A WebSocket handshake always carries Origin; without one it is not a browser page of ours.
+        if invalid or not websocket.headers.get("origin") or origin_check(websocket.scope, configured)[0]:
             await websocket.close(code=4403)
             return
     except Exception:

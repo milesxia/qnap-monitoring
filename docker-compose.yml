@@ -84,6 +84,10 @@ services:
       # The admin area checks Docker Hub for a newer version (reads tags only); set to "false" to turn off.
       QNAP_UPDATE_CHECK: "true"
 
+      # 通过反向代理用 HTTPS 域名访问时一般不用填；如果操作时提示“请求来源不被允许”，填上你打开面板的地址。
+      # Usually not needed behind a reverse proxy; if actions report that the origin is not allowed, put the address you open the panel at.
+      # QNAP_ALLOWED_ORIGINS: https://nas.example.com
+
     logging:
       driver: json-file
       options:

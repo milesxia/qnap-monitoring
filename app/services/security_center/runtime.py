@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from .backup import runtime_lock
 from .common import SecurityError
-from .middleware import SecurityAuditMiddleware, configured_origins
+from .middleware import SecurityAuditMiddleware, allowed_origins_from_env
 from .store import SecurityStore
 
 
@@ -76,7 +75,7 @@ def install_security_center(app, settings) -> None:
     app.state.security_center = None
     app.state.security_center_error = "not_started"
     app.state.security_audit_last_error = None
-    allowed, malformed = configured_origins(os.environ.get("QNAP_SECURITY_ALLOWED_ORIGINS", ""))
+    allowed, malformed = allowed_origins_from_env()
     app.state.security_origin_policy_error = malformed
     app.add_middleware(SecurityAuditMiddleware, owner=app, allowed_origins=allowed,
                        origin_configuration_error=malformed)

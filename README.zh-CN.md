@@ -92,6 +92,7 @@
 | `QNAP_REMOTE_MUTATIONS_ENABLED` | `true` | 远程主机上的容器操作（每台主机还需单独允许） |
 | `QNAP_COMPOSE_ROOTS` / `QNAP_COMPOSE_WRITABLE_ROOTS` | `/share/Container` / 空 | 在哪里查找 Compose 项目 / 允许在哪里保存修改 |
 | `QNAP_TRUSTED_PROXIES` | 自动 | 信任哪些反向代理的转发头；`none` 表示都不信任 |
+| `QNAP_ALLOWED_ORIGINS` | 空 | 额外允许的访问地址，例如 `https://nas.example.com`；一般不用填，操作时提示“请求来源不被允许”再填 |
 | `QNAP_UPDATE_CHECK` | `true` | 后台的新版本提示 |
 
 更多设置见 [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md)。
