@@ -262,10 +262,11 @@ class DockerContainerLifecycleApiContractTests(unittest.TestCase):
         self.assertGreaterEqual(source.count('Depends(require_role("operator"))'), 3)
         self.assertIn("docker_mutations_disabled", source)
 
-    def test_optional_compose_override_keeps_mutations_disabled_by_default(self):
+    def test_default_compose_enables_container_actions_for_operators(self):
         root = Path(__file__).resolve().parents[1]
-        source = (root / "docker-compose.docker-engine.yml").read_text(encoding="utf-8")
-        self.assertIn('QNAP_DOCKER_MUTATIONS_ENABLED: "false"', source)
+        source = (root / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertIn('QNAP_DOCKER_MUTATIONS_ENABLED: "true"', source)
+        self.assertIn("operators and administrators", source)
 
     def test_main_registers_handlers_before_lifespan_worker_starts(self):
         root = Path(__file__).resolve().parents[1]

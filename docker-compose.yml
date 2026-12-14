@@ -1,66 +1,88 @@
+# QNAP Monitoring 11.0.0-alpha.1
+#
+# 部署：Container Station → 创建 → 创建应用程序，应用名称填 qnap-monitoring，粘贴本文件。
+# Deploy: Container Station → Create → Create Application, name it qnap-monitoring, paste this file.
+#
+# 必改两项：NAS_IP 和 SNMP_COMMUNITY；其余保持默认即可。
+# Change two values: NAS_IP and SNMP_COMMUNITY; leave the rest as they are.
+#
+# 首次启动会随机生成管理员密码：在 Container Station 里查看容器日志，
+# 或打开数据目录里的 initial-admin-password.txt。首次登录后必须修改。
+# The first start generates a random administrator password: see the container log,
+# or initial-admin-password.txt in the data folder. You must change it at first sign-in.
+#
+# 打开：http://NAS的IP:3300   Open: http://<NAS IP>:3300
+
 services:
   qnap-monitoring:
     image: milesxia/qnap-monitoring:11.0.0-alpha.1
     container_name: qnap-monitoring
     restart: unless-stopped
+    # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged。
+    # Reading disks, fans, temperatures and PCIe devices needs privileged mode.
     privileged: true
 
     ports:
       - "3300:3000"
 
     volumes:
-      # V9 应用数据库、Full 历史数据和采集缓存统一持久化。
+      # 面板数据：账号、设置、导航、历史、壁纸。请定期在“安全中心”下载加密备份。
+      # Panel data: accounts, settings, navigation, history, wallpapers. Download encrypted backups from the Security centre.
       - /share/Container/qnap-monitoring:/data
 
-      # 保持 V8.17 的宿主机读取方式；全部只读挂载。
+      # 只读读取宿主机信息（共享文件夹容量、Compose 项目、系统状态）。
+      # Host information, read-only (shared folder usage, Compose projects, system state).
       - /share:/share:ro
       - /proc:/host-proc:ro
       - /sys:/host-sys:ro
       - /etc/config:/host-etc-config:ro
 
+      # 容器管理。能访问 docker.sock 就等同于拥有 NAS 的 root 权限，请务必只让信任的人拥有运维或管理员角色。
+      # Container management. Access to docker.sock is equivalent to root on the NAS; give operator or administrator roles only to people you trust.
+      - /var/run/docker.sock:/var/run/docker.sock
+
     environment:
       TZ: Asia/Shanghai
 
-      # 必改 1：当前这台 QNAP NAS 的局域网 IP。
-      # 仅填写 IP，不带 http/https/端口。
+      # 必改：这台 NAS 的局域网 IP，只填 IP，不带 http 和端口。
+      # Change: this NAS's LAN IP address only, without http or a port.
       NAS_IP: 192.168.1.100
 
-      # 必改 2：与 QTS / QuTS hero 中 SNMP v2 Community 完全一致。
+      # 必改：与 QTS「控制台 → 网络和文件服务 → SNMP」中的 Community 完全一致（SNMP V1/V2）。
+      # Change: exactly the community set in QTS Control Panel → Network & File Services → SNMP (SNMP V1/V2).
       SNMP_COMMUNITY: public
 
-      # 仅用于看板显示，可保持默认；登录后也可在系统设置中修改。
+      # 看板上显示的设备名称，登录后也可以修改。 / Device name on the dashboard; can be changed after signing in.
       QNAP_HOSTNAME: QNAP-NAS
 
-      # 首次创建 /data/app.db 时建立管理员；已有数据库不会被环境变量覆盖。
+      # 管理员用户名。不填密码时首次启动随机生成；只在第一次创建数据库时生效。
+      # Administrator user name. Without a password one is generated on first start; only used when the database is first created.
       QNAP_ADMIN_USER: qnap
-      QNAP_ADMIN_PASSWORD: qnap1234
+      # QNAP_ADMIN_PASSWORD: ""
 
-      # lite：全部实时数据可看，但不新增历史。
-      # full：同一套实时数据，同时写入 SQLite 历史数据库。
+      # lite：只看实时数据，不记录历史；full：同时记录历史，供“历史分析”使用。
+      # lite: live data only; full: also records history for the History page.
       QNAP_DEFAULT_MODE: lite
       QNAP_HISTORY_RETENTION_DAYS: "30"
       QNAP_RAW_RETENTION_HOURS: "24"
       QNAP_SESSION_HOURS: "12"
-      QNAP_COOKIE_SECURE: "false"
 
-      # SunPanel/gopsutil 风格：CPU 与主网络使用 1 秒真实采样窗口。
-      QNAP_REALTIME_SAMPLE_SECONDS: "1"
+      # 容器管理：开启后，运维和管理员可以启动、停止、重启和更新容器；查看者只能看。
+      # Container management: operators and administrators can start, stop, restart and update containers; viewers can only look.
+      QNAP_DOCKER_ENABLED: "true"
+      QNAP_DOCKER_MUTATIONS_ENABLED: "true"
+      # 远程节点上的容器操作；每个节点还需要在“远程节点”里单独允许。
+      # Container actions on remote nodes; each node must also allow them under Remote nodes.
+      QNAP_REMOTE_MUTATIONS_ENABLED: "true"
 
-      # 以下保持 V8.17 的通用采集策略，不按具体 NAS 型号写死。
-      QNAP_SHARE_SCAN_INTERVAL: "21600"
-      QNAP_DISK_SCAN_INTERVAL: "86400"
-      QNAP_DISK_STARTUP_RETRY_SECONDS: "60"
-      QNAP_SHARE_STARTUP_RETRY_SECONDS: "30"
-      QNAP_PROCESS_SAMPLE_INTERVAL: "60"
-      QNAP_PROCESS_TOP_N: "15"
-      QNAP_PROCESS_COMMAND_LIMIT: "220"
-      QNAP_PCIE_INCLUDE_BDFS: ""
-      QNAP_PCIE_EXCLUDE_BDFS: ""
-      QNAP_FAN_REFRESH_SECONDS: "10"
-      QNAP_FAN_HTTP_TIMEOUT: "2"
-      QNAP_FAN_HAL_TIMEOUT: "3"
-      QNAP_FAN_HAL_MAX_INDEX: "16"
-      QNAP_FAN_HAL_REFRESH_SECONDS: "600"
+      # Compose 项目扫描目录。要在面板里保存 Compose 修改，把上面的 /share:/share:ro 改为 /share:/share，再取消下一行的注释。
+      # Folder scanned for Compose projects. To save Compose edits from the panel, change /share:/share:ro above to /share:/share and uncomment the next line.
+      QNAP_COMPOSE_ROOTS: /share/Container
+      # QNAP_COMPOSE_WRITABLE_ROOTS: /share/Container
+
+      # 管理后台检查 Docker Hub 上是否有新版本（只读取版本号）；设为 "false" 关闭。
+      # The admin area checks Docker Hub for a newer version (reads tags only); set to "false" to turn off.
+      QNAP_UPDATE_CHECK: "true"
 
     logging:
       driver: json-file

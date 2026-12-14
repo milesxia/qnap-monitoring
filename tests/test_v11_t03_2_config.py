@@ -62,22 +62,23 @@ class DockerEngineOptInTests(unittest.TestCase):
         self.assertEqual(client.probe()["error"]["code"], "invalid_configuration")
 
 
-class DockerEngineComposeOverrideTests(unittest.TestCase):
-    def test_optional_override_is_explicit_and_does_not_change_default_compose(self):
-        root = Path(__file__).resolve().parents[1]
-        override = root / "docker-compose.docker-engine.yml"
-        default = root / "docker-compose.yml"
-        self.assertTrue(override.is_file())
-        override_text = override.read_text(encoding="utf-8")
-        default_text = default.read_text(encoding="utf-8")
-        self.assertIn("QNAP_DOCKER_ENABLED: \"true\"", override_text)
-        self.assertIn("source: /var/run/docker.sock", override_text)
-        self.assertIn("target: /var/run/docker.sock", override_text)
-        self.assertNotIn("/var/run/docker.sock", default_text)
-        self.assertNotIn("QNAP_DOCKER_ENABLED", default_text)
+class DockerEngineComposeTests(unittest.TestCase):
+    """V11 enables container management in the default deployment file
+    (operators and administrators only); the old opt-in override is gone."""
 
-    def test_override_documents_root_equivalent_socket_risk(self):
+    def test_default_compose_enables_docker_with_the_socket(self):
+        import yaml
         root = Path(__file__).resolve().parents[1]
+        service = yaml.safe_load((root / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["qnap-monitoring"]
+        self.assertIn("/var/run/docker.sock:/var/run/docker.sock", service["volumes"])
+        self.assertEqual(service["environment"]["QNAP_DOCKER_ENABLED"], "true")
+        self.assertEqual(service["environment"]["QNAP_DOCKER_MUTATIONS_ENABLED"], "true")
+        self.assertFalse((root / "docker-compose.docker-engine.yml").exists())
+
+    def test_socket_risk_is_documented(self):
+        root = Path(__file__).resolve().parents[1]
+        compose = (root / "docker-compose.yml").read_text(encoding="utf-8").lower()
+        self.assertIn("equivalent to root", compose)
         readme = (root / "V11_T03_2_DOCKER_SOCKET.md").read_text(encoding="utf-8").lower()
         self.assertIn("root", readme)
         self.assertIn("read_only", readme)

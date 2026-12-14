@@ -1,5 +1,14 @@
 # V11 T03.2 - Docker Engine opt-in configuration
 
+> **11.0.0-alpha.1:** container management is now enabled in the default
+> `docker-compose.yml` (socket mounted, `QNAP_DOCKER_ENABLED` and
+> `QNAP_DOCKER_MUTATIONS_ENABLED` set to `true`; actions limited to operators
+> and administrators), and the separate `docker-compose.docker-engine.yml`
+> override has been removed. The security notes below still apply: anyone who
+> controls the panel as an operator can control Docker, which is equivalent to
+> root on the NAS. To run without container management, remove the socket
+> mount and set `QNAP_DOCKER_ENABLED` to `false`.
+
 ## Default behavior
 
 Docker Engine access is disabled by default when the application is configured from environment variables. Existing QNAP monitoring starts normally and no Docker socket is inspected or contacted.

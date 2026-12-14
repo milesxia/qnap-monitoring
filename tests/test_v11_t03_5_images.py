@@ -218,14 +218,15 @@ class DockerImageApiContractTests(unittest.TestCase):
         self.assertIn('body.get("confirm") is not True', source)
         self.assertIn('@router.get("/images/detail")', source)
 
-    def test_optional_docker_compose_override_is_valid_yaml_and_defaults_mutations_off(self):
+    def test_default_compose_turns_on_container_management(self):
+        # V11 decision: container actions are on by default; the API still
+        # limits them to operators (image removal to administrators).
         root = Path(__file__).resolve().parents[1]
-        compose = yaml.safe_load((root / "docker-compose.docker-engine.yml").read_text(encoding="utf-8"))
+        compose = yaml.safe_load((root / "docker-compose.yml").read_text(encoding="utf-8"))
         service = compose["services"]["qnap-monitoring"]
         self.assertEqual(service["environment"]["QNAP_DOCKER_ENABLED"], "true")
-        self.assertEqual(service["environment"]["QNAP_DOCKER_MUTATIONS_ENABLED"], "false")
-        socket_mount = next(item for item in service["volumes"] if item.get("target") == "/var/run/docker.sock")
-        self.assertTrue(socket_mount["read_only"])
+        self.assertEqual(service["environment"]["QNAP_DOCKER_MUTATIONS_ENABLED"], "true")
+        self.assertIn("/var/run/docker.sock:/var/run/docker.sock", service["volumes"])
 
     def test_main_registers_image_task_handlers(self):
         source = (Path(__file__).resolve().parents[1] / "app/main.py").read_text(encoding="utf-8")
