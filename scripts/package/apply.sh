@@ -140,6 +140,7 @@ ok "提交包校验通过"
 
 step "3/$STEPS 应用提交到本地分支 $BRANCH"
 PREVIOUS="$(git symbolic-ref --quiet --short HEAD || git rev-parse --short HEAD)"
+FROM="$(git rev-parse HEAD)"
 git fetch --quiet "$PKG_DIR/qm-v11.bundle" "+refs/heads/$BRANCH:refs/qm-package/$BRANCH" 2>"$LOG_DIR/fetch.log" || fail "读取提交包失败。" "$LOG_DIR/fetch.log"
 NEW="$(git rev-parse "refs/qm-package/$BRANCH")"
 git merge-base --is-ancestor "$BASE" "$NEW" || fail "提交包不包含 V11 基线 555ce6d，已停止。"
@@ -147,6 +148,7 @@ git merge-base --is-ancestor "$ROOT" "$NEW" || fail "提交包不是 QNAP Monito
 git cat-file -e "$NEW:app/main.py" 2>/dev/null && git cat-file -e "$NEW:frontend/package.json" 2>/dev/null || fail "提交包里没有 QNAP Monitoring 的代码，已停止。"
 if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
   OLD="$(git rev-parse "refs/heads/$BRANCH")"
+  FROM="$OLD"
   if [ "$OLD" = "$NEW" ]; then
     ok "分支已经是这个包的版本"
   elif git merge-base --is-ancestor "$OLD" "$NEW"; then
@@ -168,9 +170,9 @@ fi
 if [ "$(git symbolic-ref --quiet --short HEAD)" != "$BRANCH" ]; then
   git switch --quiet "$BRANCH" 2>"$LOG_DIR/switch.log" || fail "切换到 $BRANCH 失败（可能有未跟踪的文件和新文件同名）。" "$LOG_DIR/switch.log"
 fi
-COUNT="$(git rev-list --count "$PREVIOUS..HEAD" 2>/dev/null || echo "?")"
-ok "当前在 $BRANCH（${NEW:0:7}），比原来所在的 $PREVIOUS 多 $COUNT 个提交"
-git log --oneline "$PREVIOUS..HEAD" 2>/dev/null | head -n 12 | sed 's/^/      /'
+COUNT="$(git rev-list --count "$FROM..HEAD" 2>/dev/null || echo "?")"
+ok "当前在 $BRANCH（${NEW:0:7}），比之前的 ${FROM:0:7} 新增 $COUNT 个提交"
+git log --oneline "$FROM..HEAD" 2>/dev/null | head -n 12 | sed 's/^/      /'
 [ "$COUNT" != "?" ] && [ "$COUNT" -gt 12 ] 2>/dev/null && printf '      ……共 %s 个\n' "$COUNT"
 
 step "4/$STEPS 后端测试和项目校验"
@@ -295,13 +297,14 @@ cat <<DONE
     Docker Hub：$PUBLISHED
     日志：$LOG_DIR
 
-    没有推送到 GitHub。切回原来的分支：git switch $PREVIOUS
+    没有推送到 GitHub。
 DONE
+[ "$PREVIOUS" != "$BRANCH" ] && printf '    切回原来的分支：git switch %s\n' "$PREVIOUS"
 if [ "$PUSHED" = "1" ]; then
   cat <<DONE
 
     在 QNAP 上部署：Container Station → 创建 → 创建应用程序，名称填 qnap-monitoring，
-    粘贴仓库里的 docker-compose.yml，改好 NAS_IP 和 SNMP_COMMUNITY 即可。
+    粘贴仓库里的 docker-compose.yml，改好 NAS_IP、SNMP_COMMUNITY 和 TZ 即可。
     首次登录的随机密码在容器日志里，或数据目录的 initial-admin-password.txt。
 DONE
 fi
