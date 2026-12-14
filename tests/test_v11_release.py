@@ -45,3 +45,27 @@ class ReleaseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DocumentationTests(unittest.TestCase):
+    def test_readmes_licence_and_changelog(self):
+        english = (ROOT / "README.md").read_text(encoding="utf-8")
+        chinese = (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
+        self.assertIn("not affiliated with or endorsed by QNAP", english)
+        self.assertIn("没有隶属或背书关系", chinese)
+        self.assertIn("README.zh-CN.md", english)
+        self.assertIn("(README.md)", chinese)
+        for text in (english, chinese):
+            self.assertIn("docker.sock", text)
+            self.assertIn("initial-admin-password.txt", text)
+            self.assertIn("QNAP_UPDATE_CHECK", text)
+            self.assertIn("[MIT](LICENSE)", text)
+        self.assertTrue((ROOT / "LICENSE").read_text(encoding="utf-8").startswith("MIT License"))
+        self.assertIn("## 11.0.0-alpha.1", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        self.assertIn('org.opencontainers.image.licenses="MIT"', (ROOT / "Dockerfile").read_text(encoding="utf-8"))
+
+    def test_documented_settings_exist_in_the_code(self):
+        import re
+        code = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "app").rglob("*.py"))
+        for name in set(re.findall(r"`(QNAP_[A-Z_]+|NAS_IP|SNMP_COMMUNITY)`", (ROOT / "README.md").read_text(encoding="utf-8"))):
+            self.assertIn(name, code, f"README documents {name}, which the app does not read")

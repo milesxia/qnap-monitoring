@@ -1,0 +1,53 @@
+# Changelog / 版本记录
+
+## 11.0.0-alpha.1
+
+First pre-release of V11. / V11 的第一个预发布版。
+
+- Admin area with a page for every module: Docker, Compose projects, remote hosts (SSH and Agent, web terminal, file browser), navigation, integrations, automation, notifications, security centre, users and system. / 管理后台，每个模块一个页面。
+- Service desktop with personal layouts per device, live data on tiles and a display mode for wall screens; display links that only work on the local network. / 服务桌面与墙面展示模式。
+- Ten dashboard layout templates (D01–D10) and ten desktop templates (S01–S10). / 20 套布局模板。
+- Themes per dashboard and admin area, uploaded or animated wallpapers. / 主题与动态壁纸。
+- Notifications through Telegram, WeCom, DingTalk, Feishu and email. / 通知渠道。
+- Imports from Sun-Panel, Docker-Panel, Homepage, Dashy, Homarr, Heimdall and Flame. / 导入其他导航面板。
+- Chinese and English interface; labels adapt to any screen width. / 中英双语，标签自适应。
+- Installable as an app over HTTPS (PWA). / 可安装为 App。
+- Security for internet access: forced password change, sign-in throttling, password re-entry before the terminal and backups, tamper-evident audit log, encrypted online backups, a random first administrator password. / 外网访问的安全加固。
+- New-version notice for administrators. / 后台新版本提示。
+- Container management is on in the default deployment file (operators and administrators only). / 默认开启容器管理。
+
+## 10.0.0-alpha.2：Apple 风格 Liquid Glass 视觉与动效升级
+
+- 导航栏、顶部工具栏和浮动控件增加克制的 Liquid Glass 材质，数据卡片保持清晰可读。
+- 增加页面入场、卡片交互、按钮反馈和图表更新的统一动效规则。
+- ECharts 使用短过渡动画，并遵循操作系统的减少动态效果设置。
+- 增加减少透明度和高对比度回退方案。
+- 保留现有五套主题、Dashboard 模板、账号外观同步、Lite / Full 逻辑和所有监控采集器。
+- 不增加 UI 框架或运行时依赖。
+
+## 10.0.0-alpha.1：统一桌面 / 手机 / 平板体验
+
+V10 从 V9 Alpha.10 稳定采集基线继续演进，首版重点统一跨设备的视觉与交互：
+
+- 同一账号的主题、密度、布局、Dashboard 模板和自定义组件设置写入 `/data/app.db`，电脑、手机和平板自动同步；浏览器 localStorage 仅作为缓存和 V9 升级兼容。
+- 手机核心指标数值改为内容长度 + 容器宽度双重自适应，数值和单位分离显示，不再使用省略号截断。
+- 手机端直接继承桌面端同一个 Dashboard 视觉模式（number / ring / gauge / bar / led / lcd），不再固定为另一套视觉。
+- 新增独立 `mobile.css`，收敛 Alpha.10 多层移动端覆盖，增加 320px 手机、普通手机、横屏/平板的响应式中间态。
+- 手机底部导航与刷新/设置图标统一为 SVG，并跟随主题 Token；浏览器 `theme-color` 与 light/dark color-scheme 自动跟随当前主题。
+- Lite / Full 顶部切换继续常驻，Operator/Admin 可切换，Viewer 保持只读。
+
+## 9.0.0-alpha.3：修复实时 CPU / 网络冻结并增加联动刷新
+
+Alpha.3 延续 Alpha.2 的 V8.17 数据口径恢复，同时针对实机测试发现的 realtime exporter 缓存回归做专项修复：
+
+- 修复 CPU、Load、Uptime、主网络上传/下载在 V9 中长期停留在首次采样值的问题。
+- 根因是 V8.17 realtime exporter 只在 `User-Agent: Prometheus/*` 时重新采样；V9 已移除 Prometheus Server，Collector Manager 因此一直取得 `cached_payload`。
+- Alpha.3 取消对 Prometheus User-Agent 的依赖；内部 `/metrics` 每次抓取都会继续使用原 `/proc`、`/sys` 方式生成新样本。
+- 自动实时采集周期保持约 5 秒。
+- 新增“刷新实时数据”按钮，一次联动 CPU、内存和主网络。
+- CPU / 网络手动刷新仍通过原 realtime exporter 读取 `/proc` / `/sys`。
+- 内存手动刷新直接调用原 `qnap-host-memory.sh`，继续使用 QTS / QuTS hero / ZFS ARC 原计算口径。
+- Full 模式历史记录继续由常规采集链路写入；手动内存刷新只更新当前值，避免产生重复标签的历史序列。
+- Alpha.2 已恢复的数据卷、共享文件夹、硬盘、温度、风扇、进程、PCIe / GPU / NVMe 逻辑全部保留。
+
+
