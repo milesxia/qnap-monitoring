@@ -29,6 +29,7 @@ from app.services.compose_discovery import ComposeProjectDiscovery
 from app.services.compose_editor import ComposeProjectEditor
 from app.services.compose_operations import ComposeProjectOperations
 from app.services.compose_service_operations import ComposeServiceOperations
+from app.services.compose_projects import ComposeProjectManager
 from app.storage.metrics_db import MetricsDB
 from app.api.navigation import router as navigation_router
 from app.api.addressing import router as addressing_router
@@ -78,6 +79,8 @@ async def lifespan(app: FastAPI):
     app.state.compose_operations = ComposeProjectOperations.from_environment(app.state.docker_engine, app.state.compose_discovery, app.state.compose_editor)
     app.state.compose_operations.register(app.state.docker_tasks)
     app.state.compose_service_operations = ComposeServiceOperations.from_environment(app.state.compose_operations)
+    app.state.compose_projects = ComposeProjectManager(app.state.docker_engine, app.state.compose_discovery, app.state.compose_editor, app.state.compose_operations)
+    app.state.compose_projects.register(app.state.docker_tasks)
     app.state.compose_service_operations.register(app.state.docker_tasks)
     app.state.module_registry = ModuleRegistry()
     app.state.module_registry.register(

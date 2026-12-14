@@ -84,7 +84,7 @@ class FakeProjectOperations:
             raise ComposeOperationError("compose_file_not_found", "not found", 404)
         return self.project, self.directory / selected, selected
 
-    def _compose_base(self, directory, filename):
+    def _compose_base(self, directory, filename, project=None):
         return self._cli_command() + ["-f", filename, "--project-directory", str(directory)]
 
     def _run_cli(self, args, directory, *, timeout, capture=True):
@@ -107,7 +107,7 @@ class FakeProjectOperations:
             returncode = 0
         return subprocess.CompletedProcess(args, returncode, stdout=stdout, stderr="secret error")
 
-    def _list_project_containers(self, directory, filename):
+    def _list_project_containers(self, directory, filename, project=None):
         safe = []
         for item in self.containers[:200]:
             safe.append({

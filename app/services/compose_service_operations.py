@@ -108,7 +108,7 @@ class ComposeServiceOperations:
             raise ComposeOperationError("services_required", "Compose document has no services", 422)
 
         directory = path.parent
-        base = self.project_operations._compose_base(directory, selected)
+        base = self.project_operations._compose_base(directory, selected, project)
         config = self.project_operations._run_cli(
             base + ["config", "--quiet"], directory, timeout=self.project_operations.cli_timeout
         )
@@ -155,7 +155,7 @@ class ComposeServiceOperations:
 
     def list_services(self, project_id: str, filename: str | None = None) -> dict[str, Any]:
         project, path, selected, inventory, dependencies = self._load_project(project_id, filename)
-        containers, truncated = self.project_operations._list_project_containers(path.parent, selected)
+        containers, truncated = self.project_operations._list_project_containers(path.parent, selected, project)
         dependents: dict[str, list[str]] = {name: [] for name in inventory["names"]}
         for service_name, required in dependencies.items():
             for dependency in required:
@@ -189,7 +189,7 @@ class ComposeServiceOperations:
         project, path, selected, inventory, dependencies = self._load_project(project_id, filename)
         if service_name not in inventory["names"]:
             raise ComposeOperationError("compose_service_not_found", "Service was not found in the selected Compose project", 404)
-        containers, truncated = self.project_operations._list_project_containers(path.parent, selected)
+        containers, truncated = self.project_operations._list_project_containers(path.parent, selected, project)
         matched = [item for item in containers if item["service"] == service_name]
         if not matched:
             current_state = "not_created"
@@ -273,14 +273,14 @@ class ComposeServiceOperations:
         # trust a task payload path supplied by a caller.
         project, compose_path, selected = self.project_operations._resolve_target(project_id, filename)
         directory = compose_path.parent
-        all_containers, _truncated = self.project_operations._list_project_containers(directory, selected)
+        all_containers, _truncated = self.project_operations._list_project_containers(directory, selected, project)
         if self.project_operations._is_protected(project, all_containers):
             raise ComposeOperationError(
                 "protected_compose_project",
                 "This Compose project contains or identifies the monitoring application and cannot be managed from itself",
                 409,
             )
-        base = self.project_operations._compose_base(directory, selected)
+        base = self.project_operations._compose_base(directory, selected, project)
         if operation == "start":
             command = base + ["start", service_name]
         elif operation == "stop":
@@ -344,7 +344,7 @@ class ComposeServiceOperations:
             bounded_tail = max(1, min(int(tail), MAX_SERVICE_LOG_TAIL))
         except (TypeError, ValueError):
             bounded_tail = 200
-        base = self.project_operations._compose_base(path.parent, selected)
+        base = self.project_operations._compose_base(path.parent, selected, project)
         command = base + ["logs", "--no-color", "--tail", str(bounded_tail)]
         if timestamps:
             command.append("--timestamps")

@@ -13,6 +13,9 @@ from app.services.compose_editor import ComposeEditorError, ComposeProjectEditor
 
 
 PROJECT_ID_RE = re.compile(r"^[0-9a-f]{20}$")
+# Compose's own rule for project names.
+PROJECT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,127}$")
+CONFIG_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.(?:ya?ml)$")
 SERVICE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 MAX_TIMEOUT_SECONDS = 600
 DEFAULT_TIMEOUT_SECONDS = 120
@@ -52,8 +55,8 @@ class ComposeProjectOperations:
     """Run safe Compose project lifecycle actions through the persistent task queue.
 
     Operations are limited to projects discovered below configured Compose roots.
-    The Docker Engine must be explicitly enabled for mutations and a second
-    QNAP_COMPOSE_OPERATIONS_ENABLED opt-in must be present. Compose CLI calls use
+    Docker mutations must be enabled; QNAP_COMPOSE_OPERATIONS_ENABLED=false
+    switches Compose actions off on their own. Compose CLI calls use
     the configured local Unix socket only; shell execution and remote contexts are
     not supported.
     """
@@ -99,7 +102,8 @@ class ComposeProjectOperations:
                     "Compose lifecycle actions require QNAP_DOCKER_MUTATIONS_ENABLED=true",
                     409,
                 )
-            if not _enabled_from_env("QNAP_COMPOSE_OPERATIONS_ENABLED", False):
+            # On by default like the other Docker actions (operators and admins only).
+            if not _enabled_from_env("QNAP_COMPOSE_OPERATIONS_ENABLED", True):
                 raise ComposeOperationError(
                     "compose_operations_disabled",
                     "Compose lifecycle actions require QNAP_COMPOSE_OPERATIONS_ENABLED=true",
@@ -211,8 +215,57 @@ class ComposeProjectOperations:
             "directory": str(path.parent),
         }
 
-    def _compose_base(self, directory: Path, filename: str) -> list[str]:
-        return self._cli_command() + ["-f", filename, "--project-directory", str(directory)]
+    @staticmethod
+    def compose_files(project: dict[str, Any] | None, selected: str) -> list[str]:
+        """Every file the project was deployed with, in order.
+
+        Container Station deploys its applications with docker-compose.yml plus
+        docker-compose.resource.yml (CPU and memory limits). Compose records the
+        files in the com.docker.compose.project.config_files label; passing only
+        the main file would silently drop the limits on the next rebuild. Only
+        regular files directly in the project directory are used, and the file
+        being edited is always included.
+        """
+        files: list[str] = []
+        directory = Path(str((project or {}).get("directory", "")))
+        for container in (project or {}).get("containers", []) or []:
+            raw = str(container.get("config_files") or "")
+            if not raw:
+                continue
+            for item in raw.split(","):
+                item = item.strip()
+                if not item:
+                    continue
+                path = Path(item)
+                if not path.is_absolute() or not CONFIG_FILE_RE.fullmatch(path.name):
+                    continue
+                try:
+                    same_directory = os.path.normpath(str(path.parent.resolve(strict=False))) == os.path.normpath(str(directory))
+                    candidate = directory / path.name
+                    regular = same_directory and candidate.is_file() and not candidate.is_symlink()
+                except OSError:
+                    regular = False
+                if regular and path.name not in files:
+                    files.append(path.name)
+            break
+        if selected not in files:
+            files.insert(0, selected)
+        return files[:8]
+
+    @staticmethod
+    def compose_project_name(project: dict[str, Any] | None) -> str:
+        name = str((project or {}).get("project_name", "")).strip()
+        return name if PROJECT_NAME_RE.fullmatch(name) else ""
+
+    def _compose_base(self, directory: Path, filename: str, project: dict[str, Any] | None = None) -> list[str]:
+        command = self._cli_command()
+        name = self.compose_project_name(project)
+        if name:
+            # Same project name as the running containers, or Compose would start a second copy.
+            command += ["-p", name]
+        for item in self.compose_files(project, filename):
+            command += ["-f", item]
+        return command + ["--project-directory", str(directory)]
 
     def _load_and_validate(self, project_id: str, filename: str | None) -> tuple[dict[str, Any], Path, str, list[str]]:
         project, path, selected = self._resolve_target(project_id, filename)
@@ -228,7 +281,7 @@ class ComposeProjectOperations:
         if not services:
             raise ComposeOperationError("services_required", "Compose document has no services", 422)
         directory = Path(project["directory"])
-        base = self._compose_base(directory, selected)
+        base = self._compose_base(directory, selected, project)
         config = self._run_cli(base + ["config", "--quiet"], directory, timeout=self.cli_timeout)
         if config.returncode != 0:
             raise ComposeOperationError("compose_config_invalid", "Docker Compose configuration validation failed", 422)
@@ -241,8 +294,8 @@ class ComposeProjectOperations:
             raise ComposeOperationError("compose_services_unavailable", "Compose service inventory is empty or invalid", 422)
         return project, path, selected, names
 
-    def _list_project_containers(self, directory: Path, filename: str) -> tuple[list[dict[str, Any]], bool]:
-        base = self._compose_base(directory, filename)
+    def _list_project_containers(self, directory: Path, filename: str, project: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], bool]:
+        base = self._compose_base(directory, filename, project)
         result = self._run_cli(base + ["ps", "--all", "--format", "json"], directory, timeout=self.cli_timeout)
         if result.returncode != 0:
             raise ComposeOperationError("compose_container_inventory_failed", "Compose container inventory could not be read", 502)
@@ -278,7 +331,7 @@ class ComposeProjectOperations:
         if operation not in {"up", "down", "restart"}:
             raise ComposeOperationError("invalid_compose_operation", "Compose operation must be up, down, or restart", 422)
         project, path, selected, services = self._load_and_validate(project_id, filename)
-        containers, truncated = self._list_project_containers(path.parent, selected)
+        containers, truncated = self._list_project_containers(path.parent, selected, project)
         protected = self._is_protected(project, containers)
         effects = {
             "up": {
@@ -311,6 +364,8 @@ class ComposeProjectOperations:
             "project_name": str(project.get("project_name", ""))[:128],
             "directory": str(path.parent),
             "file": selected,
+            "files": self.compose_files(project, selected),
+            "compose_project_name": self.compose_project_name(project),
             "operation": operation,
             "services": services,
             "containers": containers,
@@ -340,7 +395,10 @@ class ComposeProjectOperations:
         if operation == "up":
             identity_before = await self._reconcile_navigation_identity()
         directory = Path(plan["directory"])
-        base = self._compose_base(directory, plan["file"])
+        base = self._compose_base(directory, plan["file"], {
+            "project_name": plan.get("compose_project_name", ""), "directory": plan["directory"],
+            "containers": [{"config_files": ",".join(str(Path(plan["directory"]) / name) for name in plan.get("files", []))}],
+        })
         if operation == "up":
             command = base + ["up", "-d", "--no-build"]
         elif operation == "restart":

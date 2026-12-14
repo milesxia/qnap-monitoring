@@ -100,7 +100,9 @@ if f"ARG APP_VERSION={version}" not in (ROOT / "Dockerfile").read_text(encoding=
 for rel in ["Dockerfile", "config/supervisord.conf", "docker-compose.yml"]:
     path = ROOT / rel
     if path.exists():
-        text = path.read_text(encoding="utf-8").lower()
+        # Telegraf's own prometheus_client output is how the collectors publish
+        # metrics; only the removed Grafana / Prometheus servers are legacy.
+        text = path.read_text(encoding="utf-8").lower().replace("prometheus_client", "")
         if "grafana" in text or "prometheus" in text:
             errors.append(f"legacy runtime reference found in {rel}")
 

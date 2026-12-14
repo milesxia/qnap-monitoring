@@ -253,8 +253,8 @@ def validate_compose_yaml(content: str) -> dict[str, Any]:
 class ComposeProjectEditor:
     """Admin-only Compose YAML editor with explicit writable-root allowlisting.
 
-    Discovery roots are not writable by default. A separate
-    QNAP_COMPOSE_WRITABLE_ROOTS allowlist must explicitly enable file saves.
+    Saving is allowed below QNAP_COMPOSE_WRITABLE_ROOTS (default: the Compose
+    folders) and only where the folder is actually mounted writable.
     Backups are stored under the application's persistent data directory,
     never inside the user's Compose project directory.
     """
@@ -268,7 +268,12 @@ class ComposeProjectEditor:
         cli_timeout: float = 20.0,
     ) -> None:
         if writable_roots is None:
-            raw = os.environ.get("QNAP_COMPOSE_WRITABLE_ROOTS", "")
+            # Unset means "the Compose folders": saving still needs the folder to be
+            # mounted writable, which the default docker-compose.yml does.
+            raw = os.environ.get("QNAP_COMPOSE_WRITABLE_ROOTS")
+            if raw is None:
+                from app.services.compose_discovery import DEFAULT_COMPOSE_ROOTS
+                raw = os.environ.get("QNAP_COMPOSE_ROOTS", DEFAULT_COMPOSE_ROOTS)
             writable_roots = [item.strip() for item in raw.split(os.pathsep) if item.strip()]
         self._configured_writable_roots = tuple(str(item) for item in writable_roots)
         self._share_base = Path(share_base)
@@ -311,6 +316,13 @@ class ComposeProjectEditor:
         result = discovery.discover(engine=engine, force=True)
         for project in result.get("projects", []):
             if project.get("project_id") == project_id:
+                if project.get("files_reachable") is False:
+                    raise ComposeEditorError(
+                        "project_files_not_mounted",
+                        "This project's folder is not mounted into the panel; add the volume line shown and redeploy",
+                        409,
+                        mount_hint=project.get("mount_hint", ""),
+                    )
                 directory = Path(str(project.get("directory", "")))
                 try:
                     canonical = directory.resolve(strict=True)

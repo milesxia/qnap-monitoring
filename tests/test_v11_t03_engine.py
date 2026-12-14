@@ -176,9 +176,11 @@ class DockerEngineRouteContractTests(unittest.TestCase):
         self.assertIn("DockerEngineError", source)
 
     def test_client_exposes_only_the_approved_container_lifecycle_methods(self):
-        for method in ("start_container", "stop_container", "restart_container"):
+        # Deleting (volumes kept) and renaming arrived with 11.0.0-alpha.3 for the
+        # container workbench and Compose takeover; kill, pause and exec remain absent.
+        for method in ("start_container", "stop_container", "restart_container", "remove_container", "rename_container"):
             self.assertTrue(hasattr(DockerEngineClient, method))
-        for method in ("remove_container", "kill_container", "pause_container", "delete_volume", "exec"):
+        for method in ("kill_container", "pause_container", "delete_volume", "exec"):
             self.assertFalse(hasattr(DockerEngineClient, method))
         self.assertTrue(hasattr(DockerEngineClient, "pull_image"))
         self.assertTrue(hasattr(DockerEngineClient, "remove_image"))

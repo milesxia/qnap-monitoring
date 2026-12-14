@@ -61,6 +61,9 @@ services:
       - /etc/config:/host-etc-config:ro
       # 容器管理。能访问 docker.sock 就等同于拥有 NAS 的 root 权限
       - /var/run/docker.sock:/var/run/docker.sock
+      # Compose 项目（可编辑、重建，必须按原路径挂载）：自己的项目和 Container Station 的应用
+      - /share/Container:/share/Container
+      - /share/CACHEDEV1_DATA/.qpkg/container-station/data/application:/share/CACHEDEV1_DATA/.qpkg/container-station/data/application
 
     environment:
       TZ: Asia/Shanghai
@@ -84,8 +87,8 @@ services:
       QNAP_DOCKER_MUTATIONS_ENABLED: "true"
       QNAP_REMOTE_MUTATIONS_ENABLED: "true"
 
-      # Compose 项目扫描目录
-      QNAP_COMPOSE_ROOTS: /share/Container
+      # Compose 项目所在目录（与上面两行挂载一致）
+      QNAP_COMPOSE_ROOTS: /share/Container:/share/CACHEDEV1_DATA/.qpkg/container-station/data/application
 
       # 后台新版本提示；设为 "false" 关闭
       QNAP_UPDATE_CHECK: "true"

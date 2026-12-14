@@ -88,7 +88,7 @@ class ComposeLogStreamOperations:
         if current_path.resolve() != path.resolve() or current_selected != selected:
             raise ComposeOperationError("project_path_changed", "Compose project changed; refresh discovery", 409)
 
-        base = self.project_operations._compose_base(directory, selected)
+        base = self.project_operations._compose_base(directory, selected, current_project)
         command = base + ["logs", "--no-color", "--follow", "--tail", str(bounded_tail)]
         if timestamps:
             command.append("--timestamps")

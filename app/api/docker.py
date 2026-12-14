@@ -283,6 +283,31 @@ async def enqueue_container_restart(container_id: str, request: Request, user=De
     task = await tasks.enqueue("container.restart", {"container_id": safe_id}, requested_by=requested_by)
     return {"task": task}
 
+@router.post("/containers/{container_id}/remove", status_code=202)
+async def enqueue_container_remove(container_id: str, request: Request, user=Depends(require_role("operator"))):
+    body = await request.json() if request.headers.get("content-length") not in (None, "0") else {}
+    if not isinstance(body, dict) or body.get("confirm") is not True:
+        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "Deleting a container needs confirm=true"})
+    safe_id, requested_by, tasks = _enqueue_container_action(request, container_id, user)
+    task = await tasks.enqueue("container.remove", {"container_id": safe_id, "confirm": True}, requested_by=requested_by)
+    request.app.state.app_db.audit(user, "docker_container_remove", {"container_id": safe_id[:12], "task_id": task.get("id")})
+    return {"task": task}
+
+
+@router.post("/images/prune", status_code=202)
+async def enqueue_image_prune(request: Request, user=Depends(require_role("admin"))):
+    engine = getattr(request.app.state, "docker_engine", None)
+    tasks = getattr(request.app.state, "docker_tasks", None)
+    if engine is None or tasks is None or not engine.enabled:
+        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker Engine integration is disabled"})
+    if not engine.mutations_enabled:
+        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "Image actions require QNAP_DOCKER_MUTATIONS_ENABLED=true"})
+    requested_by = user.get("id") if isinstance(user, dict) and isinstance(user.get("id"), int) else None
+    task = await tasks.enqueue("image.prune", {}, requested_by=requested_by)
+    request.app.state.app_db.audit(user, "docker_image_prune", {"task_id": task.get("id")})
+    return {"task": task}
+
+
 @router.get("/containers/{container_id}/stats")
 def get_engine_container_stats(container_id: str, request: Request, user=Depends(current_user)):
     """Return one bounded Docker stats sample; unavailable metrics remain null."""

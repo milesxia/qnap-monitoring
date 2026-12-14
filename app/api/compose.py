@@ -33,7 +33,9 @@ from app.api.compose_editor import router as compose_editor_router
 router.include_router(compose_editor_router)
 
 from app.api.compose_operations import router as compose_operations_router
+from app.api.compose_projects import router as compose_projects_router
 router.include_router(compose_operations_router)
+router.include_router(compose_projects_router)
 
 from app.api.compose_services import router as compose_services_router
 router.include_router(compose_services_router)

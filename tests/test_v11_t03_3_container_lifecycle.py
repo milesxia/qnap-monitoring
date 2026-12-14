@@ -185,7 +185,7 @@ class DockerContainerOperationsTests(unittest.TestCase):
 
         tasks = FakeTasks()
         DockerContainerOperations(FakeEngine()).register(tasks)
-        self.assertEqual(set(tasks.handlers), {"container.start", "container.stop", "container.restart"})
+        self.assertEqual(set(tasks.handlers), {"container.start", "container.stop", "container.restart", "container.remove", "image.prune"})
 
         async def run():
             events = []

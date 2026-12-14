@@ -246,6 +246,12 @@ else
   [ "$PASSWORD_OK" = "1" ] || fail "首次启动没有在日志里打印随机管理员密码。" "$LOG_DIR/container.log"
   [ "$VERSION_LINE" = "1" ] || fail "容器日志里没有 QNAP Monitoring $VERSION starting 这一行。" "$LOG_DIR/container.log"
   ok "试运行正常：$(cat "$LOG_DIR/health.json")；首页、PWA 文件和首次启动的随机密码都正常；试运行的容器已删除"
+  docker run --rm --entrypoint sh "$IMAGE" -c 'cat /etc/qnap-monitoring/telegraf-variant; docker-compose version --short; telegraf --version' >"$LOG_DIR/image-tools.log" 2>&1 \
+    || fail "镜像里的 Telegraf 或 Docker Compose 无法运行。" "$LOG_DIR/image-tools.log"
+  TELEGRAF_VARIANT="$(sed -n 1p "$LOG_DIR/image-tools.log")"
+  COMPOSE_VERSION_FOUND="$(sed -n 2p "$LOG_DIR/image-tools.log")"
+  IMAGE_MB="$(( $(docker image inspect -f '{{.Size}}' "$IMAGE") / 1048576 ))"
+  ok "镜像 ${IMAGE_MB} MB（未压缩）；Telegraf：$([ "$TELEGRAF_VARIANT" = custom ] && echo 精简版 || echo 官方完整版)；Docker Compose ${COMPOSE_VERSION_FOUND}"
   IMAGE_RESULT="$IMAGE（只在这台 Codespace 里）"
 fi
 

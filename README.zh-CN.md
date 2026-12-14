@@ -91,7 +91,7 @@
 | `QNAP_HISTORY_RETENTION_DAYS` / `QNAP_RAW_RETENTION_HOURS` | `30` / `24` | 历史保留时长 |
 | `QNAP_DOCKER_ENABLED` / `QNAP_DOCKER_MUTATIONS_ENABLED` | `true` / `true` | 容器管理，以及启动、停止等容器操作 |
 | `QNAP_REMOTE_MUTATIONS_ENABLED` | `true` | 远程主机上的容器操作（每台主机还需单独允许） |
-| `QNAP_COMPOSE_ROOTS` / `QNAP_COMPOSE_WRITABLE_ROOTS` | `/share/Container` / 空 | 在哪里查找 Compose 项目 / 允许在哪里保存修改 |
+| `QNAP_COMPOSE_ROOTS` / `QNAP_COMPOSE_WRITABLE_ROOTS` | `/share/Container` 和 Container Station 应用目录 / 同前者 | 在哪里查找 Compose 项目 / 允许在哪里保存修改（还需要按原路径可写挂载） |
 | `QNAP_TRUSTED_PROXIES` | 自动 | 信任哪些反向代理的转发头；`none` 表示都不信任 |
 | `QNAP_ALLOWED_ORIGINS` | 空 | 额外允许的访问地址，例如 `https://nas.example.com`；一般不用填，操作时提示“请求来源不被允许”再填 |
 | `QNAP_UPDATE_CHECK` | `true` | 后台的新版本提示 |

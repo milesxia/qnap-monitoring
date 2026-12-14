@@ -495,6 +495,57 @@ class DockerEngineClient:
             "environment_keys": sorted(str(value).split("=", 1)[0][:128] for value in (config.get("Env") or [])[:200] if isinstance(value, str)),
         }
 
+    def inspect_container_raw(self, container_id: str) -> dict[str, Any]:
+        """Full Docker inspect document, for generating a Compose file. Contains
+        environment values, so only admin-only endpoints may return it."""
+        safe_id = self.validate_container_id(container_id)
+        item = self._request(f"/containers/{safe_id}/json")
+        if not isinstance(item, dict):
+            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid container detail")
+        return item
+
+    def inspect_image_raw(self, reference: str) -> dict[str, Any]:
+        safe_reference = self.validate_image_reference(reference) if not _IMAGE_ID_RE.fullmatch(str(reference)) else str(reference)
+        encoded = quote(safe_reference, safe="/:@._-")
+        item = self._request(f"/images/{encoded}/json")
+        if not isinstance(item, dict):
+            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid image detail")
+        return item
+
+    def _require_mutations(self, message: str) -> None:
+        if not self.enabled:
+            raise DockerEngineError("docker_engine_disabled", "Docker Engine integration is disabled")
+        if not self.mutations_enabled:
+            raise DockerEngineError("docker_mutations_disabled", message)
+
+    def remove_container(self, container_id: str, force: bool = False) -> dict[str, Any]:
+        """Delete a container. Volumes are never removed (v=0)."""
+        self._require_mutations("Docker container actions are disabled")
+        safe_id = self.validate_container_id(container_id)
+        query = urlencode({"force": "1" if force else "0", "v": "0"})
+        self._request(f"/containers/{safe_id}?{query}", method="DELETE", expect_json=False, accepted_statuses=(204,))
+        return {"container_id": safe_id, "removed": True, "volumes_removed": False}
+
+    def rename_container(self, container_id: str, new_name: str) -> dict[str, Any]:
+        self._require_mutations("Docker container actions are disabled")
+        safe_id = self.validate_container_id(container_id)
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", new_name or ""):
+            raise DockerEngineError("invalid_container_name", "Container name is not valid")
+        self._request(f"/containers/{safe_id}/rename?{urlencode({'name': new_name})}", method="POST", expect_json=False, accepted_statuses=(204,))
+        return {"container_id": safe_id, "name": new_name}
+
+    def prune_images(self) -> dict[str, Any]:
+        """Remove every image no container uses (Docker's own rule), like docker image prune -a."""
+        self._require_mutations("Docker image operations are disabled")
+        query = urlencode({"filters": json.dumps({"dangling": ["false"]})})
+        result = self._request(f"/images/prune?{query}", method="POST", accepted_statuses=(200,), timeout_seconds=300)
+        deleted = result.get("ImagesDeleted") if isinstance(result, dict) and isinstance(result.get("ImagesDeleted"), list) else []
+        reclaimed = result.get("SpaceReclaimed") if isinstance(result, dict) else 0
+        return {
+            "images_deleted": sum(1 for item in deleted if isinstance(item, dict) and item.get("Deleted")),
+            "space_reclaimed_bytes": max(0, int(reclaimed or 0)),
+        }
+
     def container_attachments(self, container_id: str) -> dict[str, Any]:
         """Return a bounded relationship view of a container's networks and mounts."""
         detail = self.inspect_container(container_id)

@@ -56,7 +56,7 @@ class FakeProjectOperations:
     def _resolve_target(self, project_id, filename):
         return ({"project_name": "demo", "directory": str(self.directory)}, self.directory / filename, filename)
 
-    def _compose_base(self, directory, filename):
+    def _compose_base(self, directory, filename, project=None):
         return self.command + ["-f", filename, "--project-directory", str(directory)]
 
     def _docker_environment(self):

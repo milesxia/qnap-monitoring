@@ -10,6 +10,11 @@ from pathlib import Path
 from typing import Any
 
 
+# Your own projects, and Container Station's applications (it keeps each one in
+# <application>/<name>/docker-compose.yml plus docker-compose.resource.yml).
+CONTAINER_STATION_APPLICATIONS = "/share/CACHEDEV1_DATA/.qpkg/container-station/data/application"
+DEFAULT_COMPOSE_ROOTS = os.pathsep.join(("/share/Container", CONTAINER_STATION_APPLICATIONS))
+
 COMPOSE_FILENAMES = (
     "compose.yaml",
     "compose.yml",
@@ -66,7 +71,7 @@ class ComposeProjectDiscovery:
         max_projects: int = 300,
     ) -> None:
         if roots is None:
-            raw = os.environ.get("QNAP_COMPOSE_ROOTS", "/share/Container")
+            raw = os.environ.get("QNAP_COMPOSE_ROOTS", DEFAULT_COMPOSE_ROOTS)
             roots = [item.strip() for item in raw.split(os.pathsep) if item.strip()]
         self._configured_roots = tuple(str(item) for item in roots)
         self._share_base = Path(share_base)
@@ -319,6 +324,53 @@ class ComposeProjectDiscovery:
             else:
                 project["status"] = "stopped"
             project["discovery_source"] = "filesystem+docker-labels"
+            project["files_reachable"] = True
+
+    @staticmethod
+    def _label_only_projects(projects: list[dict[str, Any]], containers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Projects Docker knows about whose folder is not mounted into the panel.
+
+        They are listed (status, containers) so nothing silently disappears, with
+        the exact volume line that makes their files editable: the parent folder,
+        mounted at the same path, read-write.
+        """
+        claimed = {item.get("id") for project in projects for item in project.get("containers", [])}
+        groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for container in containers:
+            if container.get("id") in claimed:
+                continue
+            directory = container.get("working_dir", "")
+            if not directory and container.get("config_files"):
+                directory = str(Path(container["config_files"].split(",", 1)[0].strip()).parent)
+            if not directory or not directory.startswith("/"):
+                continue
+            groups.setdefault((container.get("project_name", ""), os.path.normpath(directory)), []).append(container)
+        found = []
+        for (name, directory), items in sorted(groups.items()):
+            files = []
+            for item in (items[0].get("config_files") or "").split(","):
+                if item.strip() and Path(item.strip()).name not in files:
+                    files.append(Path(item.strip()).name)
+            running = sum(1 for item in items if item.get("state") == "running")
+            parent = str(Path(directory).parent)
+            found.append({
+                "project_id": hashlib.sha256(("labels:" + directory).encode("utf-8")).hexdigest()[:20],
+                "project_name": name or Path(directory).name,
+                "directory": directory,
+                "relative_directory": "",
+                "compose_files": [],
+                "env_file": None,
+                "containers": items[:MAX_PROJECT_CONTAINERS],
+                "services": sorted({item["service_name"] for item in items if item.get("service_name")}),
+                "container_count": len(items),
+                "running_count": running,
+                "status": "running" if running == len(items) else ("partial" if running else "stopped"),
+                "discovery_source": "docker-labels",
+                "files_reachable": False,
+                "recorded_files": files[:8],
+                "mount_hint": f"- {parent}:{parent}",
+            })
+        return found
 
     def discover(self, engine: Any = None, force: bool = False) -> dict[str, Any]:
         now = time.monotonic()
@@ -329,6 +381,8 @@ class ComposeProjectDiscovery:
             projects, directories_seen, truncated, scan_warnings = self._scan_filesystem(roots)
             containers, inventory_state, inventory_truncated, inventory_warnings = self._container_inventory(engine)
             self._attach_containers(projects, containers, inventory_state)
+            if inventory_state == "complete":
+                projects.extend(self._label_only_projects(projects, containers))
             projects.sort(key=lambda item: (item["project_name"].casefold(), item["directory"].casefold()))
             result = {
                 "configured": bool(self._configured_roots),

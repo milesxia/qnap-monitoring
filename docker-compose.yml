@@ -41,6 +41,13 @@ services:
       # Container management. Access to docker.sock is equivalent to root on the NAS; give operator or administrator roles only to people you trust.
       - /var/run/docker.sock:/var/run/docker.sock
 
+      # Compose 项目，可在面板里编辑、重建（必须按原路径挂载）：自己的项目，以及 Container Station 的应用。
+      # 如果 Container Station 不在第一个存储卷，“管理后台 → 挂载检查”会告诉你该改成哪一行。
+      # Compose projects, editable and rebuildable from the panel (must keep the same path): your own, and Container Station's applications.
+      # If Container Station is not on the first volume, Admin → Mount check shows the line to use instead.
+      - /share/Container:/share/Container
+      - /share/CACHEDEV1_DATA/.qpkg/container-station/data/application:/share/CACHEDEV1_DATA/.qpkg/container-station/data/application
+
     environment:
       TZ: Asia/Shanghai
 
@@ -75,10 +82,9 @@ services:
       # Container actions on remote nodes; each node must also allow them under Remote nodes.
       QNAP_REMOTE_MUTATIONS_ENABLED: "true"
 
-      # Compose 项目扫描目录。要在面板里保存 Compose 修改，把上面的 /share:/share:ro 改为 /share:/share，再取消下一行的注释。
-      # Folder scanned for Compose projects. To save Compose edits from the panel, change /share:/share:ro above to /share:/share and uncomment the next line.
-      QNAP_COMPOSE_ROOTS: /share/Container
-      # QNAP_COMPOSE_WRITABLE_ROOTS: /share/Container
+      # Compose 项目所在目录（与上面挂载的两行一致，用冒号分隔）。
+      # Compose project folders (the two mounts above, separated by a colon).
+      QNAP_COMPOSE_ROOTS: /share/Container:/share/CACHEDEV1_DATA/.qpkg/container-station/data/application
 
       # 管理后台检查 Docker Hub 上是否有新版本（只读取版本号）；设为 "false" 关闭。
       # The admin area checks Docker Hub for a newer version (reads tags only); set to "false" to turn off.

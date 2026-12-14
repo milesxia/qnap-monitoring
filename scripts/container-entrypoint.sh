@@ -11,4 +11,4 @@ mkdir -p \
 rm -rf /var/cache/qnap-monitoring
 ln -s /data/cache/host /var/cache/qnap-monitoring
 
-exec /usr/bin/supervisord -c /etc/supervisord.conf
+exec supervisord -c /etc/supervisord.conf
