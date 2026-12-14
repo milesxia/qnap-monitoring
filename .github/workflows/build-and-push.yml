@@ -26,12 +26,30 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Install validation dependencies
-        run: python3 -m pip install --disable-pip-version-check -r requirements.txt PyYAML
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: |
+          python3 -m pip install --disable-pip-version-check -r requirements.txt PyYAML pytest httpx
+          npm ci --prefix frontend --no-audit --no-fund
       - name: Validate project
         run: python3 scripts/validate_project.py
-      - name: Run unit tests
-        run: python3 -m unittest discover -s tests -v
+      - name: Check the interface text catalogue
+        run: python3 scripts/i18n_extract.py --check
+      - name: Backend tests
+        run: python3 -m pytest -q
+      - name: Frontend tests and build
+        run: |
+          npm test --prefix frontend
+          npm run build --prefix frontend
       - name: Validate Docker Compose
         run: docker compose config >/tmp/qnap-monitoring-compose.yml
       - name: Check Docker Hub settings
@@ -76,7 +94,7 @@ jobs:
           tags: ${{ steps.docker_tags.outputs.tags }}
           build-args: |
             APP_VERSION=${{ inputs.version }}
-          cache-from: type=gha,scope=qnap-monitoring-v10
-          cache-to: type=gha,mode=max,scope=qnap-monitoring-v10
+          cache-from: type=gha,scope=qnap-monitoring-v11
+          cache-to: type=gha,mode=max,scope=qnap-monitoring-v11
           provenance: mode=max
           sbom: true

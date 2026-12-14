@@ -28,6 +28,17 @@ REQUIRED = [
     "exporters/qnap-process-exporter/qnap-process-exporter.py",
     "exporters/qnap-pcie-exporter/qnap-pcie-collect.sh",
     "exporters/qnap-fan-exporter/qnap-fan-exporter.py",
+    # V11
+    "README.zh-CN.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "pytest.ini",
+    "frontend/public/manifest.webmanifest",
+    "frontend/public/sw.js",
+    "frontend/src/i18n/source.json",
+    "frontend/src/i18n/en.json",
+    "scripts/i18n_extract.py",
+    "scripts/package/apply.sh",
 ]
 
 FORBIDDEN_PATHS = [
@@ -63,6 +74,27 @@ if compose_path.exists():
     missing_mounts = sorted(required_mounts - mounts)
     if missing_mounts:
         errors.append(f"generic QNAP host mounts missing: {missing_mounts}")
+    # V11: container management on by default, no fixed first password.
+    if "/var/run/docker.sock:/var/run/docker.sock" not in mounts:
+        errors.append("V11 compose must mount the Docker socket for container management")
+    if env.get("QNAP_DOCKER_ENABLED") != "true":
+        errors.append("V11 compose must set QNAP_DOCKER_ENABLED to \"true\"")
+    if env.get("QNAP_ADMIN_PASSWORD"):
+        errors.append("V11 compose must not ship a fixed administrator password")
+
+# V11: one release version everywhere.
+import json as _json
+import re as _re
+config_text = (ROOT / "app/config.py").read_text(encoding="utf-8")
+match = _re.search(r'QNAP_MONITORING_VERSION", "([^"]+)"', config_text)
+version = match.group(1) if match else ""
+package_version = _json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8")).get("version")
+image = (compose_path.exists() and yaml.safe_load(compose_path.read_text(encoding="utf-8"))["services"]["qnap-monitoring"].get("image")) or ""
+for where, value in (("frontend/package.json", package_version), ("docker-compose.yml image", image.rsplit(":", 1)[-1])):
+    if value != version:
+        errors.append(f"version mismatch: app/config.py has {version!r}, {where} has {value!r}")
+if f"ARG APP_VERSION={version}" not in (ROOT / "Dockerfile").read_text(encoding="utf-8"):
+    errors.append(f"Dockerfile APP_VERSION does not match {version!r}")
 
 for rel in ["Dockerfile", "config/supervisord.conf", "docker-compose.yml"]:
     path = ROOT / rel
@@ -133,4 +165,4 @@ if errors:
         print(f" - {error}")
     raise SystemExit(1)
 
-print("QNAP Monitoring V10 validation passed")
+print(f"QNAP Monitoring V11 validation passed ({version})")
