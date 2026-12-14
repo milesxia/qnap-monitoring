@@ -69,3 +69,22 @@ class DocumentationTests(unittest.TestCase):
         code = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "app").rglob("*.py"))
         for name in set(re.findall(r"`(QNAP_[A-Z_]+|NAS_IP|SNMP_COMMUNITY)`", (ROOT / "README.md").read_text(encoding="utf-8"))):
             self.assertIn(name, code, f"README documents {name}, which the app does not read")
+
+
+class ReleasePackageTests(unittest.TestCase):
+    def setUp(self):
+        self.script = (ROOT / "scripts/package/apply.sh").read_text(encoding="utf-8")
+
+    def test_publishes_this_version_to_the_public_repository(self):
+        self.assertIn(f'VERSION="{VERSION}"', self.script)
+        self.assertIn('REPOSITORY="milesxia/qnap-monitoring"', self.script)
+        self.assertIn('PLATFORMS="linux/amd64,linux/arm64"', self.script)
+        self.assertIn('-t "$REPOSITORY:$VERSION" -t "$REPOSITORY:latest"', self.script)
+
+    def test_checks_come_before_the_push_and_credentials_are_never_handled(self):
+        push = self.script.index("--push")
+        for check in ("pytest -q", "npm test", "npm run build", "validate_project.py", "/api/health"):
+            self.assertLess(self.script.index(check), push, check)
+        self.assertLess(self.script.index("docker_logged_in"), self.script.index("git fetch"))
+        self.assertNotIn("--password", self.script)
+        self.assertNotIn("git push", self.script)
