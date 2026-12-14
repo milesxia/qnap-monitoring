@@ -60,3 +60,17 @@ async def diagnostics(request: Request, user=Depends(require_role("operator"))):
     import asyncio
     from app.services.system_diagnostics import collect
     return await asyncio.to_thread(collect)
+
+
+def update_checker(request: Request):
+    from app.services.update_check import UpdateChecker
+    checker = getattr(request.app.state, "update_checker", None)
+    if checker is None:
+        checker = request.app.state.update_checker = UpdateChecker(settings.version)
+    return checker
+
+
+@router.get("/update-check")
+def update_check(request: Request, refresh: bool = False, user=Depends(require_role("admin"))):
+    """Whether Docker Hub has a newer image; administrators only."""
+    return update_checker(request).status(refresh=refresh)

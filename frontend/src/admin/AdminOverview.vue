@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { uiLocale } from '../i18n/index.js'
 import { RouterLink } from 'vue-router'
 import { apiGet } from '../lib/api.js'
+import { useSession } from '../lib/session.js'
 import { ADMIN_GROUPS, moduleByKey } from './modules.js'
 
 const REFRESH_MS = 30000
@@ -172,7 +173,21 @@ const headline = computed(() => {
   return `${parts.join('，')}。`
 })
 
+const { hasRole } = useSession()
+const update = ref(null)
+
+// Administrators see when Docker Hub has a newer image; failures stay silent.
+async function checkForUpdate() {
+  if (!hasRole('admin')) return
+  try {
+    update.value = await apiGet('/api/system/update-check')
+  } catch {
+    update.value = null
+  }
+}
+
 onMounted(() => {
+  checkForUpdate()
   load()
   timer = window.setInterval(() => {
     if (document.visibilityState === 'visible') load()
@@ -186,6 +201,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="overview">
+    <div v-if="update?.update_available" class="update-notice" role="status">
+      <strong>有新版本 {{ update.latest }}</strong>
+      <span>当前是 {{ update.current }}。在 Container Station 里把镜像版本改为 {{ update.latest }} 后重新创建容器即可升级，数据目录会保留；升级前建议先在安全中心下载一份加密备份。</span>
+      <a :href="update.tags_url" target="_blank" rel="noopener noreferrer">查看版本列表</a>
+    </div>
     <div class="overview-headline">
       <p aria-live="polite">{{ headline }}</p>
       <div class="overview-meta">
@@ -208,3 +228,9 @@ onBeforeUnmount(() => {
     </section>
   </div>
 </template>
+
+<style>
+.update-notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 16px; padding: 12px 16px; border-left: 3px solid var(--skin-accent); border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--skin-accent) 12%, transparent); font-size: 14px; line-height: 1.6; }
+.update-notice span { flex: 1 1 320px; color: var(--skin-muted); }
+.update-notice a { color: var(--skin-accent); }
+</style>
