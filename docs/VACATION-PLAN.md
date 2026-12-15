@@ -5,6 +5,11 @@
 
 ## 规则
 
+- **一次运行里不中途停下**：一项或一段做完后不结束这次运行，直接接着做下一项，
+  直到清单全部完成或额度用完。被额度打断后，由下一个定时时间点接着做。
+- 网络盘（iMac 上的文件夹）只在每段结束和收尾时写，平时进度存在沙盒的 bundle 里，
+  减少需要确认的操作；写网络盘前先确保已经提交并刷新了 bundle。
+
 - 不发布：Docker Hub 和 GitHub 只由用户回来后在 Codespace 里运行发布包。只在本地提交。
 - Codespace 用不了，所以每段都在本地验证：后端全部测试、前端测试和构建、
   `scripts/ui_fit_check.py`、`scripts/i18n_browser_check.py`（中英文）、用替身 docker 在模拟的
@@ -14,7 +19,7 @@
 - 不留尾巴：每一段在范围内做完整，带测试；不把能做的事写成“后续再做”。
 - 假期里不受“5 小时用量不超过 50%”限制，一直做到额度用完。
 - 每完成一项：提交（作者 `Claude <noreply@anthropic.com>`，两行署名）、刷新
-  `/mnt/user-data/outputs/qm-work-in-progress.bundle`，并存到网络盘
+  `/mnt/user-data/outputs/qm-work-in-progress.bundle`；每段结束时存到网络盘
   `/Volumes/Public/261106ai素材库/claude/QNAP-Monitoring-V11-存档-2026-12-14/`
   （完整历史 bundle、源码快照、继续开发说明、本计划、SHA256SUMS；每段的发布包也放这里）。
   网络盘连不上时，把文件用 SendUserFile 发到对话里，下次再存。
