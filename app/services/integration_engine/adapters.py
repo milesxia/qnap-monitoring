@@ -449,7 +449,8 @@ class QBittorrentAdapter(Adapter):
                               "ratio": x.get("ratio"), "category": x.get("category"), "tags": x.get("tags")} for x in torrents[:200] if isinstance(x, dict)]}
 
     def action(self, instance: dict[str, Any], action: str, payload: dict[str, Any]) -> dict[str, Any]:
-        allowed = {"pause": "stop", "resume": "start", "recheck": "recheck"}
+        # qBittorrent 5 renamed pause/resume to stop/start; 4.x only knows the old names.
+        allowed = {"pause": ("stop", "pause"), "resume": ("start", "resume"), "recheck": ("recheck",), "delete": ("delete",)}
         if action not in allowed:
             return super().action(instance, action, payload)
         hashes = payload.get("hashes")
@@ -462,8 +463,17 @@ class QBittorrentAdapter(Adapter):
                 raise IntegrationError("invalid_hash", "Torrent hash format is invalid", 422)
             clean.append(item)
         cookie = self._login(instance)
-        self._call(instance, "/api/v2/torrents/" + allowed[action], "POST", {"hashes": "|".join(clean)}, cookie)
-        return {"ok": True, "action": action, "affected": len(clean)}
+        form = {"hashes": "|".join(clean)}
+        if action == "delete":
+            form["deleteFiles"] = "true" if payload.get("delete_files") is True else "false"
+        for index, endpoint in enumerate(allowed[action]):
+            try:
+                self._call(instance, "/api/v2/torrents/" + endpoint, "POST", form, cookie)
+                break
+            except IntegrationError as exc:
+                if exc.code != "upstream_http_error" or index == len(allowed[action]) - 1:
+                    raise
+        return {"ok": True, "action": action, "affected": len(clean), "files_deleted": form.get("deleteFiles") == "true"}
 
 
 class TransmissionAdapter(Adapter):
@@ -506,14 +516,17 @@ class TransmissionAdapter(Adapter):
                 "paused_torrent_count": stats.get("pausedTorrentCount", 0), "torrents": safe_json(torrents[:200])}
 
     def action(self, instance: dict[str, Any], action: str, payload: dict[str, Any]) -> dict[str, Any]:
-        methods = {"pause": "torrent-stop", "resume": "torrent-start", "verify": "torrent-verify"}
+        methods = {"pause": "torrent-stop", "resume": "torrent-start", "verify": "torrent-verify", "delete": "torrent-remove"}
         if action not in methods:
             return super().action(instance, action, payload)
         ids = payload.get("ids")
-        if not isinstance(ids, list) or not ids or len(ids) > 50 or any(not isinstance(x, int) or x < 1 for x in ids):
+        if not isinstance(ids, list) or not ids or len(ids) > 50 or any(not isinstance(x, int) or isinstance(x, bool) or x < 1 for x in ids):
             raise IntegrationError("invalid_torrent_ids", "Provide 1 to 50 positive torrent IDs", 422)
-        self._rpc(instance, methods[action], {"ids": ids})
-        return {"ok": True, "action": action, "affected": len(ids)}
+        arguments: dict[str, Any] = {"ids": ids}
+        if action == "delete":
+            arguments["delete-local-data"] = payload.get("delete_files") is True
+        self._rpc(instance, methods[action], arguments)
+        return {"ok": True, "action": action, "affected": len(ids), "files_deleted": arguments.get("delete-local-data", False)}
 
 
 class MoviePilotV3Adapter(Adapter):
@@ -829,6 +842,339 @@ class MinioAdapter(Adapter):
         return {"health": "ok", "metrics": parse_prometheus_metrics(raw, 500)}
 
 
+class EmbyCompatibleAdapter(Adapter):
+    """Servers that speak Emby's API (NextEmby, NovaEmby): what that API offers,
+    without each product's own figures, which have no public interface."""
+    adapter_id = "emby_compatible"
+
+    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
+        key = str(self.creds(instance).get("api_key", "") or self.creds(instance).get("token", ""))
+        headers = {"X-Emby-Token": key} if key else {}
+        base, timeout, tls = self.base(instance), self.timeout(instance), self.tls(instance)
+        try:
+            info = request_json(base, "/System/Info", headers=headers, timeout=timeout, verify_tls=tls) if key else None
+        except IntegrationError as exc:
+            if exc.code != "upstream_http_error":
+                raise
+            info = None
+        authorised = info is not None
+        if info is None:
+            info = request_json(base, "/System/Info/Public", timeout=timeout, verify_tls=tls)
+        result = {"health": "ok", "version": info.get("Version") if isinstance(info, dict) else None,
+                  "server_name": info.get("ServerName") if isinstance(info, dict) else None, "api_key_accepted": authorised}
+        if not authorised:
+            return result
+        for path, name in (("/Sessions", "sessions"), ("/Items/Counts", "counts")):
+            try:
+                value = request_json(base, path, headers=headers, timeout=timeout, verify_tls=tls)
+            except IntegrationError as exc:
+                if exc.code != "upstream_http_error":
+                    raise
+                continue
+            if name == "sessions":
+                sessions = [item for item in bounded_list(value, 100) if isinstance(item, dict)]
+                playing = [{"user": item.get("UserName"), "device": item.get("DeviceName"),
+                            "item": (item.get("NowPlayingItem") or {}).get("Name")} for item in sessions if item.get("NowPlayingItem")]
+                result.update(active_sessions=len(playing), playing=playing, session_count=len(sessions))
+            elif isinstance(value, dict):
+                result["media_total_items"] = sum(item for item in value.values() if isinstance(item, (int, float)))
+                result["media_counts"] = safe_json(value)
+        return result
+
+
+def grpc_web_frame(message: bytes = b"") -> bytes:
+    return b"\x00" + len(message).to_bytes(4, "big") + message
+
+
+def grpc_web_unframe(raw: bytes) -> tuple[bytes, dict[str, str]]:
+    """The first data frame and the trailers of a gRPC-web response."""
+    data, trailers, position = b"", {}, 0
+    while position + 5 <= len(raw):
+        flag, length = raw[position], int.from_bytes(raw[position + 1:position + 5], "big")
+        chunk = raw[position + 5:position + 5 + length]
+        position += 5 + length
+        if flag & 0x80:
+            for line in chunk.decode("utf-8", "replace").split("\r\n"):
+                name, _, value = line.partition(":")
+                if name:
+                    trailers[name.strip().lower()] = value.strip()
+        elif not data:
+            data = chunk
+    return data, trailers
+
+
+def protobuf_fields(raw: bytes) -> dict[int, list[Any]]:
+    """A schema-less protobuf read: field number -> values (ints or bytes)."""
+    fields: dict[int, list[Any]] = {}
+    position = 0
+
+    def varint() -> int:
+        nonlocal position
+        shift = value = 0
+        while position < len(raw):
+            byte = raw[position]
+            position += 1
+            value |= (byte & 0x7F) << shift
+            if not byte & 0x80:
+                return value
+            shift += 7
+            if shift > 63:
+                break
+        raise IntegrationError("invalid_upstream_protobuf", "Upstream returned an invalid protobuf message")
+
+    while position < len(raw):
+        key = varint()
+        number, wire = key >> 3, key & 7
+        if wire == 0:
+            value: Any = varint()
+        elif wire == 2:
+            length = varint()
+            value = raw[position:position + length]
+            position += length
+        elif wire == 1:
+            value, position = int.from_bytes(raw[position:position + 8], "little"), position + 8
+        elif wire == 5:
+            value, position = int.from_bytes(raw[position:position + 4], "little"), position + 4
+        else:
+            raise IntegrationError("invalid_upstream_protobuf", "Upstream returned an invalid protobuf message")
+        fields.setdefault(number, []).append(value)
+    return fields
+
+
+class CloudDrive2Adapter(Adapter):
+    """CloudDrive2 over gRPC-web with an API token (Settings → API tokens).
+    GetAllTasksCount: downloadCount=1, uploadCount=2, clouddriveVersion=3, hasUpdate=5, copyTaskCount=6."""
+    adapter_id = "clouddrive2"
+    SERVICE = "/clouddrive.CloudDriveFileSrv/"
+
+    def _call(self, instance: dict[str, Any], method: str) -> dict[int, list[Any]]:
+        token = str(self.creds(instance).get("token", "") or self.creds(instance).get("api_key", ""))
+        if not token:
+            raise IntegrationError("token_required", "A CloudDrive2 API token is required", 422)
+        headers = {"Content-Type": "application/grpc-web+proto", "Accept": "application/grpc-web+proto",
+                   "X-Grpc-Web": "1", "Authorization": "Bearer " + token}
+        status, response_headers, raw = request_bytes(self.base(instance) + self.SERVICE + method, method="POST", headers=headers,
+                                                      data=grpc_web_frame(), timeout=self.timeout(instance),
+                                                      verify_tls=self.tls(instance), max_bytes=500_000)
+        data, trailers = grpc_web_unframe(raw)
+        grpc_status = trailers.get("grpc-status") or {key.lower(): value for key, value in response_headers.items()}.get("grpc-status", "0")
+        if grpc_status == "16":
+            raise IntegrationError("authentication_failed", "CloudDrive2 did not accept the API token", 401)
+        if grpc_status not in ("0", ""):
+            raise IntegrationError("upstream_rpc_error", "CloudDrive2 returned an error")
+        return protobuf_fields(data)
+
+    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
+        fields = self._call(instance, "GetAllTasksCount")
+
+        def number(index: int) -> int:
+            values = fields.get(index) or [0]
+            return int(values[0]) if isinstance(values[0], int) else 0
+
+        version = (fields.get(3) or [b""])[0]
+        return {"health": "ok", "version": version.decode("utf-8", "replace") if isinstance(version, bytes) else None,
+                "download_count": number(1), "upload_count": number(2), "copy_task_count": number(6),
+                "has_update": bool(number(5))}
+
+
+class NezhaAdapter(Adapter):
+    """Nezha monitoring: V1 (personal access token or user and password) and the V0 API token."""
+    adapter_id = "nezha"
+
+    def _v1_token(self, instance: dict[str, Any]) -> str | None:
+        creds = self.creds(instance)
+        token = str(creds.get("token", "") or creds.get("api_key", ""))
+        if token:
+            return token
+        if creds.get("username") and creds.get("password"):
+            data = request_json(self.base(instance), "/api/v1/login", method="POST",
+                                data={"username": creds["username"], "password": creds["password"]},
+                                timeout=self.timeout(instance), verify_tls=self.tls(instance))
+            token = ((data or {}).get("data") or {}).get("token") if isinstance(data, dict) else None
+            if not token:
+                raise IntegrationError("authentication_failed", "Nezha rejected the user name or password", 401)
+            return str(token)
+        return None
+
+    @staticmethod
+    def _percent(used: Any, total: Any) -> float | None:
+        try:
+            return round(float(used) / float(total) * 100, 1) if total else None
+        except (TypeError, ValueError):
+            return None
+
+    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
+        creds = self.creds(instance)
+        base, timeout, tls = self.base(instance), self.timeout(instance), self.tls(instance)
+        servers: list[dict[str, Any]] = []
+        api = "v1"
+        token = self._v1_token(instance)
+        if not token:
+            raise IntegrationError("credentials_required", "A Nezha token, or a user name and password, is required", 422)
+        try:
+            data = request_json(base, "/api/v1/server", headers={"Authorization": "Bearer " + token}, timeout=timeout, verify_tls=tls)
+            items = (data or {}).get("data") if isinstance(data, dict) else None
+            if isinstance(items, dict):
+                items = items.get("value")
+            if not isinstance(data, dict) or data.get("success") is False or not isinstance(items, list):
+                raise IntegrationError("upstream_http_error", "Not the V1 API")
+            now = time.time()
+            for item in items[:300]:
+                if not isinstance(item, dict):
+                    continue
+                host, state = item.get("host") or {}, item.get("state") or {}
+                last = item.get("last_active")
+                seen = _parse_time(last)
+                servers.append({"name": item.get("name"), "online": bool(seen and now - seen < 120),
+                                "cpu": state.get("cpu"), "memory_percent": self._percent(state.get("mem_used"), host.get("mem_total")),
+                                "disk_percent": self._percent(state.get("disk_used"), host.get("disk_total")),
+                                "net_in_speed": state.get("net_in_speed"), "net_out_speed": state.get("net_out_speed"),
+                                "uptime": state.get("uptime")})
+        except IntegrationError as exc:
+            if exc.code != "upstream_http_error" or creds.get("username"):
+                raise
+            api = "v0"
+            data = request_json(base, "/api/v1/server/details", headers={"Authorization": token}, timeout=timeout, verify_tls=tls)
+            if not isinstance(data, dict) or data.get("code") not in (0, None) or not isinstance(data.get("result"), list):
+                raise IntegrationError("authentication_failed", "Nezha did not accept the token", 401)
+            now = time.time()
+            for item in data["result"][:300]:
+                if not isinstance(item, dict):
+                    continue
+                host, status = item.get("host") or {}, item.get("status") or {}
+                last = item.get("last_active")
+                servers.append({"name": item.get("name"), "online": isinstance(last, (int, float)) and last > 0 and now - last < 120,
+                                "cpu": status.get("CPU"), "memory_percent": self._percent(status.get("MemUsed"), host.get("MemTotal")),
+                                "disk_percent": self._percent(status.get("DiskUsed"), host.get("DiskTotal")),
+                                "net_in_speed": status.get("NetInSpeed"), "net_out_speed": status.get("NetOutSpeed"),
+                                "uptime": status.get("Uptime")})
+        online = [item for item in servers if item["online"]]
+        cpus = [float(item["cpu"]) for item in online if isinstance(item.get("cpu"), (int, float))]
+        return {"health": "ok", "api_version": api, "server_count": len(servers), "online_count": len(online),
+                "offline_count": len(servers) - len(online),
+                "average_cpu": round(sum(cpus) / len(cpus), 1) if cpus else None,
+                "net_in_speed": sum(item.get("net_in_speed") or 0 for item in online if isinstance(item.get("net_in_speed"), (int, float))),
+                "net_out_speed": sum(item.get("net_out_speed") or 0 for item in online if isinstance(item.get("net_out_speed"), (int, float))),
+                "servers": servers[:100]}
+
+
+def _parse_time(value: Any) -> float | None:
+    if isinstance(value, (int, float)):
+        return float(value) if value > 0 else None
+    if isinstance(value, str) and value:
+        from datetime import datetime
+        text = value.strip()
+        match = re.match(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?$", text)
+        if match:
+            try:
+                return datetime.fromisoformat(match.group(1) + (match.group(2) or "+00:00").replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                return None
+    return None
+
+
+class OpenListAdapter(Adapter):
+    """OpenList (and AList v3): version, and the state of each storage for an admin token."""
+    adapter_id = "openlist"
+
+    def _token(self, instance: dict[str, Any]) -> str | None:
+        creds = self.creds(instance)
+        token = str(creds.get("token", "") or creds.get("api_key", ""))
+        if token:
+            return token
+        if creds.get("username") and creds.get("password"):
+            data = request_json(self.base(instance), "/api/auth/login", method="POST",
+                                data={"username": creds["username"], "password": creds["password"]},
+                                timeout=self.timeout(instance), verify_tls=self.tls(instance))
+            token = ((data or {}).get("data") or {}).get("token") if isinstance(data, dict) and data.get("code") == 200 else None
+            if not token:
+                raise IntegrationError("authentication_failed", "OpenList rejected the user name or password", 401)
+            return str(token)
+        return None
+
+    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
+        base, timeout, tls = self.base(instance), self.timeout(instance), self.tls(instance)
+        public = request_json(base, "/api/public/settings", timeout=timeout, verify_tls=tls)
+        settings = (public or {}).get("data") if isinstance(public, dict) else None
+        settings = settings if isinstance(settings, dict) else {}
+        result: dict[str, Any] = {"health": "ok", "version": settings.get("version"), "site_title": settings.get("site_title")}
+        token = self._token(instance)
+        if not token:
+            return result
+        data = request_json(base, "/api/admin/storage/list", headers={"Authorization": token}, timeout=timeout, verify_tls=tls,
+                            query={"page": 1, "per_page": 500})
+        if not isinstance(data, dict) or data.get("code") != 200:
+            raise IntegrationError("authentication_failed", "OpenList did not accept the token (an admin token is needed)", 401)
+        content = ((data.get("data") or {}).get("content") or []) if isinstance(data.get("data"), dict) else []
+        storages = [{"mount_path": item.get("mount_path"), "driver": item.get("driver"), "status": item.get("status"),
+                     "disabled": bool(item.get("disabled"))} for item in content[:500] if isinstance(item, dict)]
+        broken = [item for item in storages if not item["disabled"] and str(item.get("status") or "").lower() not in {"work", "working", ""}]
+        result.update(storage_count=len(storages), storage_error_count=len(broken),
+                      storage_disabled_count=sum(1 for item in storages if item["disabled"]), storages=storages[:100])
+        return result
+
+
+class SynologyDsmAdapter(Adapter):
+    """Synology DSM Web API: system, utilisation and volumes. Accounts with two-step verification cannot sign in."""
+    adapter_id = "synology_dsm"
+    ERRORS = {400: "authentication_failed", 401: "authentication_failed", 402: "authentication_failed",
+              403: "two_factor_required", 404: "two_factor_required", 406: "two_factor_required", 407: "ip_blocked"}
+
+    def _get(self, instance: dict[str, Any], query: dict[str, Any]) -> dict[str, Any]:
+        data = request_json(self.base(instance), "/webapi/entry.cgi", query=query, timeout=self.timeout(instance),
+                            verify_tls=self.tls(instance))
+        if not isinstance(data, dict) or not data.get("success"):
+            code = ((data or {}).get("error") or {}).get("code") if isinstance(data, dict) else None
+            raise IntegrationError(self.ERRORS.get(code, "upstream_api_error"), f"Synology API error {code}", 401 if code in self.ERRORS else 502)
+        return data.get("data") or {}
+
+    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
+        creds = self.creds(instance)
+        if not creds.get("username") or not creds.get("password"):
+            raise IntegrationError("credentials_required", "A DSM user name and password are required", 422)
+        login = self._get(instance, {"api": "SYNO.API.Auth", "version": 6, "method": "login", "account": creds["username"],
+                                     "passwd": creds["password"], "session": "QNAPMonitoring", "format": "sid"})
+        sid = login.get("sid")
+        if not sid:
+            raise IntegrationError("authentication_failed", "DSM did not return a session", 401)
+        try:
+            info = self._get(instance, {"api": "SYNO.Core.System", "version": 1, "method": "info", "_sid": sid})
+            usage = self._get(instance, {"api": "SYNO.Core.System.Utilization", "version": 1, "method": "get", "_sid": sid})
+            try:
+                storage = self._get(instance, {"api": "SYNO.Storage.CGI.Storage", "version": 1, "method": "load_info", "_sid": sid})
+            except IntegrationError:
+                storage = {}
+        finally:
+            try:
+                self._get(instance, {"api": "SYNO.API.Auth", "version": 6, "method": "logout", "session": "QNAPMonitoring", "_sid": sid})
+            except IntegrationError:
+                pass
+        cpu = usage.get("cpu") or {}
+        memory = usage.get("memory") or {}
+        network = next((item for item in usage.get("network") or [] if isinstance(item, dict) and item.get("device") == "total"), {})
+        volumes = []
+        for volume in storage.get("volumes") or []:
+            if not isinstance(volume, dict):
+                continue
+            size = volume.get("size") or {}
+            try:
+                total, used = int(size.get("total")), int(size.get("used"))
+            except (TypeError, ValueError):
+                total = used = 0
+            volumes.append({"id": volume.get("id") or volume.get("vol_path"), "status": volume.get("status"),
+                            "total": total, "used": used, "used_percent": round(used / total * 100, 1) if total else None})
+        total = sum(item["total"] for item in volumes)
+        used = sum(item["used"] for item in volumes)
+        load = [cpu.get(key) for key in ("user_load", "system_load", "other_load") if isinstance(cpu.get(key), (int, float))]
+        return {"health": "ok", "model": info.get("model"), "firmware": info.get("firmware_ver"),
+                "system_temperature": info.get("sys_temp"), "uptime": info.get("up_time"),
+                "cpu_percent": sum(load) if load else None, "memory_percent": memory.get("real_usage"),
+                "download_speed": network.get("rx"), "upload_speed": network.get("tx"),
+                "volume_count": len(volumes), "volume_used_percent": round(used / total * 100, 1) if total else None,
+                "volume_problem_count": sum(1 for item in volumes if str(item.get("status") or "normal").lower() not in {"normal", ""}),
+                "volumes": volumes}
+
+
 ADAPTERS: dict[str, Adapter] = {
     "health": HealthAdapter(), "qnap_local": QnapLocalAdapter(), "qnap_snmp": QnapSnmpAdapter(),
     "qnap_qts_api": QnapQtsApiAdapter(),
@@ -840,4 +1186,6 @@ ADAPTERS: dict[str, Adapter] = {
     "ollama": OllamaAdapter(), "gitea": GiteaAdapter(), "n8n": N8nAdapter(),
     "sabnzbd": SABnzbdAdapter(), "nzbget": NzbgetAdapter(), "paperless": PaperlessAdapter(),
     "jellyseerr": JellyseerrAdapter(), "minio": MinioAdapter(),
+    "emby_compatible": EmbyCompatibleAdapter(), "clouddrive2": CloudDrive2Adapter(), "nezha": NezhaAdapter(),
+    "openlist": OpenListAdapter(), "synology_dsm": SynologyDsmAdapter(),
 }

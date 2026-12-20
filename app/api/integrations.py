@@ -148,6 +148,13 @@ def get_snapshot(instance_id: str, request: Request, user=Depends(require_role("
 @router.post("/instances/{instance_id}/actions/{action}")
 async def perform_action(instance_id: str, action: str, body: ActionInput, request: Request,
                          user=Depends(require_role("operator"))):
+    if action == "delete":
+        # Deleting downloads (and maybe their files) is for administrators, and is recorded.
+        if user.get("role") != "admin":
+            raise HTTPException(403, detail={"code": "admin_required", "message": "Only administrators can delete"})
+        request.app.state.app_db.audit(user, "integration.delete", {"instance_id": instance_id,
+                                                                    "files": body.payload.get("delete_files") is True,
+                                                                    "count": len(body.payload.get("hashes") or body.payload.get("ids") or [])})
     try:
         return await manager(request).perform_action(instance_id, action, body.payload)
     except IntegrationError as exc:

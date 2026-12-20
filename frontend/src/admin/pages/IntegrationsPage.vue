@@ -29,7 +29,20 @@ const ERRORS = {
   snmp_timeout: 'SNMP 无响应，请确认已在 QTS 中开启 SNMP，并检查团体名。', snmp_community_required: '请填写 SNMP 团体名。',
   protected_local_qnap: '本机 NAS 实例是内置的，不能删除。', instance_disabled: '这个实例已停用。',
   local_qnap_metrics_unavailable: '本机硬件数据暂时不可用，请在“系统”页检查采集状态。',
+  two_factor_required: '这个账号开启了两步验证，面板无法登录。请在 DSM 里单独建一个不开两步验证的管理员账号。',
+  ip_blocked: '登录失败次数太多，DSM 暂时封锁了面板的 IP。', upstream_api_error: '服务的接口返回了错误。',
+  upstream_rpc_error: 'CloudDrive2 返回了错误。', invalid_upstream_protobuf: '服务返回的数据无法识别，请确认地址指向 CloudDrive2。',
+  admin_required: '只有管理员可以删除。', invalid_hashes: '任务标识不正确。', invalid_torrent_ids: '任务标识不正确。',
 }
+// Download tasks: qBittorrent states and Transmission status numbers.
+const QB_STATES = {
+  downloading: ['ok', '下载中'], forcedDL: ['ok', '下载中'], metaDL: ['pending', '获取信息'], stalledDL: ['pending', '等待中'], queuedDL: ['pending', '排队中'],
+  uploading: ['ok', '做种中'], forcedUP: ['ok', '做种中'], stalledUP: ['ok', '做种中'], queuedUP: ['pending', '排队中'],
+  pausedDL: ['muted', '已暂停'], stoppedDL: ['muted', '已暂停'], pausedUP: ['muted', '已完成'], stoppedUP: ['muted', '已完成'],
+  checkingDL: ['pending', '校验中'], checkingUP: ['pending', '校验中'], checkingResumeData: ['pending', '校验中'], moving: ['pending', '移动中'],
+  error: ['error', '出错'], missingFiles: ['error', '文件缺失'],
+}
+const TR_STATES = { 0: ['muted', '已暂停'], 1: ['pending', '等待校验'], 2: ['pending', '校验中'], 3: ['pending', '排队中'], 4: ['ok', '下载中'], 5: ['pending', '排队做种'], 6: ['ok', '做种中'] }
 
 const { hasRole } = useSession()
 const isAdmin = computed(() => hasRole('admin'))
@@ -45,6 +58,8 @@ const snapshot = ref(null)
 const picker = reactive({ open: false, query: '', category: '' })
 const form = reactive({ open: false, instance: null, provider: null, name: '', base_url: '', credentials: {}, poll_interval: 60, enabled: true, busy: false, error: '' })
 const discovery = reactive({ items: [], loading: false, loaded: false, error: '' })
+const torrentQuery = ref('')
+const removing = reactive({ open: false, row: null, files: false, busy: false })
 
 const providerById = computed(() => Object.fromEntries(catalog.value.map((item) => [item.id, item])))
 const categories = computed(() => [...new Set(catalog.value.map((item) => item.category))])
@@ -98,6 +113,46 @@ const snapshotRows = computed(() => {
   return provider.fields.filter((field) => !['state', 'observed_at', 'latency_ms'].includes(field.key) && data[field.key] !== undefined)
     .map((field) => ({ label: field.label, value: formatValue(field, data[field.key]) }))
 })
+
+const torrentRows = computed(() => {
+  const provider = current.value?.provider_id
+  const list = snapshot.value?.snapshot?.data?.torrents
+  if (!['qbittorrent', 'transmission'].includes(provider) || !Array.isArray(list)) return []
+  const text = torrentQuery.value.trim().toLowerCase()
+  return list.map((item) => {
+    const qb = provider === 'qbittorrent'
+    const [tone, label] = (qb ? QB_STATES[item.state] : TR_STATES[item.status]) || ['muted', qb ? item.state : String(item.status)]
+    return {
+      key: String(qb ? item.hash : item.id), ref: qb ? item.hash : item.id, name: String(item.name || ''),
+      tone, label, paused: tone === 'muted', progress: Math.round(Number(qb ? item.progress : item.percentDone) * 1000) / 10,
+      down: qb ? item.dlspeed : item.rateDownload, up: qb ? item.upspeed : item.rateUpload,
+    }
+  }).filter((row) => !text || row.name.toLowerCase().includes(text)).slice(0, 100)
+})
+
+async function torrentAction(row, action, extra = {}) {
+  const item = current.value
+  const payload = { ...(item.provider_id === 'qbittorrent' ? { hashes: [row.ref] } : { ids: [row.ref] }), ...extra }
+  await withBusy(item, `torrent:${row.key}`, async () => {
+    try {
+      await apiPost(`/api/integrations/instances/${item.instance_id}/actions/${action}`, { payload })
+      notify(action === 'delete' ? `已删除“${row.name}”` : '已发送，几秒后刷新可以看到变化。')
+    } catch (failure) {
+      notify(`操作失败：${explain(failure.code, failure.message)}`, 'error')
+    }
+  })
+  await refreshInstance(item)
+}
+
+function askRemove(row) {
+  Object.assign(removing, { open: true, row, files: false, busy: false })
+}
+
+async function confirmRemove() {
+  removing.busy = true
+  await torrentAction(removing.row, 'delete', { delete_files: removing.files })
+  Object.assign(removing, { open: false, row: null, busy: false })
+}
 
 async function load() {
   try {
@@ -352,8 +407,35 @@ onMounted(load)
           </dl>
           <p v-else class="admin-empty">还没有采集到数据。测试连接成功后，几十秒内会出现。</p>
         </section>
+        <section v-if="['qbittorrent', 'transmission'].includes(current.provider_id) && snapshot?.snapshot?.data?.torrents" class="drawer-section">
+          <h3>下载任务</h3>
+          <input v-model="torrentQuery" class="admin-input" type="search" placeholder="按名称筛选" aria-label="筛选任务" />
+          <ul class="remote-list torrent-list">
+            <li v-for="row in torrentRows" :key="row.key">
+              <div class="grow">
+                <strong class="torrent-name" translate="no">{{ row.name }}</strong>
+                <span class="cell-sub"><span class="tone-label" :data-tone="row.tone">{{ row.label }}</span> {{ row.progress }}% · ↓ {{ formatBytes(row.down || 0) }}/s · ↑ {{ formatBytes(row.up || 0) }}/s</span>
+              </div>
+              <div v-if="canOperate" class="row-actions">
+                <button type="button" class="admin-button small" :disabled="Boolean(busy[current.instance_id])" @click="torrentAction(row, row.paused ? 'resume' : 'pause')">{{ row.paused ? '继续' : '暂停' }}</button>
+                <button type="button" class="admin-button small" :disabled="Boolean(busy[current.instance_id])" @click="torrentAction(row, current.provider_id === 'qbittorrent' ? 'recheck' : 'verify')">校验</button>
+                <button v-if="isAdmin" type="button" class="admin-button small danger" :disabled="Boolean(busy[current.instance_id])" @click="askRemove(row)">删除</button>
+              </div>
+            </li>
+            <li v-if="!torrentRows.length" class="admin-empty">没有任务。</li>
+          </ul>
+        </section>
       </div>
     </aside>
+
+    <AdminDialog :open="removing.open" title="删除下载任务" @close="removing.open = false">
+      <p>确定删除“<span translate="no">{{ removing.row?.name }}</span>”？</p>
+      <label class="check-row"><input v-model="removing.files" type="checkbox" /> 同时删除已经下载的文件（不能恢复）</label>
+      <div class="admin-actions">
+        <button type="button" class="admin-button" @click="removing.open = false">取消</button>
+        <button type="button" class="admin-button danger" :disabled="removing.busy" @click="confirmRemove">{{ removing.files ? '删除任务和文件' : '只删除任务' }}</button>
+      </div>
+    </AdminDialog>
 
     <AdminDialog :open="picker.open" title="选择要接入的服务" wide @close="picker.open = false">
       <div class="admin-toolbar">
@@ -403,4 +485,7 @@ onMounted(load)
 <style scoped>
 .provider-list { max-height: 420px; overflow-y: auto; }
 .provider-list .chip { margin-left: 4px; }
+.torrent-list { max-height: 460px; margin-top: 8px; overflow-y: auto; }
+.torrent-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check-row { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
 </style>

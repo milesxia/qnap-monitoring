@@ -402,7 +402,10 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
         kind = _str(item.get("type"), "integration.type", 80)
         image_evidence = any(str(card.get("image") or "").casefold().find("moviepilot-v3") >= 0
                              for group in raw_groups for card in (group.get("shortcuts") or []) if isinstance(card, dict))
-        mapping = {"qnap": "qnap_qts_api", "emby": "emby", "transmission": "transmission"}
+        mapping = {"qnap": "qnap_qts_api", "emby": "emby", "transmission": "transmission", "qbittorrent": "qbittorrent",
+                   "jellyfin": "jellyfin", "plex": "plex", "nextemby": "nextemby", "novaemby": "novaemby",
+                   "clouddrive2": "clouddrive2", "clouddrive": "clouddrive2", "cd2": "clouddrive2", "nezha": "nezha",
+                   "openlist": "openlist", "alist": "openlist", "synology": "synology_dsm", "dsm": "synology_dsm"}
         if kind == "moviepilot" and image_evidence:
             mapping[kind] = "moviepilot_v3"
         credential_fields = [key for key in ("username", "password", "apiKey", "token", "secret") if item.get(key) not in (None, "")]
