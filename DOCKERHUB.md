@@ -6,7 +6,8 @@
 
 | 标签 | 说明 |
 |---|---|
-| `11.0.0-alpha.6`、`latest` | V11 第六个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.7`、`latest` | V11 第七个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.6` | V11 第六个预发布版 |
 | `11.0.0-alpha.5` | V11 第五个预发布版 |
 | `11.0.0-alpha.4` | V11 第四个预发布版 |
 | `11.0.0-alpha.3` | V11 第三个预发布版 |
@@ -17,7 +18,16 @@
 
 源码、英文说明和完整版本记录：<https://github.com/milesxia/qnap-monitoring>
 
-## 11.0.0-alpha.6 新内容
+## 11.0.0-alpha.7 新内容
+
+第二轮迭代：先重新评估 alpha.6，再修改。
+
+- **提示都是中文了**：Docker、Compose、节点、集成、导入、备份等地方的 707 句英文提示和错误信息改成中文；英文界面仍显示英文。
+- **采集器互不影响**：一个采集器出问题（比如团体名里有双引号、端口被占）不再让其他五个一起停；团体名、主机名带引号也能用。
+- **更稳**：定时清理改成分批进行，不会长时间占住数据库。
+- **镜像**：再去掉 Python 里用不到的 ensurepip 和 pydoc_data。
+
+## 11.0.0-alpha.6 内容
 
 这一版按对 alpha.5 的完整评估修改，方向是修缺陷、好用、变小、稳定。
 
@@ -83,7 +93,7 @@
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:11.0.0-alpha.6
+    image: milesxia/qnap-monitoring:11.0.0-alpha.7
     container_name: qnap-monitoring
     restart: unless-stopped
     # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged
@@ -143,21 +153,21 @@ services:
 
 带完整中英双语注释的版本见 GitHub 仓库里的 [`docker-compose.yml`](https://github.com/milesxia/qnap-monitoring/blob/main/docker-compose.yml)。
 
-## 从 11.0.0-alpha.5 升级
+## 从 11.0.0-alpha.5 或 alpha.6 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.6`，重新创建容器即可，不用改挂载和环境变量。采集端口 9273–9278 现在只在容器内部监听；如果你用 host 网络并从外部读取这些端口，加上 `QNAP_EXPORTER_BIND: 0.0.0.0`。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.7`，重新创建容器即可，不用改挂载和环境变量。采集端口 9273–9278 现在只在容器内部监听；如果你用 host 网络并从外部读取这些端口，加上 `QNAP_EXPORTER_BIND: 0.0.0.0`。
 
 ## 从 11.0.0-alpha.4 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.6`，重新创建容器即可，不用改挂载和环境变量。远程节点想看 CPU 使用率和容器的 CPU/内存，把 Agent 更新到 1.1.0（旧版 Agent 仍能用，只是少这两项）。同一个 Telegram 机器人如果还被 Docker-Panel 用来收消息，面板里会显示“另一个程序正在用这个机器人接收消息”，二选一即可。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.7`，重新创建容器即可，不用改挂载和环境变量。远程节点想看 CPU 使用率和容器的 CPU/内存，把 Agent 更新到 1.1.0（旧版 Agent 仍能用，只是少这两项）。同一个 Telegram 机器人如果还被 Docker-Panel 用来收消息，面板里会显示“另一个程序正在用这个机器人接收消息”，二选一即可。
 
 ## 从 11.0.0-alpha.3 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.6`，重新创建容器即可，不用改挂载和环境变量。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.7`，重新创建容器即可，不用改挂载和环境变量。
 
 ## 从 11.0.0-alpha.1 或 alpha.2 升级
 
-1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.6`。
+1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.7`。
 2. 要在面板里编辑 Compose 项目，在 `volumes` 里加上这两行（必须按原路径挂载）：
    ```yaml
    - /share/Container:/share/Container
@@ -170,7 +180,7 @@ services:
 
 1. 先在旧版里备份 `/share/Container/qnap-monitoring` 文件夹。
 2. 在 Container Station 里编辑应用程序：
-   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.6`；
+   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.7`；
    - `volumes` 里加上 `- /var/run/docker.sock:/var/run/docker.sock`；
    - `volumes` 里加上上面示例中的两行 Compose 目录挂载；
    - `environment` 里加上 `QNAP_DOCKER_ENABLED`、`QNAP_DOCKER_MUTATIONS_ENABLED`、`QNAP_REMOTE_MUTATIONS_ENABLED`、`QNAP_COMPOSE_ROOTS`、`QNAP_UPDATE_CHECK` 五项（值见上面）。

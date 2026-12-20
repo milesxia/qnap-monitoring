@@ -1,5 +1,14 @@
 # Changelog / 版本记录
 
+## 11.0.0-alpha.7
+
+The second iteration: a fresh evaluation of alpha.6 first (docs/EVALUATION.md, second round), then the fixes. / 第二轮迭代：先重新评估 alpha.6，再修改。
+
+- Messages are in Chinese: 707 English sentences the panel showed in the Chinese interface (errors from Docker, Compose, nodes, integrations, imports, backups and more) are now written in Chinese; the English interface still shows English through the translation catalogue. / 后端的提示和错误信息改成中文（707 句），英文界面仍是英文。
+- One exporter's trouble no longer stops the others: since alpha.6 all six share one process, and a configuration that could not be read (a quote in `SNMP_COMMUNITY` was enough) or a taken port ended all of them. Each now starts on its own and is retried; quotes and backslashes in the community string and host name work. / 一个采集器出问题不再拖垮其他五个；团体名、主机名带引号也能用。
+- The hourly clean-up deletes in batches so other writes never wait long. / 清理改成分批，不会长时间占住数据库。
+- The image drops Python's ensurepip and pydoc_data, which nothing uses. / 镜像去掉用不到的 ensurepip 和 pydoc_data。
+
 ## 11.0.0-alpha.6
 
 Built from a full evaluation of alpha.5 (docs/EVALUATION.md): defects, usability, image size and stability. / 按 alpha.5 的完整评估（docs/EVALUATION.md）修改：缺陷、易用性、镜像大小、稳定性。

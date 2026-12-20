@@ -6,7 +6,7 @@ A self-hosted dashboard for QNAP NAS in one container: live hardware monitoring,
 
 > This is a community project and is not affiliated with or endorsed by QNAP Systems, Inc. QNAP, QTS and QuTS hero are trademarks of QNAP Systems, Inc.
 
-Current version: **11.0.0-alpha.6** (pre-release). Image: `milesxia/qnap-monitoring:11.0.0-alpha.6` (also `latest`), for linux/amd64 and linux/arm64.
+Current version: **11.0.0-alpha.7** (pre-release). Image: `milesxia/qnap-monitoring:11.0.0-alpha.7` (also `latest`), for linux/amd64 and linux/arm64.
 
 ## What it does
 
@@ -73,7 +73,7 @@ More in [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
 
 ## Upgrading
 
-Change the image version in Container Station and recreate the container; the data folder is kept and migrated automatically. Download an encrypted backup first. Coming from V10, add the Docker socket mount and the new settings from [`docker-compose.yml`](docker-compose.yml) to your application. Coming from 11.0.0-alpha.3, alpha.4 or alpha.5, only the image version changes; update remote Agents to 1.1.0 for CPU usage and container CPU/memory. Since alpha.6 the exporter ports 9273–9278 listen inside the container only; set `QNAP_EXPORTER_BIND=0.0.0.0` if you read them from outside with host networking. If a reverse proxy forbids framing, the admin Home settings page says so and opens the same settings on the home page. Coming from 11.0.0-alpha.1 or alpha.2, add the two Compose folder mounts from `docker-compose.yml` (same path inside and outside) and update `QNAP_COMPOSE_ROOTS` to edit Compose projects in the panel. See [CHANGELOG.md](CHANGELOG.md).
+Change the image version in Container Station and recreate the container; the data folder is kept and migrated automatically. Download an encrypted backup first. Coming from V10, add the Docker socket mount and the new settings from [`docker-compose.yml`](docker-compose.yml) to your application. Coming from 11.0.0-alpha.3 to alpha.6, only the image version changes; update remote Agents to 1.1.0 for CPU usage and container CPU/memory. Since alpha.6 the exporter ports 9273–9278 listen inside the container only; set `QNAP_EXPORTER_BIND=0.0.0.0` if you read them from outside with host networking. If a reverse proxy forbids framing, the admin Home settings page says so and opens the same settings on the home page. Coming from 11.0.0-alpha.1 or alpha.2, add the two Compose folder mounts from `docker-compose.yml` (same path inside and outside) and update `QNAP_COMPOSE_ROOTS` to edit Compose projects in the panel. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Development
 
