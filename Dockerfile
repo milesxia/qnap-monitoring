@@ -83,6 +83,7 @@ COPY exporters/qnap-process-exporter/qnap-process-exporter.py /usr/local/bin/
 COPY exporters/qnap-pcie-exporter/telegraf.conf /etc/qnap-monitoring/qnap-pcie-exporter.conf
 COPY exporters/qnap-pcie-exporter/qnap-pcie-collect.sh /usr/local/bin/
 COPY exporters/qnap-fan-exporter/qnap-fan-exporter.py /usr/local/bin/
+COPY exporters/qnap-python-exporters.py /usr/local/bin/
 
 # Use the slim Telegraf only if it loads every collector configuration.
 RUN --mount=type=bind,from=telegraf,source=/usr/bin,target=/opt/telegraf-official \

@@ -1,6 +1,5 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import * as echarts from 'echarts'
 import MetricVisual from './components/MetricVisual.vue'
 import MobilePerformanceVisual from './components/MobilePerformanceVisual.vue'
 import MySessions from './components/MySessions.vue'
@@ -1095,7 +1094,30 @@ async function loadHistoryDashboard() {
   }
 }
 
+// The chart library is about 600 KB; it is fetched the first time a chart is on screen.
+let echarts = null
+let echartsLoading = null
+
+function loadCharts() {
+  if (!echartsLoading) {
+    echartsLoading = import('./lib/echarts.js').then((module) => {
+      echarts = module.default
+      nextTick(() => {
+        if (page.value === 'home') renderRealtimeCharts()
+        if (page.value === 'history') renderHistoryCharts()
+      })
+    }).catch(() => {
+      echartsLoading = null
+    })
+  }
+  return echartsLoading
+}
+
 function ensureChart(key, el) {
+  if (!echarts) {
+    if (el) loadCharts()
+    return null
+  }
   if (!el) return null
   const current = charts[key]
   if (current && current.getDom?.() !== el) {
