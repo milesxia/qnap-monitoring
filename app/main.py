@@ -270,6 +270,8 @@ from app.services.remote_nodes.runtime import install_remote_nodes
 app.include_router(remote_nodes_api.router)
 app.include_router(remote_audit_router)
 install_remote_nodes(app, settings)
+from app.api import auto_cards as auto_cards_api
+auto_cards_api.install(app, settings)
 
 # SPA fallback stays last: GET /{path:path} matches every path, so any API
 # GET route registered after it (remote nodes, agent job polling, audit

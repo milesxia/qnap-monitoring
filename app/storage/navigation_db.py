@@ -19,6 +19,25 @@ MAX_ICON_REF = 512
 MAX_URL = 2048
 
 
+_REMOTE_NODE_PROVIDER = None
+
+
+def register_remote_nodes(provider) -> None:
+    """Let container cards belong to registered remote nodes (SSH or Agent).
+    ``provider`` returns the set of known remote node ids."""
+    global _REMOTE_NODE_PROVIDER
+    _REMOTE_NODE_PROVIDER = provider
+
+
+def _known_remote_node(node_id: str) -> bool:
+    if _REMOTE_NODE_PROVIDER is None:
+        return False
+    try:
+        return node_id in set(_REMOTE_NODE_PROVIDER())
+    except Exception:
+        return False
+
+
 class NavigationError(Exception):
     def __init__(self, code: str, message: str, status_code: int = 400, details: dict[str, Any] | None = None):
         super().__init__(message)
@@ -425,8 +444,8 @@ class NavigationStore:
             raise NavigationError("invalid_container_id", "Custom cards cannot reference a Docker container", 422)
         title = _bounded_text(payload.get("title"), "title", MAX_TITLE, required=True)
         node_id = _bounded_text(payload.get("node_id", "local"), "node_id", 64, required=True)
-        if node_id != "local":
-            raise NavigationError("unsupported_navigation_node", "Only the local Docker node is available until Agent node support is enabled", 422)
+        if node_id != "local" and not _known_remote_node(node_id):
+            raise NavigationError("unsupported_navigation_node", "The node is not a registered remote node", 422)
         group_id = _bounded_text(payload.get("group_id"), "group_id", 64)
         icon_ref = _safe_icon_ref(payload.get("icon_ref"))
         internal_url = validate_http_url(payload.get("internal_url"), "internal_url")
@@ -465,6 +484,21 @@ class NavigationStore:
                 conn.commit()
         except sqlite3.IntegrityError as exc:
             raise NavigationError("container_card_exists", "A navigation card already exists for this container and node", 409) from exc
+        return self.get_card(card_id)
+
+    def rebind_container(self, card_id: str, container_id: str) -> dict[str, Any]:
+        """Point a container card at the re-created container with the same name."""
+        if not re.fullmatch(r"[a-fA-F0-9]{12,64}", container_id or ""):
+            raise NavigationError("invalid_container_id", "container_id must be a 12-64 character Docker ID", 422)
+        with self._lock, self._connection() as conn:
+            row = conn.execute("SELECT node_id FROM navigation_cards WHERE card_id=? AND card_type='container'", (card_id,)).fetchone()
+            if row is None:
+                raise NavigationError("card_not_found", "Navigation card was not found", 404)
+            clash = conn.execute("SELECT 1 FROM navigation_cards WHERE node_id=? AND container_id=? AND card_type='container' AND card_id<>?",
+                                 (row["node_id"], container_id.lower(), card_id)).fetchone()
+            if clash:
+                raise NavigationError("container_card_exists", "Another card already uses this container", 409)
+            conn.execute("UPDATE navigation_cards SET container_id=?, updated_at=MAX(updated_at+1, ?) WHERE card_id=?", (container_id.lower(), _now(), card_id))
         return self.get_card(card_id)
 
     def update_card(self, card_id: str, changes: dict[str, Any], expected_updated_at: int | None = None) -> dict[str, Any]:

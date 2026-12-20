@@ -170,7 +170,7 @@ class NavigationReconciliation:
     def list_candidates(self, *, lifecycle_state: str | None = None, presence_state: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
         return self.discovery_store.list_candidates(lifecycle_state=lifecycle_state, presence_state=presence_state, limit=limit)
 
-    def accept(self, candidate_id: str, changes: dict[str, Any] | None = None) -> dict[str, Any]:
+    def accept(self, candidate_id: str, changes: dict[str, Any] | None = None, *, auto: bool = False) -> dict[str, Any]:
         candidate = self.discovery_store.get_candidate(candidate_id)
         if candidate["lifecycle_state"] == "accepted" and candidate.get("card_id"):
             try:
@@ -206,7 +206,7 @@ class NavigationReconciliation:
             "manual_lock": manual_lock,
             "hidden": bool(supplied.get("hidden", candidate["hidden_by_label"])),
             "sort_order": supplied.get("sort_order", 0),
-            "settings": {"discovery": {"source": "docker_labels", "fingerprint": candidate["fingerprint"]}},
+            "settings": {"discovery": {"source": "auto" if auto else "docker_labels", "fingerprint": candidate["fingerprint"]}},
         }
         try:
             card = self.navigation_store.create_card(payload)

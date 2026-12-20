@@ -84,6 +84,9 @@ def desktop(request: Request, user=Depends(current_user)):
     # Cards in a hidden group are hidden with it.
     cards = [card for card in store.list_cards(False)
              if card_visible_to(card, user) and (not card.get("group_id") or card["group_id"] in shown)]
+    from app.services import protected_containers
+    if not protected_containers.is_admin(user):
+        cards = protected_containers.filter_cards(cards, request.app.state.app_db, getattr(request.app.state, "docker_engine", None))
     return {"groups": groups, "cards": cards, "live": _live(request, cards, user)}
 
 

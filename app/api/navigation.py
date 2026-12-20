@@ -91,10 +91,7 @@ def _visible_cards(request: Request, user: dict[str, Any], cards: list[dict[str,
     cards = [card for card in cards if card_visible_to(card, user)]
     if protected_containers.is_admin(user):
         return cards
-    hidden = protected_containers.protected_ids(request.app.state.app_db, getattr(request.app.state, "docker_engine", None))
-    if not hidden:
-        return cards
-    return [card for card in cards if not (card.get("container_id") and protected_containers.id_protected(card["container_id"], hidden))]
+    return protected_containers.filter_cards(cards, request.app.state.app_db, getattr(request.app.state, "docker_engine", None))
 
 
 def _normalize_access(values: dict[str, Any]) -> dict[str, Any]:

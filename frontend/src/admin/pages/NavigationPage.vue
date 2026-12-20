@@ -7,6 +7,7 @@ import { iconUrl, onIconError } from '../../lib/icons.js'
 import { ROLE_NAMES, useSession } from '../../lib/session.js'
 import { notify } from '../../lib/toast.js'
 import AdminDialog from '../components/AdminDialog.vue'
+import AutoCardsPanel from '../components/AutoCardsPanel.vue'
 import IconPicker from '../components/IconPicker.vue'
 import ImportDrawer from '../components/ImportDrawer.vue'
 
@@ -296,7 +297,7 @@ onMounted(load)
     <template v-if="tab === 'cards'">
       <p v-if="error" class="admin-error">{{ error }}</p>
       <p v-if="isAdmin" class="admin-hint">可以按用户限制卡片：例如让孩子只看到影音类服务。管理员始终能看到全部卡片；展示屏只显示对所有人可见的卡片和明确允许其绑定账号的卡片。</p>
-      <p v-if="loaded && !sections.length && !error" class="admin-empty">{{ isAdmin ? '还没有导航卡片。可以手动新建，也可以从“从容器发现”里一键添加。' : '还没有导航卡片。' }}</p>
+      <p v-if="loaded && !sections.length && !error" class="admin-empty">{{ isAdmin ? '还没有导航卡片。可以手动新建，或者在“从容器发现”里打开自动容器卡片。' : '还没有导航卡片。' }}</p>
       <section v-for="(section, groupIndex) in sections" :key="section.group.group_id" class="ledger-group">
         <div class="group-head">
           <h2>{{ section.group.name }} <span class="seg-count">{{ section.cards.length }}</span> <span v-if="!section.group.visibility" class="chip">已隐藏</span></h2>
@@ -317,6 +318,9 @@ onMounted(load)
               <span v-if="card.hidden" class="chip">已隐藏</span>
               <span v-if="accessLabel(card)" class="chip">{{ accessLabel(card) }}</span>
               <span v-if="card.card_type === 'container'" class="chip">来自容器</span>
+              <span v-else-if="card.settings?.container" class="chip">已关联容器</span>
+              <span v-if="card.node_id && card.node_id !== 'local'" class="chip">远程节点</span>
+              <span v-if="card.settings?.auto?.removed" class="chip warn">容器已不在</span>
               <span v-if="card.internal_url" class="cell-sub mono">内网 {{ card.internal_url }}</span>
               <span v-if="card.external_url" class="cell-sub mono">外网 {{ card.external_url }}</span>
               <span v-if="!card.internal_url && !card.external_url" class="cell-sub">没有设置访问地址</span>
@@ -335,12 +339,13 @@ onMounted(load)
     </template>
 
     <template v-else>
+      <AutoCardsPanel v-if="isAdmin" @scanned="load(); loadCandidates()" />
       <div class="admin-toolbar">
         <div class="admin-segmented" role="group" aria-label="候选状态">
           <button v-for="key in ['pending', 'accepted', 'ignored', 'all']" :key="key" type="button" :aria-pressed="discovery.filter === key" @click="discovery.filter = key; loadCandidates()">{{ key === 'all' ? '全部' : LIFECYCLE[key][1] }}</button>
         </div>
       </div>
-      <p class="admin-hint">扫描本机 Docker 容器，把还没有导航卡片的服务列在这里。给容器加上标签 qnap.monitoring.url、qnap.monitoring.title、qnap.monitoring.group，可以自动带出地址、名称和分组。</p>
+      <p class="admin-hint">本机容器的发现记录：自动建卡片打开时，有端口的容器会自动变成“已添加”；没有端口的留在这里，可以手动添加。给容器加上标签 qnap.monitoring.url、qnap.monitoring.title、qnap.monitoring.group，可以自动带出地址、名称和分组。</p>
       <p v-if="discovery.note" class="admin-hint">{{ discovery.note }}</p>
       <p v-if="discovery.error" class="admin-error">{{ discovery.error }}</p>
       <ul class="remote-list nav-list">

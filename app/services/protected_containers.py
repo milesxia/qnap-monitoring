@@ -104,6 +104,25 @@ def hidden_for(user: dict[str, Any], container_id: str, app_db: Any, engine: Any
     return id_protected(container_id, protected_ids(app_db, engine))
 
 
+def filter_cards(cards: list[dict[str, Any]], app_db: Any, engine: Any) -> list[dict[str, Any]]:
+    """Drop cards of protected containers: by local container id, or by the
+    container name recorded on cards linked automatically (remote nodes too)."""
+    protected = _name_set(app_db)
+    if not protected:
+        return cards
+    ids = protected_ids(app_db, engine)
+    kept = []
+    for card in cards:
+        linked = (card.get("settings") or {}).get("container") if isinstance(card.get("settings"), dict) else None
+        name = str((linked or {}).get("name") or "").casefold()
+        if name and name in protected:
+            continue
+        if card.get("container_id") and (card.get("node_id") or "local") == "local" and id_protected(card["container_id"], ids):
+            continue
+        kept.append(card)
+    return kept
+
+
 def invalidate() -> None:
     global _ids_cache
     with _lock:
