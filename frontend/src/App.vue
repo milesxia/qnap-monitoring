@@ -127,6 +127,8 @@ const darkSkin = ref('classic')
 // The home settings open as a drawer over the live home page. The admin's
 // 首页设置 page shows the same drawer by framing "/?embed=home-settings".
 const embedSettings = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embed') === 'home-settings'
+// "/?open=settings" opens the drawer normally: the admin page links here when its frame stays blank.
+const openSettingsOnLoad = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('open') === 'settings'
 const settingsOpen = ref(false)
 const DEFAULT_HERO = { slogan: true, time: true, date: true, seconds: false, search: true }
 const homeInfo = reactive({
@@ -731,7 +733,7 @@ async function bootstrap() {
     reloadTheme()
     await loadAppearance()
     loadHomeInfo()
-    if (embedSettings) openSettings('appearance')
+    if (embedSettings || (openSettingsOnLoad && !data.user?.display)) openSettings('appearance')
     await refreshAll()
   } catch {
     user.value = null
@@ -749,7 +751,7 @@ async function login() {
     reloadTheme()
     await loadAppearance()
     loadHomeInfo()
-    if (embedSettings) openSettings('appearance')
+    if (embedSettings || (openSettingsOnLoad && !data.user?.display)) openSettings('appearance')
     await refreshAll()
   } catch (error) {
     loginError.value = error.message

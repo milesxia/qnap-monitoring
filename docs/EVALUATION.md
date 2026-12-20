@@ -106,9 +106,10 @@ alpha.6 先做 S1（去掉 Telegraf）这种改动最大的，原因是第二轮
 
 ### U3 “首页设置”在反向代理禁止嵌入时一片空白
 
-- 证据：`frontend/src/admin/pages/HomeSettingsPage.vue` 第 9 行整页就是 `<iframe src="/?embed=home-settings">`。面板自己发的是 `X-Frame-Options: SAMEORIGIN`，没问题；但反向代理如果统一加 `DENY`，这一页就是空白，没有任何说明（alpha.4 时记下的事项）。
-- 怎么改：加载后检查框架里有没有面板页面；5 秒内没有，就显示说明和“在首页打开设置”按钮（直接打开首页并展开设置抽屉）。
-- 验证：浏览器检查：正常时显示框架；人为让框架加载失败时显示说明和按钮，按钮能打开首页的设置抽屉。
+- 证据：`frontend/src/admin/pages/HomeSettingsPage.vue` 第 9 行整页就是 `<iframe src="/?embed=home-settings">`，被禁止嵌入时没有任何说明（alpha.4 时记下的事项）。
+- 实施时实测（Chromium，拦截响应改响应头）：代理只加 `X-Frame-Options: DENY` 时，框架照样显示，因为面板自己发了 `Content-Security-Policy: frame-ancestors 'self'`，浏览器以它为准；代理改写成 `frame-ancestors 'none'` 时才会空白。alpha.4 记下的情况比实际严重。
+- 怎么改：加载后检查框架里有没有面板；没有就隐藏空白框架，显示原因和“在首页打开设置”按钮（打开 `/?open=settings`，首页直接展开同一个设置抽屉，带关闭按钮）。
+- 验证：浏览器检查三种情况：正常显示框架；只加 DENY 仍正常；`frame-ancestors 'none'` 时显示说明，按钮打开首页的设置抽屉，没有页面错误。
 
 ## 镜像大小
 
