@@ -29,7 +29,7 @@ class VersionTests(unittest.TestCase):
             self.assertIsNone(parse_version(junk))
 
     def test_newest_respects_the_release_channel(self):
-        tags = ["latest", "10.0.0-alpha.2", "11.0.0-alpha.1", "11.0.0-alpha.5", "11.0.0-beta.1", "garbage"]
+        tags = ["latest", "10.0.0-alpha.2", "11.0.0-alpha.1", "11.0.0-alpha.6", "11.0.0-beta.1", "garbage"]
         self.assertEqual(newest(tags, "11.0.0-alpha.1"), "11.0.0-beta.1")
         self.assertIsNone(newest(["11.0.0-alpha.1", "latest"], "11.0.0-alpha.1"))
         self.assertIsNone(newest(["11.1.0-alpha.1"], "11.0.0"), "stable installs ignore pre-releases")

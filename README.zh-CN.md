@@ -6,7 +6,7 @@
 
 > 这是社区项目，与威联通（QNAP Systems, Inc.）没有隶属或背书关系。QNAP、QTS、QuTS hero 是 QNAP Systems, Inc. 的商标。
 
-当前版本：**11.0.0-alpha.5**（预发布版）。镜像 `milesxia/qnap-monitoring:11.0.0-alpha.5`（同时有 `latest`），支持 linux/amd64 和 linux/arm64。
+当前版本：**11.0.0-alpha.6**（预发布版）。镜像 `milesxia/qnap-monitoring:11.0.0-alpha.6`（同时有 `latest`），支持 linux/amd64 和 linux/arm64。
 
 ## 功能
 
@@ -108,7 +108,7 @@
 
 从 V10 升级时，还需要把 [`docker-compose.yml`](docker-compose.yml) 里新增的两部分加到你的应用程序里：Docker socket 挂载，以及新的环境变量。
 
-从 11.0.0-alpha.3 或 alpha.4 升级只需改镜像版本；远程节点想看 CPU 使用率和容器 CPU/内存，把 Agent 更新到 1.1.0。如果反向代理强制加了 `X-Frame-Options: DENY`，后台“首页设置”页面会空白，用首页齿轮打开同一个设置即可。
+从 11.0.0-alpha.3、alpha.4 或 alpha.5 升级只需改镜像版本；远程节点想看 CPU 使用率和容器 CPU/内存，把 Agent 更新到 1.1.0。alpha.6 起采集端口 9273–9278 只在容器内部监听，如果用 host 网络从外部读取，设 `QNAP_EXPORTER_BIND=0.0.0.0`。反向代理禁止嵌入时，后台“首页设置”会说明原因，并可在首页打开同一个设置。
 
 从 11.0.0-alpha.1 或 alpha.2 升级时，要在面板里编辑 Compose 项目，还需要加上 `docker-compose.yml` 里的两行 Compose 目录挂载（`/share/Container` 和 Container Station 的应用目录，按原路径挂载），并更新 `QNAP_COMPOSE_ROOTS`。版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 

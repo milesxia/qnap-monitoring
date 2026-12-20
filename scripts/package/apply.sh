@@ -4,8 +4,8 @@
 # branch and version tag to GitHub and moves main forward (fast-forward only).
 set -uo pipefail
 
-PACKAGE="qm-v11.0.0-alpha.5-release"
-VERSION="11.0.0-alpha.5"
+PACKAGE="qm-v11.0.0-alpha.6-release"
+VERSION="11.0.0-alpha.6"
 REPOSITORY="milesxia/qnap-monitoring"
 PUBLISH=1
 GITHUB=1

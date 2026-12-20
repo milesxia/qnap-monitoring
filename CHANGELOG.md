@@ -1,5 +1,19 @@
 # Changelog / 版本记录
 
+## 11.0.0-alpha.6
+
+Built from a full evaluation of alpha.5 (docs/EVALUATION.md): defects, usability, image size and stability. / 按 alpha.5 的完整评估（docs/EVALUATION.md）修改：缺陷、易用性、镜像大小、稳定性。
+
+- Telegraf is gone from the image. It was the largest layer of the published image (83.7 of 146.8 MB compressed) and ran as three processes, yet only read a few SNMP values and tables, ran five shell scripts and served the results. The same configuration files now run in the shared Python exporter process with Telegraf's naming rules, so metric names, labels and history stay the same; all six exporters use one process (28.6 MB measured) and listen on 127.0.0.1 only (`QNAP_EXPORTER_BIND=0.0.0.0` opens them again). / 镜像里不再有 Telegraf（已发布镜像的 57%）；同样的配置改由 Python 运行，指标名、标签和历史不变；六个采集端口一个进程，只听本机。
+- Also removed from the image: bash, curl, pciutils, procps, util-linux and pip, none of which anything called; the health check uses Python. / 另外去掉了没用到的 bash、curl、pciutils、procps、util-linux 和 pip。
+- Background work no longer stops for good after one database error (integration polling, the remote node monitor that drives Agent offline detection, credential reminders and the notification sender); the notification sender logs its failures and the channels page shows them. / 后台任务遇到一次数据库错误不再永久停止；通知发送出错会记日志并在通知页显示。
+- Records that only ever grew are pruned hourly: audit log, notification deliveries, schedule and update runs (180 days), container identity history (200 per card) and the security audit (365 days, still verifiable: the chain records where it was cut). / 只增不删的记录按时清理，安全审计删除后仍可校验。
+- A fresh install no longer starts with four database copies; each migration keeps its newest two. / 全新安装不再生成 4 个数据库备份，每种迁移备份只留最新 2 个。
+- Exporters that keep failing at start are retried instead of given up after 20 tries. The release script checks all six exporter ports in the trial container. / 采集程序反复启动失败时一直重试；发布脚本检查六个采集端口。
+- Clearer messages: with Docker switched off the admin pages explain it once instead of showing an English error and "no containers"; the dashboard's collector status says what is wrong in a sentence (the raw error is in the hover text). / Docker 没开时只解释一次；采集器出错用中文说明。
+- On phones every admin button, tab and the language switch is at least 40px tall. / 手机上按钮至少 40 像素高。
+- The admin Home settings page explains a blank preview (a reverse proxy forbidding framing) and offers the same settings on the home page. / 后台首页设置被禁止嵌入时会说明原因并提供“在首页打开设置”。
+
 ## 11.0.0-alpha.5
 
 - Cards show the state of their container (running, unhealthy, paused, stopped, gone) with CPU and memory, for this NAS and for SSH and Agent nodes; sampling only runs while someone has the home page open. / 卡片显示容器状态点和 CPU、内存（本机和远程节点），只在有人打开首页时采样。
