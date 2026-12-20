@@ -179,8 +179,8 @@ alpha.3 起镜像有两处变化，还没发布过：加了 Docker Compose 程�
 
 ### ST4 采集程序连续失败后永远停止
 
-- 证据：`config/supervisord.conf` 每个程序 `startretries=20`，`startsecs` 用默认的 1 秒。程序每次启动 1 秒内就退出（例如端口被占），重试 20 次后进入 FATAL 状态，之后没有任何东西会再启动它。
-- 怎么改：`startsecs=5`，`startretries` 改成足够大（supervisord 每次重试的等待会逐次加长，不会刷屏）；面板的采集器状态显示“采集程序反复启动失败”。
+- 证据：`config/supervisord.conf` 每个程序 `startsecs=2`、`startretries=20`。程序每次启动 2 秒内就退出（例如端口被占、宿主机目录暂时没挂好），重试 20 次（前后约 3.5 分钟）后进入 FATAL 状态，之后没有任何东西会再启动它。
+- 怎么改：`startsecs=5`，`startretries=1000`（supervisord 每次重试的等待逐次加 1 秒，1000 次约覆盖 6 天，不会刷屏）；面板首页的采集器状态会显示“采集程序没有运行”（见 B3）。
 - 验证：配置测试；本地用 supervisord 跑一个立刻退出的程序，确认一直在重试而不是 FATAL。
 
 ### ST5 采集端口监听所有网卡

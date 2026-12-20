@@ -130,6 +130,8 @@ const loaded = ref(false)
 const error = ref('')
 const testing = ref({})
 const listening = ref({})
+const sender = ref({})
+const senderFailing = computed(() => sender.value.last_error && Date.now() / 1000 - sender.value.last_error_at < 1800)
 const LISTEN_ERRORS = { conflict: '另一个程序正在用这个机器人接收消息', unauthorized: 'Bot Token 无效', timeout: '连不上 Telegram', network_error: '连不上 Telegram' }
 
 function callbackUrl(item) {
@@ -147,7 +149,9 @@ function listenState(item) {
 async function loadListening() {
   if (!isAdmin.value) return
   try {
-    listening.value = (await apiGet('/api/notifications/interactive-status'))?.telegram || {}
+    const status = await apiGet('/api/notifications/interactive-status')
+    listening.value = status?.telegram || {}
+    sender.value = status?.sender || {}
   } catch {
     listening.value = {}
   }
@@ -372,6 +376,7 @@ onMounted(loadChannels)
 
     <template v-if="tab === 'channels'">
       <p v-if="error" class="admin-error">{{ error }}</p>
+      <p v-if="isAdmin && senderFailing" class="admin-error">通知发送程序最近出错（{{ sender.failures }} 次），通知可能没有发出去。错误：<span translate="no">{{ sender.last_error }}</span></p>
       <div class="admin-table-wrap">
         <table class="admin-table">
           <thead><tr><th>名称</th><th>类型</th><th>状态</th><th class="hide-narrow">更新于</th><th><span class="sr-only">操作</span></th></tr></thead>

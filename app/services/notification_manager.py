@@ -5,6 +5,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import re
 import socket
 import time
@@ -16,6 +17,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from app.services.loop_guard import LoopGuard
 from app.storage.notification_store import NotificationStore
 
 EVENT_TYPES = {
@@ -53,6 +55,8 @@ class NotificationManager:
         self.key_path = self.data_dir / "notifications.key"
         self.fernet = Fernet(self._load_key())
         self._worker_task = None
+        self.worker_seconds = 15
+        self.loop_guard = LoopGuard(logging.getLogger("qnap.notifications"), "Notification sending")
 
     def ensure_worker(self):
         if self._worker_task is None or self._worker_task.done():
@@ -68,9 +72,9 @@ class NotificationManager:
                 await self.dispatch_pending(50)
             except asyncio.CancelledError:
                 raise
-            except Exception:
-                pass
-            await asyncio.sleep(15)
+            except Exception as exc:
+                self.loop_guard.failed(exc)
+            await asyncio.sleep(self.worker_seconds)
 
     def _load_key(self):
         if self.key_path.is_symlink():

@@ -18,6 +18,7 @@ from .ssh import SSHConnection, probe_host_key, safe_container_id, safe_project_
 from .keys import SSHKeyVault
 from .metrics import HOST_ARGV, RETENTION_SECONDS, HostSampler, parse_df, parse_proc, raw_from_agent, summary
 from .store import RemoteNodeError, RemoteNodeStore
+from app.services.loop_guard import LoopGuard
 
 LOG = logging.getLogger("qnap.remote.nodes")
 # How long an Agent secret is used before reminders start (0 = never); set in the Nodes page.
@@ -40,6 +41,8 @@ class RemoteNodeManager:
         self._stop = asyncio.Event()
         self.sampler = HostSampler()
         self._housekeeping_at = 0
+        self.monitor_seconds = 30
+        self.loop_guard = LoopGuard(LOG, "Remote node monitor")
 
     async def start(self):
         if self._worker is None or self._worker.done():
@@ -56,29 +59,38 @@ class RemoteNodeManager:
                 pass
             self._worker = None
 
+    def _monitor_once(self, now: int) -> None:
+        for node in self.store.list_nodes():
+            if node["transport"] == "agent" and node["enabled"] and not node["revoked_at"]:
+                if now - int(node["last_seen_at"] or 0) > 120 and node.get("last_error_code") != "agent_heartbeat_timeout":
+                    self.store.set_status(node["node_id"], "offline", "agent_heartbeat_timeout")
+                    self.audit(actor="system:agent-monitor", role="system", action="agent.offline",
+                               target=node["node_id"], result="offline", detail={"node_id": node["node_id"]})
+                    self.notify("agent.offline", {"name": node["name"], "message": "Agent 超过 2 分钟没有心跳，已标记为离线。"})
+        if now - self._housekeeping_at >= 3600:
+            self._housekeeping_at = now
+            try:
+                self.store.prune_metrics(now - RETENTION_SECONDS)
+                self._check_credential_age()
+            except Exception:
+                LOG.exception("Remote node housekeeping failed")
+
     async def _heartbeat_monitor_loop(self):
         while not self._stop.is_set():
             try:
-                await asyncio.wait_for(self._stop.wait(), timeout=30)
+                await asyncio.wait_for(self._stop.wait(), timeout=self.monitor_seconds)
+                continue
             except asyncio.TimeoutError:
-                now = int(time.time())
-                for node in self.store.list_nodes():
-                    if node["transport"] == "agent" and node["enabled"] and not node["revoked_at"]:
-                        if now - int(node["last_seen_at"] or 0) > 120 and node.get("last_error_code") != "agent_heartbeat_timeout":
-                            self.store.set_status(node["node_id"], "offline", "agent_heartbeat_timeout")
-                            self.audit(actor="system:agent-monitor", role="system", action="agent.offline",
-                                       target=node["node_id"], result="offline", detail={"node_id": node["node_id"]})
-                            self.notify("agent.offline", {"name": node["name"], "message": "Agent 超过 2 分钟没有心跳，已标记为离线。"})
-                service = getattr(getattr(self.app, "state", None), "notification_manager", None)
-                if service is not None:
-                    service.ensure_worker()
-                if now - self._housekeeping_at >= 3600:
-                    self._housekeeping_at = now
-                    try:
-                        self.store.prune_metrics(now - RETENTION_SECONDS)
-                        self._check_credential_age()
-                    except Exception:
-                        LOG.exception("Remote node housekeeping failed")
+                pass
+            # One failed round (a locked database, say) must not end the monitor for good:
+            # it also drives Agent offline detection, credential reminders and the notifier.
+            try:
+                await asyncio.to_thread(self._monitor_once, int(time.time()))
+            except Exception as exc:
+                self.loop_guard.failed(exc)
+            service = getattr(getattr(self.app, "state", None), "notification_manager", None)
+            if service is not None:
+                service.ensure_worker()
 
     @staticmethod
     def _validate_roots(values: list[str] | None, default: list[str]) -> list[str]:

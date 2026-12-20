@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 import re
 import time
 import uuid
@@ -14,6 +15,7 @@ from app.services.integration_engine.http import safe_json
 from app.services.integration_engine.catalog import PROVIDER_BY_ID, catalog_public, get_provider
 from app.services.integration_engine.security import IntegrationSecurityError, validate_base_url
 from app.services.integration_engine.store import IntegrationStore
+from app.services.loop_guard import LoopGuard
 
 
 EventCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
@@ -30,6 +32,8 @@ class IntegrationManager:
         self._locks: dict[str, asyncio.Lock] = {}
         self._poll_semaphore = asyncio.Semaphore(8)
         self._qnap_local = QnapLocalAdapter()
+        self.poll_tick = 5.0
+        self.loop_guard = LoopGuard(logging.getLogger("qnap.integrations"), "Integration polling")
 
     async def start(self) -> None:
         self.ensure_local_qnap_instance()
@@ -299,26 +303,31 @@ class IntegrationManager:
                 # One integration's failure never stops other integrations.
                 return
 
+    def _due_instances(self, now: int) -> list[str]:
+        due: list[str] = []
+        for item in self.store.list_instances(enabled_only=True):
+            visible = self.store.has_visible_viewer(str(item["instance_id"]), now)
+            if not visible and not item.get("poll_when_hidden"):
+                continue
+            state = self.store.get_snapshot(str(item["instance_id"])) or {}
+            last_attempt = int(state.get("last_attempt_at") or 0)
+            if now - last_attempt >= int(item.get("poll_interval") or 60):
+                due.append(str(item["instance_id"]))
+        return due
+
     async def _poll_loop(self) -> None:
         while not self._stop.is_set():
-            now = int(time.time())
-            due: list[str] = []
+            # One failed round (a locked database, say) must not end polling for good.
             try:
-                instances = self.store.list_instances(enabled_only=True)
-            except Exception:
-                instances = []
-            for item in instances:
-                visible = self.store.has_visible_viewer(str(item["instance_id"]), now)
-                if not visible and not item.get("poll_when_hidden"):
-                    continue
-                state = self.store.get_snapshot(str(item["instance_id"])) or {}
-                last_attempt = int(state.get("last_attempt_at") or 0)
-                if now - last_attempt >= int(item.get("poll_interval") or 60):
-                    due.append(str(item["instance_id"]))
-            if due:
-                await asyncio.gather(*(self._poll_one(instance_id) for instance_id in due), return_exceptions=True)
+                due = await asyncio.to_thread(self._due_instances, int(time.time()))
+                if due:
+                    await asyncio.gather(*(self._poll_one(instance_id) for instance_id in due), return_exceptions=True)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.loop_guard.failed(exc)
             try:
-                await asyncio.wait_for(self._stop.wait(), timeout=5.0)
+                await asyncio.wait_for(self._stop.wait(), timeout=self.poll_tick)
             except asyncio.TimeoutError:
                 pass
 

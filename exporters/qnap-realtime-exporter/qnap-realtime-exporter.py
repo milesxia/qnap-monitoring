@@ -10,6 +10,8 @@ SYS_ROOT = os.environ.get("QNAP_REALTIME_SYS_ROOT", "/host-sys")
 CONFIG_ROOT = os.environ.get("QNAP_REALTIME_CONFIG_ROOT", "/host-etc-config")
 HOSTNAME = os.environ.get("QNAP_HOSTNAME", "QNAP-NAS")
 PORT = int(os.environ.get("QNAP_REALTIME_EXPORTER_PORT", "9277"))
+# Only the panel in the same container reads this; QNAP_EXPORTER_BIND=0.0.0.0 opens it to the network.
+BIND = os.environ.get("QNAP_EXPORTER_BIND", "127.0.0.1")
 EXPORTER_VERSION = os.environ.get("QNAP_REALTIME_EXPORTER_VERSION", "8.16")
 SAMPLE_WINDOW_SECONDS = max(0.2, min(2.0, float(os.environ.get("QNAP_REALTIME_SAMPLE_SECONDS", "1"))))
 
@@ -659,7 +661,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     print(f"QNAP realtime exporter v{EXPORTER_VERSION} listening on :{PORT}; proc={PROC_ROOT}; sys={SYS_ROOT}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
 
 
 if __name__ == "__main__":

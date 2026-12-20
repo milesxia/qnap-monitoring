@@ -12,6 +12,8 @@ PASSWD_CANDIDATES = [
 ]
 HOSTNAME = os.environ.get("QNAP_HOSTNAME", "QNAP-NAS")
 PORT = int(os.environ.get("QNAP_PROCESS_EXPORTER_PORT", "9276"))
+# Only the panel in the same container reads this; QNAP_EXPORTER_BIND=0.0.0.0 opens it to the network.
+BIND = os.environ.get("QNAP_EXPORTER_BIND", "127.0.0.1")
 INTERVAL = max(10, int(os.environ.get("QNAP_PROCESS_SAMPLE_INTERVAL", "60")))
 TOP_N = min(30, max(5, int(os.environ.get("QNAP_PROCESS_TOP_N", "8"))))
 COMMAND_LIMIT = min(300, max(80, int(os.environ.get("QNAP_PROCESS_COMMAND_LIMIT", "100"))))
@@ -315,7 +317,7 @@ def main():
         f"QNAP process exporter listening on :{PORT}; proc={PROC_ROOT}; interval={INTERVAL}s; top={TOP_N}",
         flush=True,
     )
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
 
 
 if __name__ == "__main__":

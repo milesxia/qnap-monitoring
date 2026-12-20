@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOSTNAME = os.environ.get("QNAP_HOSTNAME", "qnap")
 PORT = int(os.environ.get("QNAP_FAN_EXPORTER_PORT", "9278"))
+# Only the panel in the same container reads this; QNAP_EXPORTER_BIND=0.0.0.0 opens it to the network.
+BIND = os.environ.get("QNAP_EXPORTER_BIND", "127.0.0.1")
 SYS_ROOT = os.environ.get("QNAP_FAN_SYS_ROOT", "/host-sys")
 HOST_ROOT = os.environ.get("QNAP_FAN_HOST_ROOT", "/host-proc/1/root")
 SNMP_URL = os.environ.get("QNAP_SNMP_METRICS_URL", "http://qnap-exporter:9273/metrics")
@@ -609,7 +611,7 @@ def main():
         f"system=SNMP; cpu=QNAP-HAL; pcie=PCIe-hwmon; host_root={HOST_ROOT}",
         flush=True,
     )
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
 
 
 if __name__ == "__main__":

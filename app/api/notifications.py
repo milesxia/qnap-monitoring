@@ -142,7 +142,10 @@ def _chat_control(request: Request):
 def interactive_status(request: Request, user=Depends(require_role("admin"))):
     """Whether each Telegram channel with buttons is listening, and why not."""
     bots = getattr(request.app.state, "telegram_bots", None)
-    return {"telegram": dict(bots.status) if bots is not None else {}}
+    service = getattr(request.app.state, "notification_manager", None)
+    guard = getattr(service, "loop_guard", None)
+    return {"telegram": dict(bots.status) if bots is not None else {},
+            "sender": guard.status() if guard is not None else {"failures": 0, "last_error": "", "last_error_at": 0}}
 
 
 def _wecom_channel(request: Request, channel_id: str):

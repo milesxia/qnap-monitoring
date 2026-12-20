@@ -1100,6 +1100,7 @@
 "6ce97ab6": "Diagnosis only checks network reachability and the service type; it never tries to sign in. The panel never changes any QTS settings.",
 "6d2e37f7": "Delete task and files",
 "6d3d8440": ", no port published",
+"6d3f28de": "The notification sender failed recently ({0} times); notifications may not have gone out. Error:",
 "6d45647c": "A Sun-Panel configuration marker was recognised, but its configuration structure version is not supported yet.",
 "6d6c5d6a": "Delete image {0}?",
 "6da366a8": "Started",
