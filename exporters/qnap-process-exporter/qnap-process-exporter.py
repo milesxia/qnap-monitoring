@@ -314,7 +314,7 @@ def main():
     thread = threading.Thread(target=sampler, name="qnap-process-sampler", daemon=True)
     thread.start()
     print(
-        f"QNAP process exporter listening on :{PORT}; proc={PROC_ROOT}; interval={INTERVAL}s; top={TOP_N}",
+        f"QNAP process exporter listening on {BIND}:{PORT}; proc={PROC_ROOT}; interval={INTERVAL}s; top={TOP_N}",
         flush=True,
     )
     ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()

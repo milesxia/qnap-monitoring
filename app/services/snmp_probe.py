@@ -1,6 +1,6 @@
 """A minimal SNMPv2c GET, used only to tell whether the NAS answers SNMP queries.
 
-The V10 collectors read temperatures and fans through SNMP (telegraf, using
+The collectors read temperatures and fans through SNMP (the metrics exporter,
 NAS_IP and SNMP_COMMUNITY). This probe asks the same agent for sysDescr so the
 panel can explain why those readings are missing. A wrong community string is
 silently dropped by the agent, so it looks exactly like SNMP being disabled.

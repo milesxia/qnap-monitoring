@@ -33,22 +33,33 @@ class ExporterMergeTests(unittest.TestCase):
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("COPY exporters/qnap-python-exporters.py /usr/local/bin/", dockerfile)
 
-    def test_all_three_answer_from_one_process(self):
+    def test_every_exporter_answers_from_one_process(self):
+        # alpha.6: the SNMP, host and PCIe exporters (formerly Telegraf) run in the same process.
         with tempfile.TemporaryDirectory() as tmp:
             for path in ("exporters/qnap-realtime-exporter/qnap-realtime-exporter.py", "exporters/qnap-process-exporter/qnap-process-exporter.py",
-                         "exporters/qnap-fan-exporter/qnap-fan-exporter.py", "exporters/qnap-python-exporters.py"):
+                         "exporters/qnap-fan-exporter/qnap-fan-exporter.py", "exporters/qnap-metrics-exporter/qnap-metrics-exporter.py",
+                         "exporters/qnap-python-exporters.py"):
                 (Path(tmp) / Path(path).name).write_bytes((ROOT / path).read_bytes())
             ports = {"QNAP_REALTIME_EXPORTER_PORT": free_port(), "QNAP_PROCESS_EXPORTER_PORT": free_port(), "QNAP_FAN_EXPORTER_PORT": free_port()}
-            env = {**os.environ, **{key: str(value) for key, value in ports.items()},
+            configs = {}
+            for key, rel, default in (("QNAP_SNMP_EXPORTER_CONFIG", "exporters/qnap-exporter/telegraf.conf", ":9273"),
+                                      ("QNAP_HOST_EXPORTER_CONFIG", "exporters/qnap-host-exporter/telegraf.conf", ":9274"),
+                                      ("QNAP_PCIE_EXPORTER_CONFIG", "exporters/qnap-pcie-exporter/telegraf.conf", ":9275")):
+                port = free_port()
+                target = Path(tmp) / f"{key}.conf"
+                target.write_text((ROOT / rel).read_text(encoding="utf-8").replace(f'listen = "{default}"', f'listen = ":{port}"'), encoding="utf-8")
+                configs[key] = str(target)
+                ports[key] = port
+            env = {**os.environ, **{key: str(value) for key, value in ports.items() if key.endswith("_PORT")}, **configs,
                    "QNAP_REALTIME_PROC_ROOT": "/proc", "QNAP_REALTIME_SYS_ROOT": "/sys", "QNAP_PROCESS_PROC_ROOT": "/proc",
-                   "QNAP_FAN_SYS_ROOT": "/sys", "QNAP_FAN_HOST_ROOT": tmp,
-                   "QNAP_SNMP_METRICS_URL": "http://127.0.0.1:1/metrics", "QNAP_PCIE_METRICS_URL": "http://127.0.0.1:1/metrics"}
+                   "QNAP_FAN_SYS_ROOT": "/sys", "QNAP_FAN_HOST_ROOT": tmp, "NAS_IP": "127.0.0.1", "SNMP_COMMUNITY": "public",
+                   "QNAP_HOSTNAME": "test", "QNAP_SNMP_METRICS_URL": "http://127.0.0.1:1/metrics", "QNAP_PCIE_METRICS_URL": "http://127.0.0.1:1/metrics"}
             process = subprocess.Popen([sys.executable, str(Path(tmp) / "qnap-python-exporters.py")], env=env,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 answered = {}
                 deadline = time.time() + 15
-                while time.time() < deadline and len(answered) < 3:
+                while time.time() < deadline and len(answered) < len(ports):
                     for key, port in ports.items():
                         if key in answered:
                             continue

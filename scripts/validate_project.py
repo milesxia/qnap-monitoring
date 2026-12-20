@@ -100,8 +100,9 @@ if f"ARG APP_VERSION={version}" not in (ROOT / "Dockerfile").read_text(encoding=
 for rel in ["Dockerfile", "config/supervisord.conf", "docker-compose.yml"]:
     path = ROOT / rel
     if path.exists():
-        # Telegraf's own prometheus_client output is how the collectors publish
-        # metrics; only the removed Grafana / Prometheus servers are legacy.
+        # The prometheus_client output (Telegraf's format, served by the metrics
+        # exporter) is how collectors publish; only the removed Grafana /
+        # Prometheus servers are legacy.
         text = path.read_text(encoding="utf-8").lower().replace("prometheus_client", "")
         if "grafana" in text or "prometheus" in text:
             errors.append(f"legacy runtime reference found in {rel}")
@@ -117,9 +118,12 @@ for required in (
     if required not in dockerfile:
         errors.append(f"V8.17 host-exporter config path regression: missing `{required}`")
 
-host_entrypoint = ROOT / "exporters/qnap-host-exporter/qnap-host-entrypoint.sh"
-if host_entrypoint.exists() and "/etc/telegraf/telegraf.conf" not in host_entrypoint.read_text(encoding="utf-8"):
-    errors.append("qnap-host-entrypoint.sh no longer uses the V8.17 Telegraf config path")
+metrics_exporter = ROOT / "exporters/qnap-metrics-exporter/qnap-metrics-exporter.py"
+if metrics_exporter.exists() and "/etc/telegraf/telegraf.conf" not in metrics_exporter.read_text(encoding="utf-8"):
+    errors.append("qnap-metrics-exporter.py no longer reads the V8.17 host-exporter config path")
+refresh_disks = ROOT / "exporters/qnap-host-exporter/qnap-refresh-disks.sh"
+if refresh_disks.exists() and "/etc/telegraf/qnap-disk-once.conf" not in refresh_disks.read_text(encoding="utf-8"):
+    errors.append("qnap-refresh-disks.sh no longer reads the V8.17 disk inventory config path")
 
 manager_path = ROOT / "app/collectors/manager.py"
 if manager_path.exists():

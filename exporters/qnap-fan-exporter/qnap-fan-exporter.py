@@ -607,7 +607,7 @@ def main():
     thread = threading.Thread(target=refresh_loop, name="qnap-fan-refresh", daemon=True)
     thread.start()
     print(
-        f"QNAP fan exporter listening on :{PORT}; refresh={REFRESH_SECONDS}s; "
+        f"QNAP fan exporter listening on {BIND}:{PORT}; refresh={REFRESH_SECONDS}s; "
         f"system=SNMP; cpu=QNAP-HAL; pcie=PCIe-hwmon; host_root={HOST_ROOT}",
         flush=True,
     )

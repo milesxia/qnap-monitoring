@@ -660,7 +660,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    print(f"QNAP realtime exporter v{EXPORTER_VERSION} listening on :{PORT}; proc={PROC_ROOT}; sys={SYS_ROOT}", flush=True)
+    print(f"QNAP realtime exporter v{EXPORTER_VERSION} listening on {BIND}:{PORT}; proc={PROC_ROOT}; sys={SYS_ROOT}", flush=True)
     ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
 
 

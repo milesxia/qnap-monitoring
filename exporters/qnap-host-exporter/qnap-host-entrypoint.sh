@@ -48,4 +48,7 @@ rm -rf \
   done
 ) &
 
-exec telegraf --config /etc/telegraf/telegraf.conf
+# The host metrics on port 9274 are served by qnap-metrics-exporter (in the shared
+# Python exporter process) from /etc/telegraf/telegraf.conf; this script only keeps
+# the two refresh loops running.
+wait

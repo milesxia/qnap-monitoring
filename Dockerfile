@@ -1,7 +1,4 @@
 # syntax=docker/dockerfile:1
-ARG TELEGRAF_VERSION=1.39.2-alpine
-ARG TELEGRAF_SOURCE_VERSION=1.39.2
-ARG GO_VERSION=1.26-alpine
 ARG COMPOSE_VERSION=v5.8.1
 ARG NODE_VERSION=22-alpine
 ARG PYTHON_VERSION=3.13-alpine
@@ -15,27 +12,6 @@ COPY frontend/public ./public
 COPY frontend/src ./src
 RUN npm ci --no-audit --no-fund \
     && npm run build
-
-FROM telegraf:${TELEGRAF_VERSION} AS telegraf
-
-# A Telegraf with only the plugins the collectors use. The official build carries
-# hundreds of plugins and is the largest part of the image. Cross-compiled on the
-# build machine (no emulation). If anything goes wrong here, the image falls back
-# to the official binary below, so the build never fails because of this stage.
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS telegraf-build
-ARG TELEGRAF_SOURCE_VERSION
-ARG TARGETOS
-ARG TARGETARCH
-ENV TELEGRAF_TAGS=custom,inputs.snmp,inputs.exec,outputs.prometheus_client,outputs.file,parsers.influx,serializers.influx
-RUN apk add --no-cache git \
-    && mkdir -p /out \
-    && if git clone --quiet --depth 1 --branch "v${TELEGRAF_SOURCE_VERSION}" https://github.com/influxdata/telegraf.git /src \
-         && cd /src \
-         && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -tags "${TELEGRAF_TAGS}" \
-              -ldflags "-s -w -X github.com/influxdata/telegraf/internal.Version=${TELEGRAF_SOURCE_VERSION}" \
-              -o /out/telegraf ./cmd/telegraf; \
-       then echo "custom Telegraf built" > /out/build.log; \
-       else rm -f /out/telegraf; echo "custom Telegraf build failed; using the official binary" > /out/build.log; fi
 
 # Docker Compose (standalone binary) for Compose project actions.
 FROM docker/compose-bin:${COMPOSE_VERSION} AS compose
@@ -72,9 +48,9 @@ RUN pip install --no-cache-dir -r /app/requirements.txt supervisor==4.3.0
 COPY app /app/app
 COPY --from=frontend-build /src/dist /app/frontend
 
+# The exporters still use Telegraf's configuration format and the V8.17 file
+# locations; qnap-metrics-exporter.py runs them (Telegraf itself is not in the image).
 COPY exporters/qnap-exporter/telegraf.conf /etc/qnap-monitoring/qnap-exporter.conf
-# qnap-host-exporter keeps the exact V8.17 config locations because its
-# entrypoint and disk refresh scripts intentionally reference /etc/telegraf.
 COPY exporters/qnap-host-exporter/telegraf.conf /etc/telegraf/telegraf.conf
 COPY exporters/qnap-host-exporter/qnap-disk-once.conf /etc/telegraf/qnap-disk-once.conf
 COPY exporters/qnap-host-exporter/*.sh /usr/local/bin/
@@ -83,23 +59,8 @@ COPY exporters/qnap-process-exporter/qnap-process-exporter.py /usr/local/bin/
 COPY exporters/qnap-pcie-exporter/telegraf.conf /etc/qnap-monitoring/qnap-pcie-exporter.conf
 COPY exporters/qnap-pcie-exporter/qnap-pcie-collect.sh /usr/local/bin/
 COPY exporters/qnap-fan-exporter/qnap-fan-exporter.py /usr/local/bin/
+COPY exporters/qnap-metrics-exporter/qnap-metrics-exporter.py /usr/local/bin/
 COPY exporters/qnap-python-exporters.py /usr/local/bin/
-
-# Use the slim Telegraf only if it loads every collector configuration.
-RUN --mount=type=bind,from=telegraf,source=/usr/bin,target=/opt/telegraf-official \
-    --mount=type=bind,from=telegraf-build,source=/out,target=/opt/telegraf-custom \
-    variant=official; \
-    if [ -x /opt/telegraf-custom/telegraf ]; then \
-      variant=custom; \
-      for conf in /etc/qnap-monitoring/qnap-exporter.conf /etc/telegraf/telegraf.conf /etc/telegraf/qnap-disk-once.conf /etc/qnap-monitoring/qnap-pcie-exporter.conf; do \
-        NAS_IP=127.0.0.1 SNMP_COMMUNITY=public QNAP_HOSTNAME=check \
-          /opt/telegraf-custom/telegraf config check --strict-env-handling --config "$conf" >/dev/null 2>&1 || variant=official; \
-      done; \
-    fi; \
-    if [ "$variant" = custom ]; then cp /opt/telegraf-custom/telegraf /usr/local/bin/telegraf; \
-    else cp /opt/telegraf-official/telegraf /usr/local/bin/telegraf; fi; \
-    echo "$variant" > /etc/qnap-monitoring/telegraf-variant; \
-    /usr/local/bin/telegraf --version
 
 COPY config/supervisord.conf /etc/supervisord.conf
 COPY scripts/container-entrypoint.sh /usr/local/bin/container-entrypoint.sh

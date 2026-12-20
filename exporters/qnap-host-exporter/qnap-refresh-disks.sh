@@ -50,9 +50,9 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# --once guarantees an immediate SNMP gather instead of waiting for a
-# 24-hour plugin interval. Logs go to stderr; line protocol goes to stdout.
-if ! telegraf --once --config /etc/telegraf/qnap-disk-once.conf > "${RAW_FILE}"; then
+# One immediate SNMP read (same configuration format Telegraf used). Logs go to
+# stderr; line protocol goes to stdout.
+if ! python3 /usr/local/bin/qnap-metrics-exporter.py --once /etc/telegraf/qnap-disk-once.conf > "${RAW_FILE}"; then
   echo "Disk inventory SNMP collection failed" >&2
   exit 1
 fi

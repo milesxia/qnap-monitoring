@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Runs the realtime, process and fan exporters in one Python process.
+"""Runs every exporter in one Python process.
 
-Each exporter still listens on its own port and keeps its own module state;
-sharing one interpreter saves the memory of two more. If any of them stops,
-the whole process exits so supervisord restarts all three together.
+The realtime, process and fan exporters, and the SNMP, host and PCIe exporters
+that used to be three Telegraf processes (qnap-metrics-exporter). Each still
+listens on its own port and keeps its own module state; sharing one
+interpreter saves the memory of the others. If any of them stops, the whole
+process exits so supervisord restarts them together.
 """
 import importlib.util
 import os
@@ -13,7 +15,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-EXPORTERS = ("qnap-realtime-exporter", "qnap-process-exporter", "qnap-fan-exporter")
+EXPORTERS = ("qnap-realtime-exporter", "qnap-process-exporter", "qnap-fan-exporter", "qnap-metrics-exporter")
 
 
 def load(name):
