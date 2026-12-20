@@ -62,6 +62,10 @@ def normalize_appearance_preferences(raw: dict[str, Any]) -> dict[str, Any]:
         "density": density,
         "layout": layout,
         "homeSplit": raw.get("homeSplit") if raw.get("homeSplit") in _ALLOWED_HOME_SPLITS else "50",
+        # Home layout: monitoring and cards side by side ("row") or stacked ("column"),
+        # and whether the two sides trade places.
+        "homeDirection": raw.get("homeDirection") if raw.get("homeDirection") in {"row", "column"} else "row",
+        "homeSwap": raw.get("homeSwap") is True,
         "dashboardTemplate": dashboard_template[:96],
         "widgetOverrides": _clean_mode_map(raw.get("widgetOverrides"), _ALLOWED_OVERVIEW_MODES),
         "chartOverrides": _clean_mode_map(raw.get("chartOverrides"), _ALLOWED_CHART_MODES),

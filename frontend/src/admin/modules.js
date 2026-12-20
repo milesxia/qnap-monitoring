@@ -8,6 +8,7 @@ export const ADMIN_MODULES = [
   { key: 'images', path: 'images', page: 'docker', section: 'images', title: '镜像', summary: '拉取、删除和清理镜像。' },
   { key: 'networks', path: 'networks', page: 'docker', section: 'resources', title: '网络与数据卷', summary: 'Docker 网络和数据卷。' },
   { key: 'nodes', path: 'nodes', title: '远程节点', summary: '通过 SSH 或 Agent 接入的其他主机、终端和文件。' },
+  { key: 'homesettings', path: 'home-settings', title: '首页设置', summary: '首页的外观、系统看板和导航设置，带实时预览。' },
   { key: 'navigation', path: 'navigation', title: '导航卡片', summary: '首页的服务卡片、分组、访问地址与图标。' },
   { key: 'integrations', path: 'integrations', title: '集成中心', summary: '首页卡片上显示数据的第三方服务。' },
   { key: 'mounts', path: 'mounts', title: '挂载检查', summary: '面板的挂载和每个 Compose 项目能否读写。' },
@@ -24,7 +25,7 @@ export const ADMIN_MODULES = [
 export const ADMIN_GROUPS = [
   { title: '容器管理', items: ['docker', 'compose', 'schedules', 'images', 'networks'] },
   { title: '节点', items: ['nodes'] },
-  { title: '首页内容', items: ['navigation', 'integrations'] },
+  { title: '首页内容', items: ['homesettings', 'navigation', 'integrations'] },
   { title: '配置管理', items: ['mounts', 'proxy', 'dockersettings', 'security'] },
   { title: '消息通知', items: ['notifications'] },
   { title: '账户与系统', items: ['users', 'system', 'logs'] },

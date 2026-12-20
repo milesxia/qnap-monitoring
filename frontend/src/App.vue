@@ -9,6 +9,8 @@ import { localizeChart, uiLocale } from './i18n/index.js'
 import LanguageSwitch from './components/LanguageSwitch.vue'
 const ServiceDesktop = defineAsyncComponent(() => import('./desktop/ServiceDesktop.vue'))
 const ThemeEditor = defineAsyncComponent(() => import('./theme/ThemeEditor.vue'))
+// Navigation settings come from the admin area; loaded only when that tab opens.
+const HomeNavSettings = defineAsyncComponent(() => import('./admin/components/HomeNavSettings.vue'))
 import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_ID, OVERVIEW_VISUAL_OPTIONS, CHART_VISUAL_OPTIONS, thumbStyle } from './dashboardTemplates.js'
 import './dashboardTemplates.css'
 import './dashboardLayouts.css'
@@ -109,6 +111,17 @@ const HOME_SPLITS = [
   { id: '60', name: '6 : 4', description: '\u76d1\u63a7\u66f4\u5bbd' },
 ]
 const homeSplit = ref('50')
+const HOME_DIRECTIONS = [
+  { id: 'row', name: '左右', description: '监控和卡片并排' },
+  { id: 'column', name: '上下', description: '监控在上、卡片在下' },
+]
+const homeDirection = ref('row')
+const homeSwap = ref(false)
+// The home settings open as a drawer over the live home page. The admin's
+// 首页设置 page shows the same drawer by framing "/?embed=home-settings".
+const embedSettings = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embed') === 'home-settings'
+const settingsOpen = ref(false)
+const homeInfo = reactive({ page_title: '', slogan: '', docker_panel_profile: null, applying: false, form: { page_title: '', slogan: '' } })
 const settingsSection = ref('appearance')
 const settingsReturnPage = ref('home')
 const skinMenuOpen = ref(false)
@@ -181,6 +194,8 @@ function appearancePayload() {
     density: density.value,
     layout: layout.value,
     homeSplit: homeSplit.value,
+    homeDirection: homeDirection.value,
+    homeSwap: homeSwap.value,
     dashboardTemplate: dashboardTemplate.value,
     widgetOverrides: { ...(widgetOverrides.value || {}) },
     chartOverrides: { ...(chartOverrides.value || {}) },
@@ -218,6 +233,8 @@ function applyAppearancePayload(saved) {
   density.value = DENSITIES.some(item => item.id === saved?.density) ? saved.density : 'standard'
   layout.value = LAYOUTS.some(item => item.id === saved?.layout) ? saved.layout : 'auto'
   homeSplit.value = HOME_SPLITS.some(item => item.id === saved?.homeSplit) ? saved.homeSplit : '50'
+  homeDirection.value = HOME_DIRECTIONS.some(item => item.id === saved?.homeDirection) ? saved.homeDirection : 'row'
+  homeSwap.value = saved?.homeSwap === true
 }
 
 function updateBrowserThemeColor() {
@@ -379,6 +396,55 @@ function setHomeSplit(next) {
   if (!HOME_SPLITS.some(item => item.id === next)) return
   homeSplit.value = next
   saveAppearance()
+}
+
+function setHomeDirection(next) {
+  if (!HOME_DIRECTIONS.some(item => item.id === next)) return
+  homeDirection.value = next
+  saveAppearance()
+  refreshMountedChartsForAppearance()
+}
+
+function setHomeSwap(value) {
+  homeSwap.value = Boolean(value)
+  saveAppearance()
+}
+
+async function loadHomeInfo() {
+  try {
+    const data = await api('/api/home/settings')
+    homeInfo.page_title = data.page_title || ''
+    homeInfo.slogan = data.slogan || ''
+    homeInfo.docker_panel_profile = data.docker_panel_profile || null
+    homeInfo.form.page_title = homeInfo.page_title
+    homeInfo.form.slogan = homeInfo.slogan
+  } catch {}
+}
+
+async function saveHomeInfo() {
+  try {
+    const data = await api('/api/home/settings', { method: 'PUT', body: JSON.stringify({ page_title: homeInfo.form.page_title, slogan: homeInfo.form.slogan }) })
+    homeInfo.page_title = data.page_title
+    homeInfo.slogan = data.slogan
+    flash('已保存页面标题和标语')
+  } catch (error) {
+    flash(`保存失败：${error.message}`)
+  }
+}
+
+async function applyDockerPanelAppearance() {
+  homeInfo.applying = true
+  try {
+    const data = await api('/api/home/settings/apply-docker-panel', { method: 'POST', body: JSON.stringify({}) })
+    homeInfo.page_title = homeInfo.form.page_title = data.page_title
+    homeInfo.slogan = homeInfo.form.slogan = data.slogan
+    reloadTheme()
+    flash('已应用 Docker-Panel 的外观')
+  } catch (error) {
+    flash(`应用失败：${error.message}`)
+  } finally {
+    homeInfo.applying = false
+  }
 }
 
 async function setLayout(nextLayout) {
@@ -548,15 +614,17 @@ function chartCssVar(name, fallback) {
 
 
 function openSettings(section = 'appearance') {
-  if (page.value !== 'settings') {
-    settingsReturnPage.value = MAIN_PAGES.includes(page.value) ? page.value : 'home'
-  }
   settingsSection.value = section
-  page.value = 'settings'
+  settingsOpen.value = true
+}
+
+function closeSettingsOnEscape(event) {
+  if (event.key === 'Escape' && settingsOpen.value && !document.querySelector('dialog[open]')) closeSettings()
 }
 
 function closeSettings() {
-  page.value = MAIN_PAGES.includes(settingsReturnPage.value) ? settingsReturnPage.value : 'home'
+  if (embedSettings) return
+  settingsOpen.value = false
 }
 
 async function api(path, options = {}) {
@@ -588,6 +656,8 @@ async function bootstrap() {
     if (data.user?.display) page.value = 'home'
     reloadTheme()
     await loadAppearance()
+    loadHomeInfo()
+    if (embedSettings) openSettings('appearance')
     await refreshAll()
   } catch {
     user.value = null
@@ -604,6 +674,8 @@ async function login() {
     loginForm.password = ''
     reloadTheme()
     await loadAppearance()
+    loadHomeInfo()
+    if (embedSettings) openSettings('appearance')
     await refreshAll()
   } catch (error) {
     loginError.value = error.message
@@ -1229,12 +1301,18 @@ function metricLabel(item) {
 function historyHasData(group) { return (group || []).some(row => row.points?.length) }
 
 watch(historyRange, () => { if (page.value === 'history') loadHistoryDashboard() })
+watch(() => [homeInfo.page_title, summary.value?.device_name], ([title, device]) => {
+  if (typeof document !== 'undefined') document.title = title || (device ? `${device} · QNAP Monitoring` : 'QNAP Monitoring')
+})
+watch(settingsOpen, async () => {
+  await nextTick()
+  resizeCharts()
+})
 watch(page, async value => {
   if (MAIN_PAGES.includes(value)) {
     try { window.localStorage.setItem(PAGE_KEY, value) } catch {}
   }
   if (value === 'history') await loadHistoryDashboard()
-  if (value === 'settings' && settingsSection.value === 'users') await loadUsers()
   if (value === 'home' || value === 'history') {
     await refreshMountedChartsForAppearance()
   } else {
@@ -1244,7 +1322,6 @@ watch(page, async value => {
   }
 })
 watch(settingsSection, async value => {
-  if (page.value === 'settings' && value === 'users') await loadUsers()
   await nextTick()
   observeChartElements()
 })
@@ -1256,6 +1333,7 @@ onMounted(async () => {
   observeChartElements()
   timer = window.setInterval(() => { if (user.value && !user.value.must_change_password && !coreRefreshing.value) { refreshSummary(); refreshSystem() } }, 5000)
   window.addEventListener('resize', resizeCharts)
+  window.addEventListener('keydown', closeSettingsOnEscape)
   window.addEventListener('focus', refreshAppearanceFromServer)
   document.addEventListener('visibilitychange', handleAppearanceVisibility)
 })
@@ -1264,6 +1342,7 @@ onBeforeUnmount(() => {
   if (chartResizeFrame) cancelAnimationFrame(chartResizeFrame)
   chartResizeObserver?.disconnect()
   window.removeEventListener('resize', resizeCharts)
+  window.removeEventListener('keydown', closeSettingsOnEscape)
   window.removeEventListener('focus', refreshAppearanceFromServer)
   document.removeEventListener('visibilitychange', handleAppearanceVisibility)
   if (appearanceSyncTimer) window.clearTimeout(appearanceSyncTimer)
@@ -1292,7 +1371,7 @@ onBeforeUnmount(() => {
       <header class="topbar">
         <div class="topbar-brand">
           <span class="brand-mark small">QM</span>
-          <div><h1>{{ summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p>{{ summary?.device?.model || 'QNAP NAS' }} · QNAP Monitoring V11</p></div>
+          <div><h1>{{ homeInfo.page_title || summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p v-if="homeInfo.slogan" class="home-slogan">{{ homeInfo.slogan }}</p><p v-else>{{ summary?.device?.model || 'QNAP NAS' }} · QNAP Monitoring V11</p></div>
         </div>
         <div class="top-actions">
           <button type="button" class="top-nav-button" :class="{ active: page==='home' }" @click="page='home'">首页</button>
@@ -1311,7 +1390,7 @@ onBeforeUnmount(() => {
             <span class="refresh-icon" :class="{ spinning: coreRefreshing }"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5"/><path d="M19 11a7.5 7.5 0 1 0 .2 4"/></svg></span>
             <span class="refresh-copy">{{ coreRefreshing ? '刷新中' : '刷新实时数据' }}</span>
           </button>
-          <button v-if="!user?.display" type="button" class="settings-button" :class="{ active: page==='settings' }" @click="openSettings('appearance')">
+          <button v-if="!user?.display" type="button" class="settings-button" :class="{ active: settingsOpen }" @click="settingsOpen ? closeSettings() : openSettings('appearance')">
             <span class="settings-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg></span><span class="settings-copy">设置</span>
           </button>
         </div>
@@ -1322,7 +1401,7 @@ onBeforeUnmount(() => {
         <button class="ghost" @click="openSettings('account')">去修改密码</button>
       </div>
 
-      <div v-if="page==='home'" class="home-split" :data-split="homeSplit">
+      <div v-if="page==='home'" class="home-split" :data-split="homeSplit" :data-direction="homeDirection" :data-swap="homeSwap ? 'true' : 'false'">
       <div class="home-pane home-pane--monitor">
       <section class="content dashboard-content">
         <div class="mode-info">
@@ -1543,31 +1622,65 @@ onBeforeUnmount(() => {
         <div class="cards three"><article class="metric-card"><span>数据库</span><strong class="smaller">{{ systemStatus?.metrics_db?.exists ? '已创建' : '尚未创建' }}</strong></article><article class="metric-card"><span>Raw 样本</span><strong class="smaller">{{ systemStatus?.metrics_db?.raw_samples || 0 }}</strong></article><article class="metric-card"><span>数据库大小</span><strong class="smaller">{{ formatBytes(systemStatus?.metrics_db?.size_bytes || 0) }}</strong></article></div>
       </section>
 
-      <section v-else-if="page==='settings'" class="content settings-page">
+      <aside v-if="settingsOpen" class="content settings-page home-settings-drawer" :class="{ embedded: embedSettings }" role="dialog" aria-label="首页设置">
         <div class="settings-center-head">
-          <button type="button" class="ghost settings-back" @click="closeSettings">← 返回看板</button>
-          <div class="settings-heading"><h2>设置中心</h2><p>低频操作集中到这里，主看板保持全宽展示</p></div>
+          <button v-if="!embedSettings" type="button" class="ghost settings-back" @click="closeSettings">关闭</button>
+          <div class="settings-heading"><h2>首页设置</h2><p>改动会立即在后面的首页上看到。</p></div>
           <div class="settings-user"><strong>{{ user.username }}</strong><small>{{ roleName(user.role) }}</small></div>
         </div>
 
         <div class="settings-tabs">
-          <button type="button" :class="{ active: settingsSection==='appearance' }" @click="settingsSection='appearance'"><strong>个性化</strong><small>一键模板、组件、配色与布局</small></button>
-          <button v-if="canOperate" type="button" :class="{ active: settingsSection==='system' }" @click="settingsSection='system'"><strong>设备与模式</strong><small>Lite / Full 与设备名</small></button>
-          <button v-if="isAdmin" type="button" :class="{ active: settingsSection==='users' }" @click="settingsSection='users'"><strong>用户与权限</strong><small>Viewer / Operator / Admin</small></button>
+          <button type="button" :class="{ active: settingsSection==='appearance' }" @click="settingsSection='appearance'"><strong>外观</strong><small>布局、标题、壁纸与配色</small></button>
+          <button type="button" :class="{ active: settingsSection==='dashboard' }" @click="settingsSection='dashboard'"><strong>系统看板</strong><small>模板、组件与密度</small></button>
+          <button v-if="canOperate" type="button" :class="{ active: settingsSection==='navigation' }" @click="settingsSection='navigation'"><strong>导航</strong><small>容器卡片、地址与隐藏</small></button>
           <button type="button" :class="{ active: settingsSection==='account' }" @click="settingsSection='account'"><strong>我的账号</strong><small>密码与退出登录</small></button>
+          <button v-if="canOperate" type="button" :class="{ active: settingsSection==='system' }" @click="settingsSection='system'"><strong>设备与模式</strong><small>Lite / Full 与设备名</small></button>
           <button type="button" :class="{ active: settingsSection==='info' }" @click="settingsSection='info'"><strong>系统信息</strong><small>采集器与运行状态</small></button>
         </div>
 
         <div v-if="settingsSection==='appearance'" class="settings-stack">
           <section class="panel language-panel"><div class="panel-title"><h2>界面语言</h2><span>只影响这台设备上的这个浏览器</span></div><LanguageSwitch /></section>
           <section class="panel home-split-panel">
-            <div class="panel-title"><h2>首页左右比例</h2><span>左边实时监控，右边服务卡片</span></div>
-            <p class="muted">只在横屏的电脑和平板上左右分屏；手机和竖屏平板上下排列。会同步到这个账号的所有设备。</p>
-            <div class="settings-segmented home-split-options" role="group" aria-label="首页左右比例">
+            <div class="panel-title"><h2>首页布局</h2><span>监控和服务卡片在同一屏</span></div>
+            <p class="muted">在横屏的电脑和平板上，两边各自滚动；手机和竖屏平板始终上下排列。会同步到这个账号的所有设备。</p>
+            <div class="settings-segmented home-split-options" role="group" aria-label="首页排列方向">
+              <button v-for="item in HOME_DIRECTIONS" :key="item.id" type="button" :class="{ active: homeDirection===item.id }" :aria-pressed="homeDirection===item.id" @click="setHomeDirection(item.id)"><strong>{{ item.name }}</strong><small>{{ item.description }}</small></button>
+            </div>
+            <div class="settings-segmented home-split-options" role="group" aria-label="首页比例">
               <button v-for="item in HOME_SPLITS" :key="item.id" type="button" :class="{ active: homeSplit===item.id }" :aria-pressed="homeSplit===item.id" @click="setHomeSplit(item.id)"><strong>{{ item.name }}</strong><small>{{ item.description }}</small></button>
+            </div>
+            <label class="home-swap-toggle"><input type="checkbox" :checked="homeSwap" @change="setHomeSwap($event.target.checked)" /> {{ homeDirection === 'row' ? '交换两边：服务卡片放在左边' : '交换两边：服务卡片放在上面' }}</label>
+          </section>
+          <section class="panel home-title-panel">
+            <div class="panel-title"><h2>页面标题和标语</h2><span>所有人看到的都一样</span></div>
+            <p class="muted">标题显示在首页左上角和浏览器标签上，留空就用设备名称；标语显示在标题下面。</p>
+            <div class="form-grid home-title-form">
+              <input v-model.trim="homeInfo.form.page_title" :disabled="!isAdmin" maxlength="40" placeholder="页面标题" aria-label="页面标题" />
+              <input v-model.trim="homeInfo.form.slogan" :disabled="!isAdmin" maxlength="120" placeholder="标语" aria-label="标语" />
+              <button v-if="isAdmin" type="button" class="primary" @click="saveHomeInfo">保存</button>
+            </div>
+            <p v-if="!isAdmin" class="muted">只有管理员可以修改。</p>
+            <div v-if="isAdmin && homeInfo.docker_panel_profile" class="home-import-apply">
+              <div><strong>从 Docker-Panel 导入的外观</strong><p class="muted">把导入的页面标题、标语、电脑壁纸和卡片透明度用到首页。壁纸会成为你自己的首页壁纸，手机壁纸先保存在壁纸库里。</p></div>
+              <button type="button" class="ghost" :disabled="homeInfo.applying" @click="applyDockerPanelAppearance">{{ homeInfo.applying ? '正在应用' : '一键应用' }}</button>
             </div>
           </section>
           <ThemeEditor :can-admin="canOperate" />
+          <section class="panel">
+            <div class="panel-title"><h2>配色主题</h2><span>{{ currentSkin.name }}</span></div>
+            <p class="muted">配色主题会同步到当前账号的电脑、手机和平板，不改变任何采集与历史数据。</p>
+            <div class="settings-choice-grid">
+              <button v-for="item in SKINS" :key="item.id" type="button" class="settings-choice-card" :class="{ active: skin===item.id }" @click="setSkin(item.id)">
+                <span class="skin-preview large" :data-preview="item.id"></span>
+                <span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span>
+                <i>{{ skin===item.id ? '✓' : '' }}</i>
+              </button>
+            </div>
+          </section>
+          <section class="panel settings-reset-panel"><div><strong>恢复默认外观</strong><p class="muted">恢复经典深色、标准密度和自动平衡布局。</p></div><button type="button" class="ghost" @click="resetAppearance">{{ APPEARANCE_TEXT.reset }}</button></section>
+        </div>
+
+        <div v-else-if="settingsSection==='dashboard'" class="settings-stack">
           <section class="panel">
             <div class="dashboard-template-head">
               <div>
@@ -1602,22 +1715,14 @@ onBeforeUnmount(() => {
             <div class="dashboard-custom-actions"><button type="button" class="ghost" @click="restoreDashboardTemplateDefaults">恢复当前模板默认</button><button type="button" class="primary" @click="saveCurrentAsCustomTemplate">保存为我的模板</button></div>
           </section>
 
-          <section class="panel">
-            <div class="panel-title"><h2>配色主题</h2><span>{{ currentSkin.name }}</span></div>
-            <p class="muted">配色主题会同步到当前账号的电脑、手机和平板，不改变任何采集与历史数据。</p>
-            <div class="settings-choice-grid">
-              <button v-for="item in SKINS" :key="item.id" type="button" class="settings-choice-card" :class="{ active: skin===item.id }" @click="setSkin(item.id)">
-                <span class="skin-preview large" :data-preview="item.id"></span>
-                <span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span>
-                <i>{{ skin===item.id ? '✓' : '' }}</i>
-              </button>
-            </div>
-          </section>
           <div class="settings-responsive-grid">
             <section class="panel"><div class="panel-title"><h2>信息密度</h2><span>{{ currentDensity.name }}</span></div><p class="muted">调整间距和信息容量，图表高度仍会根据屏幕流式计算。</p><div class="settings-segmented"><button v-for="item in DENSITIES" :key="item.id" type="button" :class="{ active: density===item.id }" @click="setDensity(item.id)">{{ item.name }}</button></div></section>
             <section class="panel"><div class="panel-title"><h2>布局方式</h2><span>{{ currentLayout.name }}</span></div><p class="muted">卡片列数不再写死，这里只调整自动排版的倾向。</p><div class="layout-choice-list"><button v-for="item in LAYOUTS" :key="item.id" type="button" :class="{ active: layout===item.id }" @click="setLayout(item.id)"><span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span><i>{{ layout===item.id ? '✓' : '' }}</i></button></div></section>
           </div>
-          <section class="panel settings-reset-panel"><div><strong>恢复默认外观</strong><p class="muted">恢复经典深色、标准密度和自动平衡布局。</p></div><button type="button" class="ghost" @click="resetAppearance">{{ APPEARANCE_TEXT.reset }}</button></section>
+        </div>
+
+        <div v-else-if="settingsSection==='navigation' && canOperate" class="settings-stack">
+          <HomeNavSettings :is-admin="isAdmin" />
         </div>
 
         <div v-else-if="settingsSection==='system' && canOperate" class="settings-stack">
@@ -1629,10 +1734,6 @@ onBeforeUnmount(() => {
           <section class="panel"><div class="panel-title"><h2>旧版数据</h2></div><p class="muted">V9 不再使用 Grafana / Prometheus，但升级不会自动删除旧数据，便于回滚。</p><div class="legacy"><span>/data/grafana：{{ systemStatus?.legacy_data?.grafana_exists ? '存在' : '不存在' }}</span><span>/data/prometheus：{{ systemStatus?.legacy_data?.prometheus_exists ? '存在' : '不存在' }}</span></div></section>
         </div>
 
-        <div v-else-if="settingsSection==='users' && isAdmin" class="settings-stack">
-          <section class="panel"><div class="panel-title"><h2>新增用户</h2><span>Viewer / Operator / Admin</span></div><div class="form-grid"><input v-model.trim="newUser.username" placeholder="用户名" /><input v-model="newUser.password" type="password" placeholder="临时密码，至少 10 位" /><select v-model="newUser.role"><option value="viewer">查看者</option><option value="operator">运维</option><option value="admin">管理员</option></select><button class="primary" @click="createUser">创建</button></div></section>
-          <section class="panel"><div class="panel-title"><h2>账号管理</h2><span>{{ users.length }} 个账号</span></div><div class="table-wrap"><table><thead><tr><th>用户名</th><th>角色</th><th>状态</th><th>最近登录</th><th>操作</th></tr></thead><tbody><tr v-for="item in users" :key="item.id"><td>{{ item.username }} <small v-if="item.must_change_password" class="tag">需改密码</small></td><td><select :value="item.role" @change="updateUser(item,{role:$event.target.value})" :disabled="item.id===user.id"><option value="viewer">查看者</option><option value="operator">运维</option><option value="admin">管理员</option></select></td><td><button class="ghost" @click="updateUser(item,{enabled:!item.enabled})" :disabled="item.id===user.id">{{ item.enabled ? '已启用' : '已停用' }}</button></td><td>{{ item.last_login_at ? new Date(item.last_login_at*1000).toLocaleString() : '从未' }}</td><td class="actions"><button class="ghost" @click="resetUserPassword(item)">重置密码</button><button class="danger" @click="deleteUser(item)" :disabled="item.id===user.id">删除</button></td></tr></tbody></table></div></section>
-        </div>
 
         <div v-else-if="settingsSection==='account'" class="settings-stack">
           <section class="panel"><div class="panel-title"><h2>我的账号</h2><span>{{ roleName(user.role) }}</span></div><div class="account-summary"><strong>{{ user.username }}</strong><span>权限：{{ roleName(user.role) }}</span><span v-if="user.must_change_password" class="account-warning">当前密码需要修改</span></div></section>
@@ -1646,14 +1747,14 @@ onBeforeUnmount(() => {
           <section class="panel"><div class="panel-title"><h2>采集器状态</h2><span>{{ summary?.sample_metric_count || 0 }} metrics</span></div><div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div></section>
           <section class="panel"><div class="panel-title"><h2>自适应布局</h2></div><p class="muted">看板使用 ResizeObserver 监听图表容器尺寸变化，容器变宽、变窄或换行时，ECharts 会自动重新计算尺寸。</p></section>
         </div>
-      </section>
+      </aside>
     </main>
     <!-- V10_UNIFIED_RESPONSIVE_NAV -->
     <nav class="mobile-bottom-nav" :class="{ 'has-admin-entry': canOperate }" aria-label="手机端主导航">
       <button type="button" :class="{ active: page==='home' }" @click="page='home'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/></svg></span><span>首页</span></button>
       <button type="button" :class="{ active: page==='history' }" @click="page='history'"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M22 19H2"/></svg></span><span>历史</span></button>
       <button v-if="canOperate" type="button" @click="$router.push('/admin')"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span>管理</span></button>
-      <button v-if="!user?.display" type="button" :class="{ active: page==='settings' }" @click="openSettings('appearance')"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg></span><span>设置</span></button>
+      <button v-if="!user?.display" type="button" :class="{ active: settingsOpen }" @click="settingsOpen ? closeSettings() : openSettings('appearance')"><span class="mobile-nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg></span><span>设置</span></button>
     </nav>
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>

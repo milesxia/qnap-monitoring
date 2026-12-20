@@ -160,7 +160,9 @@ app.router.lifespan_context = _qnap_automation_lifespan
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
+    # The admin's home-settings page shows the home page in a same-origin frame.
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
     response.headers["Referrer-Policy"] = "same-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     # API answers are never cached unless a route opts in (icons, wallpapers).
@@ -272,6 +274,8 @@ app.include_router(remote_audit_router)
 install_remote_nodes(app, settings)
 from app.api import auto_cards as auto_cards_api
 auto_cards_api.install(app, settings)
+from app.api import home_settings as home_settings_api
+app.include_router(home_settings_api.router)
 
 # SPA fallback stays last: GET /{path:path} matches every path, so any API
 # GET route registered after it (remote nodes, agent job polling, audit

@@ -7,11 +7,27 @@
 .home-pane--monitor { container-name: qm-monitor; }
 .home-pane--desktop { container-name: qm-desk; }
 
+/* Swapped: the service cards come first (left, or on top). Phones stack in the same order. */
+.home-split[data-swap="true"] .home-pane--monitor { order: 2; }
+
 @media (min-width: 900px) and (orientation: landscape) {
-  .home-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .home-split[data-split="40"] { grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); }
-  .home-split[data-split="60"] { grid-template-columns: minmax(0, 6fr) minmax(0, 4fr); }
-  .home-pane--desktop { border-left: 1px solid var(--skin-border-soft, rgba(148, 163, 184, .18)); }
+  /* Left / right. data-split is the monitoring share: 40, 50 or 60. */
+  .home-split[data-direction="row"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .home-split[data-direction="row"][data-split="40"] { grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); }
+  .home-split[data-direction="row"][data-split="60"] { grid-template-columns: minmax(0, 6fr) minmax(0, 4fr); }
+  .home-split[data-direction="row"][data-swap="true"][data-split="40"] { grid-template-columns: minmax(0, 6fr) minmax(0, 4fr); }
+  .home-split[data-direction="row"][data-swap="true"][data-split="60"] { grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); }
+  /* Top / bottom: the same shares as heights. */
+  .home-split[data-direction="column"] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .home-split[data-direction="column"][data-split="40"] { grid-template-rows: minmax(0, 4fr) minmax(0, 6fr); }
+  .home-split[data-direction="column"][data-split="60"] { grid-template-rows: minmax(0, 6fr) minmax(0, 4fr); }
+  .home-split[data-direction="column"][data-swap="true"][data-split="40"] { grid-template-rows: minmax(0, 6fr) minmax(0, 4fr); }
+  .home-split[data-direction="column"][data-swap="true"][data-split="60"] { grid-template-rows: minmax(0, 4fr) minmax(0, 6fr); }
+  /* A divider on whichever side the second pane starts. */
+  .home-split[data-direction="row"][data-swap="false"] .home-pane--desktop,
+  .home-split[data-direction="row"][data-swap="true"] .home-pane--monitor { border-left: 1px solid var(--skin-border-soft, rgba(148, 163, 184, .18)); }
+  .home-split[data-direction="column"][data-swap="false"] .home-pane--desktop,
+  .home-split[data-direction="column"][data-swap="true"] .home-pane--monitor { border-top: 1px solid var(--skin-border-soft, rgba(148, 163, 184, .18)); }
 
   /* Each side scrolls on its own under a fixed top bar. */
   .main--home { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
@@ -43,3 +59,20 @@ body.qm-display-mode .home-pane--desktop .desktop.displaying { min-height: 100%;
 
 .home-split-options button { display: grid; gap: 2px; justify-items: center; }
 .home-split-options small { font-size: 11px; color: var(--skin-muted); }
+
+/* Home settings: a drawer over the live home page, so every change shows at once. */
+.home-settings-drawer { position: fixed; z-index: 60; top: 0; right: 0; bottom: 0; width: min(760px, 100vw); overflow-y: auto; overscroll-behavior: contain;
+  margin: 0; padding: 20px 22px 40px; border-left: 1px solid var(--skin-border, rgba(148, 163, 184, .25));
+  background: var(--skin-surface-strong, #0d1626); box-shadow: -18px 0 48px rgba(0, 0, 0, .35); }
+.home-settings-drawer.embedded { width: min(760px, 62vw); }
+.home-settings-drawer .settings-tabs { position: sticky; top: -20px; z-index: 2; padding: 8px 0; background: inherit; }
+.home-swap-toggle { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; }
+.home-title-form { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+.home-import-apply { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--skin-border-soft, rgba(148, 163, 184, .18)); }
+.home-import-apply p { margin: 4px 0 0; }
+.home-slogan { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 48ch; }
+@media (max-width: 720px) {
+  .home-settings-drawer, .home-settings-drawer.embedded { width: 100vw; padding: 14px 14px 96px; }
+  .home-title-form { grid-template-columns: minmax(0, 1fr); }
+  .home-import-apply { flex-direction: column; align-items: stretch; }
+}

@@ -16,7 +16,7 @@ class ServiceDesktopFrontendTests(unittest.TestCase):
     def test_home_page_shows_monitoring_and_the_lazy_loaded_desktop_side_by_side(self):
         self.assertIn("defineAsyncComponent(() => import('./desktop/ServiceDesktop.vue'))", self.app)
         self.assertIn("const MAIN_PAGES = ['home', 'history']", self.app)
-        self.assertIn('<div v-if="page===\'home\'" class="home-split" :data-split="homeSplit">', self.app)
+        self.assertIn('<div v-if="page===\'home\'" class="home-split" :data-split="homeSplit" :data-direction="homeDirection"', self.app)
         monitor = self.app.index('class="home-pane home-pane--monitor"')
         desktop = self.app.index('class="home-pane home-pane--desktop"')
         self.assertLess(monitor, self.app.index('class="content dashboard-content"'))

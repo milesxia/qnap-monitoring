@@ -15,7 +15,7 @@ class ThemeFrontendTests(unittest.TestCase):
     def test_runtime_starts_with_the_app_and_follows_sign_in(self):
         self.assertIn("initTheme(router)", read("main.js"))
         app = read("App.vue")
-        self.assertEqual(app.count("reloadTheme()"), 2, "after restoring a session and after signing in")
+        self.assertEqual(app.count("reloadTheme()"), 3, "after restoring a session, after signing in, after applying imported wallpapers")
         self.assertIn("resetTheme()", app)
         self.assertIn("resetTheme()", read("admin/AdminShell.vue"))
 
