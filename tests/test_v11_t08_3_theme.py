@@ -34,7 +34,8 @@ class ThemeNormalizeTests(unittest.TestCase):
         self.assertEqual(set(theme), {"dashboard", "admin"})
         self.assertEqual(theme["dashboard"]["accent"], "#abcdef")
         self.assertEqual((theme["dashboard"]["blur"], theme["dashboard"]["opacity"]), (40, 30))
-        self.assertEqual(theme["dashboard"]["wallpaper"], {"kind": "stars", "asset": None, "palette": "aurora", "dim": 0, "blur": 12, "mobile": "animate"})
+        self.assertEqual(theme["dashboard"]["wallpaper"], {"kind": "stars", "asset": None, "palette": "aurora", "dim": 0, "blur": 12, "mobile": "animate",
+                                                         "url": None, "phone": "same", "phone_asset": None, "phone_url": None})
         self.assertEqual(theme["admin"]["accent"], None)
         self.assertIsNone(theme["admin"]["blur"])
         self.assertEqual(theme["admin"]["wallpaper"]["kind"], "none", "an image wallpaper without a file is turned off")

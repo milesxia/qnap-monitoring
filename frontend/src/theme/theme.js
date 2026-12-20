@@ -3,8 +3,10 @@
 
 export const SCOPES = ['dashboard', 'admin']
 export const SCOPE_NAMES = { dashboard: '看板', admin: '管理后台' }
-export const WALLPAPER_KINDS = ['none', 'image', 'video', 'gradient', 'particles', 'stars']
-export const KIND_NAMES = { none: '无', image: '图片', video: '视频', gradient: '流动渐变', particles: '粒子', stars: '星空' }
+export const WALLPAPER_KINDS = ['none', 'image', 'url', 'video', 'gradient', 'particles', 'stars']
+export const KIND_NAMES = { none: '无', image: '图片', url: '网址图片', video: '视频', gradient: '流动渐变', particles: '粒子', stars: '星空' }
+export const PHONE_KINDS = { same: '跟随上面', image: '单独一张图片', url: '单独的网址图片' }
+export const ICON_SHAPES = { rounded: '圆角方形', square: '方形', circle: '圆形' }
 export const UPLOADED_KINDS = ['image', 'video']
 export const PALETTES = {
   accent: { name: '跟随主题色', colors: null },
@@ -16,6 +18,20 @@ export const PALETTES = {
 export const ACCENT_PRESETS = ['#2563eb', '#7c3aed', '#db2777', '#dc2626', '#ea580c', '#ca8a04', '#16a34a', '#0891b2']
 const HEX = /^#[0-9a-f]{6}$/i
 const ASSET = /^wp_[A-Za-z0-9_-]{16,40}$/
+const URL_UNSAFE = /[\s"'()<>\\]/
+
+// An http(s) picture address usable as a wallpaper, or null. Mirrors the server.
+export function cleanUrl(value) {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!text || text.length > 1000 || URL_UNSAFE.test(text)) return null
+  try {
+    const url = new URL(text)
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) return null
+  } catch {
+    return null
+  }
+  return text
+}
 
 function clamp(value, low, high, fallback) {
   if (value === null || value === undefined || value === '' || typeof value === 'boolean') return fallback
@@ -24,7 +40,7 @@ function clamp(value, low, high, fallback) {
 }
 
 export function defaultScope() {
-  return { accent: null, blur: null, opacity: null, wallpaper: { kind: 'none', asset: null, palette: 'aurora', dim: 30, blur: 0, mobile: 'static' } }
+  return { accent: null, blur: null, opacity: null, card_radius: null, icon_shape: 'rounded', wallpaper: { kind: 'none', asset: null, palette: 'aurora', dim: 30, blur: 0, mobile: 'static', url: null, phone: 'same', phone_asset: null, phone_url: null } }
 }
 
 export function normalizeScope(raw) {
@@ -34,10 +50,18 @@ export function normalizeScope(raw) {
   let asset = typeof paper.asset === 'string' && ASSET.test(paper.asset) ? paper.asset : null
   if (!UPLOADED_KINDS.includes(kind)) asset = null
   else if (!asset) kind = 'none'
+  const url = cleanUrl(paper.url)
+  if (kind === 'url' && !url) kind = 'none'
+  let phone = Object.prototype.hasOwnProperty.call(PHONE_KINDS, paper.phone) ? paper.phone : 'same'
+  const phoneAsset = typeof paper.phone_asset === 'string' && ASSET.test(paper.phone_asset) ? paper.phone_asset : null
+  const phoneUrl = cleanUrl(paper.phone_url)
+  if ((phone === 'image' && !phoneAsset) || (phone === 'url' && !phoneUrl)) phone = 'same'
   return {
     accent: typeof source.accent === 'string' && HEX.test(source.accent) ? source.accent.toLowerCase() : null,
     blur: clamp(source.blur, 0, 40, null),
     opacity: clamp(source.opacity, 30, 100, null),
+    card_radius: clamp(source.card_radius, 0, 28, null),
+    icon_shape: Object.prototype.hasOwnProperty.call(ICON_SHAPES, source.icon_shape) ? source.icon_shape : 'rounded',
     wallpaper: {
       kind,
       asset,
@@ -45,6 +69,10 @@ export function normalizeScope(raw) {
       dim: clamp(paper.dim, 0, 80, 30),
       blur: clamp(paper.blur, 0, 30, 0),
       mobile: paper.mobile === 'animate' ? 'animate' : 'static',
+      url,
+      phone,
+      phone_asset: phone === 'image' ? phoneAsset : null,
+      phone_url: phone === 'url' ? phoneUrl : null,
     },
   }
 }
@@ -101,6 +129,7 @@ export function themeVariables(scope, base = {}) {
     vars['--skin-accent-hover'] = mixHex(scope.accent, '#ffffff', 0.14)
   }
   if (scope.blur !== null && scope.blur !== undefined) vars['--skin-blur'] = `${scope.blur}px`
+  if (scope.card_radius !== null && scope.card_radius !== undefined) vars['--skin-radius'] = `${scope.card_radius}px`
   if (scope.opacity !== null && scope.opacity !== undefined) {
     const alpha = scope.opacity / 100
     const surfaces = [['--skin-surface', base.surface, 0], ['--skin-surface-strong', base.surfaceStrong, 0.08], ['--skin-sidebar', base.sidebar, 0.06]]
@@ -118,6 +147,14 @@ export function animates({ wallpaper, reducedMotion = false, mobile = false }) {
   if (!['video', 'gradient', 'particles', 'stars'].includes(wallpaper?.kind)) return false
   if (reducedMotion) return false
   return !mobile || wallpaper.mobile === 'animate'
+}
+
+// The wallpaper actually shown: phones may have their own picture.
+export function effectiveWallpaper(wallpaper, mobile) {
+  if (!mobile || !wallpaper || wallpaper.phone === 'same' || !wallpaper.phone) return wallpaper
+  if (wallpaper.phone === 'image' && wallpaper.phone_asset) return { ...wallpaper, kind: 'image', asset: wallpaper.phone_asset }
+  if (wallpaper.phone === 'url' && wallpaper.phone_url) return { ...wallpaper, kind: 'url', url: wallpaper.phone_url }
+  return wallpaper
 }
 
 export function wallpaperUrl(asset) {

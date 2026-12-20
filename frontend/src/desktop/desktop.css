@@ -149,3 +149,15 @@ body.qm-display-mode .topbar, body.qm-display-mode .mobile-bottom-nav, body.qm-d
   /* Above the phone navigation bar. */
   .group-bar { bottom: calc(max(9px, env(safe-area-inset-bottom, 0px)) + 72px); }
 }
+
+/* Icon shape from the theme. */
+[data-icon-shape="square"] .tile-icon, [data-icon-shape="square"] .hero-match-icon { border-radius: 3px; }
+[data-icon-shape="circle"] .tile-icon, [data-icon-shape="circle"] .hero-match-icon { border-radius: 50%; }
+
+/* Built-in viewer for cards. */
+.card-viewer { position: fixed; inset: 0; z-index: 80; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: rgba(0, 0, 0, .55); backdrop-filter: blur(6px); }
+.card-viewer header { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 12px; border-bottom: 1px solid var(--skin-border); background: var(--skin-surface-strong, var(--skin-surface)); color: var(--skin-text); }
+.card-viewer header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.card-viewer header a, .card-viewer header button { flex: none; }
+.card-viewer iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.card-viewer-note { margin: 0; padding: 6px 12px; background: var(--skin-surface-strong, var(--skin-surface)); color: var(--skin-muted); font-size: 12px; }

@@ -3,10 +3,10 @@
 // wallpaper lives in one fixed layer behind the app, outside Vue.
 import { apiGet } from '../lib/api.js'
 import { createEffect } from './effects.js'
-import { animates, normalizeTheme, paletteColors, themeVariables, wallpaperUrl } from './theme.js'
+import { animates, effectiveWallpaper, normalizeTheme, paletteColors, themeVariables, wallpaperUrl } from './theme.js'
 import './theme.css'
 
-const VARS = ['--skin-accent', '--skin-accent-hover', '--skin-blur', '--skin-surface', '--skin-surface-strong', '--skin-sidebar']
+const VARS = ['--skin-accent', '--skin-accent-hover', '--skin-blur', '--skin-radius', '--skin-surface', '--skin-surface-strong', '--skin-sidebar']
 const RELOAD_AFTER_MS = 60000
 const state = { theme: normalizeTheme(null), scope: 'dashboard', preview: null, loadedAt: 0, key: '', layer: null, effect: null, video: null, motion: false }
 let reducedQuery = null
@@ -49,8 +49,8 @@ function removeLayer() {
 }
 
 function build(content, wallpaper, colors, motion) {
-  const url = wallpaperUrl(wallpaper.asset)
-  if (wallpaper.kind === 'image' && url) {
+  const url = wallpaper.kind === 'url' ? wallpaper.url : wallpaperUrl(wallpaper.asset)
+  if ((wallpaper.kind === 'image' || wallpaper.kind === 'url') && url) {
     const media = document.createElement('div')
     media.className = 'qm-wp-media'
     media.style.backgroundImage = `url("${url}")`
@@ -83,7 +83,8 @@ function build(content, wallpaper, colors, motion) {
   }
 }
 
-function renderWallpaper(wallpaper, accent, force) {
+function renderWallpaper(chosen, accent, force) {
+  const wallpaper = effectiveWallpaper(chosen, mobileQuery?.matches)
   if (wallpaper.kind === 'none') {
     removeLayer()
     return
@@ -94,7 +95,7 @@ function renderWallpaper(wallpaper, accent, force) {
   root().dataset.wallpaper = wallpaper.kind
   layer.style.setProperty('--wp-dim', String(wallpaper.dim / 100))
   layer.style.setProperty('--wp-blur', `${wallpaper.blur}px`)
-  const key = JSON.stringify([wallpaper.kind, wallpaper.asset, colors, motion])
+  const key = JSON.stringify([wallpaper.kind, wallpaper.asset, wallpaper.url, colors, motion])
   if (key === state.key && !force) return
   clearContent()
   state.key = key
@@ -114,6 +115,7 @@ export function applyTheme(force = false) {
     sidebar: computed.getPropertyValue('--skin-sidebar').trim(),
   }
   for (const [name, value] of Object.entries(themeVariables(scope, base))) element.style.setProperty(name, value)
+  element.dataset.iconShape = scope.icon_shape || 'rounded'
   renderWallpaper(scope.wallpaper, scope.accent || computed.getPropertyValue('--skin-accent').trim(), force)
 }
 

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { apiGet, apiRequest } from '../lib/api.js'
 import { formatBytes } from '../lib/format.js'
-import { ACCENT_PRESETS, KIND_NAMES, PALETTES, SCOPE_NAMES, UPLOADED_KINDS, WALLPAPER_KINDS, defaultScope, normalizeTheme } from './theme.js'
+import { ACCENT_PRESETS, ICON_SHAPES, KIND_NAMES, PALETTES, PHONE_KINDS, SCOPE_NAMES, UPLOADED_KINDS, WALLPAPER_KINDS, cleanUrl, defaultScope, normalizeScope, normalizeTheme } from './theme.js'
 import { clearPreview, getTheme, previewTheme, setTheme } from './runtime.js'
 
 const props = defineProps({
@@ -23,6 +23,7 @@ const saving = ref(false)
 const message = ref('')
 const error = ref('')
 const fileInput = ref(null)
+const uploadTarget = ref('main')
 
 const scopes = computed(() => (props.canAdmin ? ['dashboard', 'admin'] : ['dashboard']))
 const config = computed(() => theme.value[scope.value])
@@ -31,13 +32,18 @@ const dirty = computed(() => JSON.stringify(theme.value) !== savedJson.value)
 const uploaded = computed(() => UPLOADED_KINDS.includes(paper.value.kind))
 const choices = computed(() => wallpapers.value.filter((item) => item.kind === paper.value.kind))
 const missingAsset = computed(() => scopes.value.find((name) => UPLOADED_KINDS.includes(theme.value[name].wallpaper.kind) && !theme.value[name].wallpaper.asset))
+const badUrl = computed(() => scopes.value.find((name) => {
+  const item = theme.value[name].wallpaper
+  return (item.kind === 'url' && !cleanUrl(item.url)) || (item.phone === 'url' && !cleanUrl(item.phone_url))
+}))
+const imageChoices = computed(() => wallpapers.value.filter((item) => item.kind === 'image'))
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value))
 }
 
 // Whatever is being edited shows live behind the editor until it closes.
-watch([theme, scope], () => previewTheme(clone(config.value)), { deep: true, immediate: true })
+watch([theme, scope], () => previewTheme(normalizeScope(clone(config.value))), { deep: true, immediate: true })
 
 async function loadWallpapers() {
   try {
@@ -75,9 +81,15 @@ function setKind(kind) {
   }
 }
 
-function pickFile() {
+function pickFile(target = 'main') {
   error.value = ''
+  uploadTarget.value = target
   fileInput.value?.click()
+}
+
+function setPhone(kind) {
+  paper.value.phone = kind
+  if (kind === 'image' && !paper.value.phone_asset) paper.value.phone_asset = imageChoices.value[0]?.wallpaper_id || null
 }
 
 function upload(event) {
@@ -109,8 +121,13 @@ function upload(event) {
     }
     if (request.status === 201) {
       await loadWallpapers()
-      paper.value.kind = data.kind
-      paper.value.asset = data.wallpaper_id
+      if (uploadTarget.value === 'phone' && data.kind === 'image') {
+        paper.value.phone = 'image'
+        paper.value.phone_asset = data.wallpaper_id
+      } else {
+        paper.value.kind = data.kind
+        paper.value.asset = data.wallpaper_id
+      }
       message.value = `已上传“${data.name}”，保存后生效。`
     } else if (request.status === 413 && !data.detail) {
       error.value = '上传被拒绝：文件超过了服务器或反向代理允许的大小。通过外网域名访问时，可以改用局域网地址上传。'
@@ -226,13 +243,21 @@ onBeforeUnmount(clearPreview)
             </button>
             <button type="button" class="te-thumb-delete" :aria-label="`删除 ${item.name}`" @click="remove(item)">×</button>
           </div>
-          <button type="button" class="te-add" :disabled="progress > 0" @click="pickFile">{{ progress ? `上传中 ${progress}%` : `上传${KIND_NAMES[paper.kind]}` }}</button>
+          <button type="button" class="te-add" :disabled="progress > 0" @click="pickFile('main')">{{ progress && uploadTarget === 'main' ? `上传中 ${progress}%` : `上传${KIND_NAMES[paper.kind]}` }}</button>
         </div>
-        <input ref="fileInput" type="file" hidden :accept="ACCEPT[paper.kind]" @change="upload" />
+
         <small v-if="limits">
           图片不超过 {{ formatBytes(limits.image_bytes) }}，视频不超过 {{ formatBytes(limits.video_bytes) }}（MP4 或 WebM，建议 1080p 以内的短循环）。
           已用 {{ usage.count }}/{{ limits.count }} 个，{{ formatBytes(usage.bytes) }} / {{ formatBytes(limits.bytes) }}。
         </small>
+      </div>
+    </div>
+
+    <div v-if="paper.kind === 'url'" class="te-row te-top">
+      <span class="te-label">图片地址</span>
+      <div class="te-uploads">
+        <input v-model.trim="paper.url" class="te-input" type="url" inputmode="url" maxlength="1000" placeholder="https://example.com/wallpaper.jpg" aria-label="图片地址" />
+        <small>每次打开页面时由浏览器直接读取这个地址。面板通过 HTTPS 打开时，http:// 的图片可能被浏览器拦截。</small>
       </div>
     </div>
 
@@ -261,9 +286,43 @@ onBeforeUnmount(clearPreview)
           <button type="button" :aria-pressed="paper.mobile === 'animate'" @click="paper.mobile = 'animate'">保持动态</button>
         </div>
       </div>
+      <div class="te-row te-top">
+        <span class="te-label">手机壁纸</span>
+        <div class="te-uploads">
+          <div class="te-kinds">
+            <button v-for="(name, kind) in PHONE_KINDS" :key="kind" type="button" :aria-pressed="paper.phone === kind" @click="setPhone(kind)">{{ name }}</button>
+          </div>
+          <div v-if="paper.phone === 'image'" class="te-grid">
+            <div v-for="item in imageChoices" :key="item.wallpaper_id" class="te-thumb" :class="{ selected: paper.phone_asset === item.wallpaper_id }">
+              <button type="button" class="te-thumb-pick" :aria-pressed="paper.phone_asset === item.wallpaper_id" :title="item.name" @click="paper.phone_asset = item.wallpaper_id">
+                <img :src="item.url" alt="" loading="lazy" />
+              </button>
+            </div>
+            <button type="button" class="te-add" :disabled="progress > 0" @click="pickFile('phone')">{{ progress && uploadTarget === 'phone' ? `上传中 ${progress}%` : '上传图片' }}</button>
+          </div>
+          <input v-if="paper.phone === 'url'" v-model.trim="paper.phone_url" class="te-input" type="url" inputmode="url" maxlength="1000" placeholder="https://example.com/phone.jpg" aria-label="手机壁纸地址" />
+          <small>屏幕宽度在 760 像素以内（手机和竖着的小平板）时用这里的图片，竖图更合适。</small>
+        </div>
+      </div>
       <p class="te-hint">切到其他标签页时动态壁纸会暂停；系统开启“减少动态效果”时始终静止。壁纸较亮时，可以调高暗化或降低卡片透明度来保证文字清晰。</p>
     </template>
 
+    <div class="te-row">
+      <span class="te-label">卡片圆角</span>
+      <input type="range" min="0" max="28" :value="config.card_radius ?? 14" :disabled="config.card_radius === null" aria-label="卡片圆角" @input="override('card_radius', Number($event.target.value))" />
+      <output>{{ config.card_radius === null ? '皮肤默认' : `${config.card_radius}px` }}</output>
+      <label class="te-check"><input type="checkbox" :checked="config.card_radius === null" @change="override('card_radius', $event.target.checked ? null : 14)" />跟随皮肤</label>
+    </div>
+
+    <div class="te-row">
+      <span class="te-label">图标形状</span>
+      <div class="te-kinds">
+        <button v-for="(name, shape) in ICON_SHAPES" :key="shape" type="button" :aria-pressed="config.icon_shape === shape" @click="override('icon_shape', shape)">{{ name }}</button>
+      </div>
+    </div>
+
+    <input ref="fileInput" type="file" hidden :accept="uploadTarget === 'phone' ? ACCEPT.image : ACCEPT[paper.kind]" @change="upload" />
+    <p v-if="badUrl" class="te-warning">{{ SCOPE_NAMES[badUrl] }}的壁纸地址要以 http:// 或 https:// 开头，不能有空格或引号。</p>
     <p v-if="missingAsset" class="te-warning">{{ SCOPE_NAMES[missingAsset] }}选择了{{ KIND_NAMES[theme[missingAsset].wallpaper.kind] }}壁纸，但还没有上传或选择文件。</p>
     <p v-if="error" class="te-error" role="alert">{{ error }}</p>
     <p v-else-if="message" class="te-message" role="status">{{ message }}</p>
@@ -272,7 +331,7 @@ onBeforeUnmount(clearPreview)
       <button type="button" class="te-button" @click="resetScope">恢复{{ SCOPE_NAMES[scope] }}默认</button>
       <span class="te-spacer"></span>
       <button type="button" class="te-button" :disabled="!dirty" @click="cancel">取消</button>
-      <button type="button" class="te-button primary" :disabled="!dirty || saving || Boolean(missingAsset)" @click="save">{{ saving ? '正在保存' : '保存' }}</button>
+      <button type="button" class="te-button primary" :disabled="!dirty || saving || Boolean(missingAsset) || Boolean(badUrl)" @click="save">{{ saving ? '正在保存' : '保存' }}</button>
     </footer>
   </section>
 </template>
@@ -304,6 +363,7 @@ onBeforeUnmount(clearPreview)
 .te-thumb-delete { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; line-height: 1; cursor: pointer; }
 .te-add { aspect-ratio: 16 / 10; border: 1px dashed var(--skin-border); border-radius: 10px; background: transparent; color: var(--skin-muted); font-size: 13px; cursor: pointer; }
 .te-warning { margin: 0; color: #f59e0b; font-size: 13px; }
+.te-input { width: 100%; min-width: 0; min-height: 34px; padding: 0 10px; border: 1px solid var(--skin-border); border-radius: 8px; background: var(--skin-input, transparent); color: var(--skin-text); font: inherit; font-size: 13px; }
 .te-error { margin: 0; color: #f87171; font-size: 13px; }
 .te-message { margin: 0; color: var(--skin-muted); font-size: 13px; }
 .te-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 4px; }

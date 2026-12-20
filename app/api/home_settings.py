@@ -233,12 +233,22 @@ def apply_docker_panel(body: ApplyImportBody, request: Request, user=Depends(req
                 theme["dashboard"]["wallpaper"].update({"kind": "image", "asset": wallpaper_id})
                 theme_changed = True
             else:
-                value["imported"]["mobile_wallpaper"] = wallpaper_id
+                theme["dashboard"]["wallpaper"].update({"phone": "image", "phone_asset": wallpaper_id})
+                theme_changed = True
     if body.card_opacity and isinstance(source.get("cardOpacity"), (int, float)):
         opacity = max(30, min(100, round(float(source["cardOpacity"]) * 100)))
         theme["dashboard"]["opacity"] = opacity
         applied["card_opacity"] = opacity
         theme_changed = True
+    if body.card_opacity:
+        if source.get("iconShape") in {"circle", "square", "rounded"}:
+            theme["dashboard"]["icon_shape"] = source["iconShape"]
+            applied["icon_shape"] = source["iconShape"]
+            theme_changed = True
+        if isinstance(source.get("cardRadius"), (int, float)) and not isinstance(source.get("cardRadius"), bool):
+            theme["dashboard"]["card_radius"] = max(0, min(28, round(float(source["cardRadius"]))))
+            applied["card_radius"] = theme["dashboard"]["card_radius"]
+            theme_changed = True
     if theme_changed:
         preferences["theme"] = normalize_theme(theme)
         request.app.state.app_db.set_user_preferences(user["id"], preferences)
@@ -262,7 +272,7 @@ def apply_docker_panel(body: ApplyImportBody, request: Request, user=Depends(req
             value["group_bar"] = source["navMode"] == "bottom"
             applied["group_bar"] = value["group_bar"]
 
-    # Kept for the card-shape options.
+    # Kept for reference and later options (fonts, title styling).
     keep = ("cardRadius", "iconShape", "showTime", "showSlogan", "showSearchBar", "defaultSearchEngine",
             "searchEnginesJson", "titlePrefsJson", "navMode", "heroMode", "fontScale")
     value["imported"].update({key: source[key] for key in keep if key in source})

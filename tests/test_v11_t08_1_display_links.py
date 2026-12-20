@@ -173,7 +173,8 @@ class FrontendWiringTests(unittest.TestCase):
         self.assertIn("replaceState", claim)
         self.assertLess(claim.index("replaceState"), claim.index("/api/display/claim"))
         app_vue = (root / "App.vue").read_text(encoding="utf-8")
-        self.assertEqual(app_vue.count('v-if="!user?.display"'), 2)
+        # Wall screens get no Settings buttons (header and phone bar) and no light/dark switch.
+        self.assertEqual(app_vue.count('v-if="!user?.display"'), 3)
 
 
 if __name__ == "__main__":

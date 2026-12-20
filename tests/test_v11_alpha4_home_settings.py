@@ -122,6 +122,8 @@ class HomeSettingsTests(unittest.TestCase):
         theme = self.db.get_user_preferences(1)["preferences"]["theme"]["dashboard"]
         self.assertEqual(theme["wallpaper"], {**theme["wallpaper"], "kind": "image", "asset": applied["desktop_wallpaper"]})
         self.assertEqual(theme["opacity"], 48)
+        self.assertEqual((theme["icon_shape"], theme["card_radius"]), ("circle", 14))
+        self.assertEqual((theme["wallpaper"]["phone"], theme["wallpaper"]["phone_asset"]), ("image", applied["mobile_wallpaper"]))
         wallpapers = self.admin.get("/api/appearance/wallpapers").json()["items"]
         self.assertEqual(len(wallpapers), 2)
         stored = json.loads(self.db.get_setting("home_settings"))

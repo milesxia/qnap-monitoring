@@ -66,6 +66,10 @@ def normalize_appearance_preferences(raw: dict[str, Any]) -> dict[str, Any]:
         # and whether the two sides trade places.
         "homeDirection": raw.get("homeDirection") if raw.get("homeDirection") in {"row", "column"} else "row",
         "homeSwap": raw.get("homeSwap") is True,
+        # How cards open: new tab, same tab, a small window, or the built-in viewer.
+        "openMode": raw.get("openMode") if raw.get("openMode") in {"tab", "same", "window", "viewer"} else "tab",
+        # The dark skin the light/dark switch returns to.
+        "darkSkin": raw.get("darkSkin") if raw.get("darkSkin") in _ALLOWED_SKINS - {"light"} else "classic",
         "dashboardTemplate": dashboard_template[:96],
         "widgetOverrides": _clean_mode_map(raw.get("widgetOverrides"), _ALLOWED_OVERVIEW_MODES),
         "chartOverrides": _clean_mode_map(raw.get("chartOverrides"), _ALLOWED_CHART_MODES),

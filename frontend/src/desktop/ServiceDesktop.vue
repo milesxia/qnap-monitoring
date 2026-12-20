@@ -9,7 +9,7 @@ import { CAROUSEL_CHOICES, DESKTOP_TEMPLATES, UNGROUPED, buildView, effectiveSiz
 import './desktop.css'
 import './desktopTemplates.css'
 
-const props = defineProps({ user: { type: Object, required: true }, home: { type: Object, default: () => ({}) } })
+const props = defineProps({ user: { type: Object, required: true }, home: { type: Object, default: () => ({}) }, openMode: { type: String, default: 'tab' } })
 const emit = defineEmits(['signed-out'])
 
 const SIZE_NAMES = { s: '小', m: '中', l: '大', w: '宽' }
@@ -44,6 +44,7 @@ const showGroupBar = computed(() => Boolean(props.home?.group_bar) && view.value
 const now = ref(new Date())
 const search = reactive({ query: '', engine: '', open: false, active: -1 })
 const activeSection = ref('')
+const viewer = reactive({ open: false, url: '', title: '' })
 const quickAdd = reactive({ open: false, title: '', internal_url: '', external_url: '', group: '', text: '', color: TEXT_ICON_COLORS[0], busy: false, error: '' })
 const template = computed(() => templateFor(layout.value))
 
@@ -274,8 +275,35 @@ async function resetLayout() {
   }
 }
 
+// Plain left clicks follow the chosen open mode; modified clicks keep the browser's behaviour.
+function openCard(event, item) {
+  const url = urlFor(cardById.value[item.id])
+  if (!url || props.openMode === 'tab' || props.openMode === 'same') return
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  if (props.openMode === 'window') {
+    const width = Math.min(1280, Math.round(window.screen.availWidth * 0.8))
+    const height = Math.min(860, Math.round(window.screen.availHeight * 0.82))
+    const left = Math.round((window.screen.availWidth - width) / 2)
+    const top = Math.round((window.screen.availHeight - height) / 2)
+    const opened = window.open(url, `qm-card-${item.id}`, `popup,width=${width},height=${height},left=${left},top=${top}`)
+    if (opened) opened.opener = null
+    else window.open(url, '_blank', 'noopener,noreferrer')
+    return
+  }
+  Object.assign(viewer, { open: true, url, title: cardById.value[item.id]?.title || '' })
+}
+
+function closeViewer() {
+  viewer.open = false
+  viewer.url = ''
+}
+
 function onTileClick(event, item) {
-  if (!editing.value) return
+  if (!editing.value) {
+    openCard(event, item)
+    return
+  }
   event.preventDefault()
   selectedId.value = selectedId.value === item.id ? null : item.id
 }
@@ -349,7 +377,8 @@ function onOutsidePointer(event) {
 
 function onGlobalKey(event) {
   if (event.key !== 'Escape') return
-  if (menu.open) closeMenu()
+  if (viewer.open) closeViewer()
+  else if (menu.open) closeMenu()
   else if (quickAdd.open) quickAdd.open = false
 }
 
@@ -669,7 +698,7 @@ onBeforeUnmount(() => {
       <div v-show="!section.collapsed || display.on" class="tile-grid">
         <component :is="!editing && urlFor(cardById[item.id]) ? 'a' : 'div'" v-for="item in section.items" :key="item.id"
           class="tile" :class="[`size-${sizeOf(item)}`, { selected: selectedId === item.id, ghosted: drag.id === item.id, gone: containers[item.id]?.state === 'removed' }]"
-          :href="!editing ? urlFor(cardById[item.id]) || undefined : undefined" target="_blank" rel="noopener noreferrer"
+          :href="!editing ? urlFor(cardById[item.id]) || undefined : undefined" :target="openMode === 'same' ? '_self' : '_blank'" rel="noopener noreferrer"
           :tabindex="editing ? 0 : undefined" :role="editing ? 'button' : undefined" :aria-pressed="editing ? selectedId === item.id : undefined"
           data-tile :data-id="item.id" @click="onTileClick($event, item)" @keydown="onTileKey($event, item)">
           <span v-if="!template.textOnly" class="tile-icon-wrap">
@@ -770,6 +799,16 @@ onBeforeUnmount(() => {
           <button type="submit" class="primary" :disabled="quickAdd.busy">{{ quickAdd.busy ? '正在添加' : '添加' }}</button>
         </div>
       </form>
+    </div>
+
+    <div v-if="viewer.open" class="card-viewer" role="dialog" aria-modal="true" :aria-label="viewer.title">
+      <header>
+        <strong translate="no">{{ viewer.title }}</strong>
+        <a class="ghost small" :href="viewer.url" target="_blank" rel="noopener noreferrer" @click="closeViewer">在新标签页打开</a>
+        <button type="button" class="ghost small" @click="closeViewer">关闭</button>
+      </header>
+      <iframe :src="viewer.url" :title="viewer.title" referrerpolicy="no-referrer" sandbox="allow-forms allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"></iframe>
+      <p class="card-viewer-note">如果这里一片空白，说明这个服务不允许被嵌入别的页面，请点“在新标签页打开”。面板通过 HTTPS 打开时，http:// 的服务也无法在这里显示。</p>
     </div>
 
     <div v-if="drag.id" class="drag-ghost" :style="{ left: `${drag.x}px`, top: `${drag.y}px` }">{{ drag.title }}</div>

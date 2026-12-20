@@ -117,6 +117,14 @@ const HOME_DIRECTIONS = [
 ]
 const homeDirection = ref('row')
 const homeSwap = ref(false)
+const OPEN_MODES = [
+  { id: 'tab', name: '新标签页', description: '默认，保留当前页面' },
+  { id: 'same', name: '当前页面', description: '直接跳转，按返回回到首页' },
+  { id: 'window', name: '小窗口', description: '在居中的独立小窗口里打开' },
+  { id: 'viewer', name: '内置浏览', description: '在首页上叠一层打开，有些服务不允许' },
+]
+const openMode = ref('tab')
+const darkSkin = ref('classic')
 // The home settings open as a drawer over the live home page. The admin's
 // 首页设置 page shows the same drawer by framing "/?embed=home-settings".
 const embedSettings = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embed') === 'home-settings'
@@ -201,6 +209,8 @@ function appearancePayload() {
     homeSplit: homeSplit.value,
     homeDirection: homeDirection.value,
     homeSwap: homeSwap.value,
+    openMode: openMode.value,
+    darkSkin: darkSkin.value,
     dashboardTemplate: dashboardTemplate.value,
     widgetOverrides: { ...(widgetOverrides.value || {}) },
     chartOverrides: { ...(chartOverrides.value || {}) },
@@ -240,6 +250,8 @@ function applyAppearancePayload(saved) {
   homeSplit.value = HOME_SPLITS.some(item => item.id === saved?.homeSplit) ? saved.homeSplit : '50'
   homeDirection.value = HOME_DIRECTIONS.some(item => item.id === saved?.homeDirection) ? saved.homeDirection : 'row'
   homeSwap.value = saved?.homeSwap === true
+  openMode.value = OPEN_MODES.some(item => item.id === saved?.openMode) ? saved.openMode : 'tab'
+  darkSkin.value = SKINS.some(item => item.id === saved?.darkSkin && item.id !== 'light') ? saved.darkSkin : 'classic'
 }
 
 function updateBrowserThemeColor() {
@@ -387,6 +399,22 @@ async function setSkin(nextSkin) {
   saveAppearance()
   skinMenuOpen.value = false
   await refreshChartsForAppearance()
+}
+
+// One tap between the light skin and the dark skin used before it.
+async function toggleLightDark() {
+  if (skin.value === 'light') {
+    await setSkin(darkSkin.value || 'classic')
+  } else {
+    darkSkin.value = skin.value
+    await setSkin('light')
+  }
+}
+
+function setOpenMode(next) {
+  if (!OPEN_MODES.some(item => item.id === next)) return
+  openMode.value = next
+  saveAppearance()
 }
 
 async function setDensity(nextDensity) {
@@ -1437,6 +1465,10 @@ onBeforeUnmount(() => {
             <span class="refresh-icon" :class="{ spinning: coreRefreshing }"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v5h-5"/><path d="M19 11a7.5 7.5 0 1 0 .2 4"/></svg></span>
             <span class="refresh-copy">{{ coreRefreshing ? '刷新中' : '刷新实时数据' }}</span>
           </button>
+          <button v-if="!user?.display" type="button" class="theme-toggle-button" :aria-label="skin === 'light' ? '切换到深色' : '切换到浅色'" :title="skin === 'light' ? '切换到深色' : '切换到浅色'" @click="toggleLightDark">
+            <svg v-if="skin === 'light'" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          </button>
           <button v-if="!user?.display" type="button" class="settings-button" :class="{ active: settingsOpen }" @click="settingsOpen ? closeSettings() : openSettings('appearance')">
             <span class="settings-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg></span><span class="settings-copy">设置</span>
           </button>
@@ -1641,7 +1673,7 @@ onBeforeUnmount(() => {
 
       </div>
       <div class="home-pane home-pane--desktop">
-        <ServiceDesktop :user="user" :home="homeInfo" @signed-out="user = null" />
+        <ServiceDesktop :user="user" :home="homeInfo" :open-mode="openMode" @signed-out="user = null" />
       </div>
       </div>
 
@@ -1697,6 +1729,13 @@ onBeforeUnmount(() => {
               <button v-for="item in HOME_SPLITS" :key="item.id" type="button" :class="{ active: homeSplit===item.id }" :aria-pressed="homeSplit===item.id" @click="setHomeSplit(item.id)"><strong>{{ item.name }}</strong><small>{{ item.description }}</small></button>
             </div>
             <label class="home-swap-toggle"><input type="checkbox" :checked="homeSwap" @change="setHomeSwap($event.target.checked)" /> {{ homeDirection === 'row' ? '交换两边：服务卡片放在左边' : '交换两边：服务卡片放在上面' }}</label>
+          </section>
+          <section class="panel open-mode-panel">
+            <div class="panel-title"><h2>点卡片时怎么打开</h2><span>只影响你自己的账号</span></div>
+            <div class="settings-choice-grid open-mode-grid">
+              <button v-for="item in OPEN_MODES" :key="item.id" type="button" class="settings-choice-card" :class="{ active: openMode===item.id }" :aria-pressed="openMode===item.id" @click="setOpenMode(item.id)"><strong>{{ item.name }}</strong><small>{{ item.description }}</small></button>
+            </div>
+            <p class="muted">按住 Ctrl（Mac 上是 ⌘）点卡片，或用鼠标中键，总是在新标签页打开。右键卡片可以选择打开内网或外网地址。</p>
           </section>
           <section class="panel home-title-panel">
             <div class="panel-title"><h2>页面标题和标语</h2><span>所有人看到的都一样</span></div>

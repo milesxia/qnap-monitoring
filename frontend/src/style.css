@@ -1024,3 +1024,9 @@ td { color: #cbd5e1; max-width: 360px; overflow: hidden; text-overflow: ellipsis
 }
 
 /* V10 responsive overrides moved to frontend/src/mobile.css. */
+
+/* Light/dark switch next to Settings. */
+.theme-toggle-button { display: inline-grid; place-items: center; flex: none; width: 38px; min-height: 38px; padding: 0; border: 1px solid var(--skin-border); border-radius: 10px; color: var(--skin-muted); background: var(--skin-input); cursor: pointer; }
+.theme-toggle-button:hover { color: var(--skin-text); border-color: var(--skin-accent); background: var(--skin-nav-active); }
+.theme-toggle-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.open-mode-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
