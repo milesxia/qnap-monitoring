@@ -91,12 +91,15 @@ def load_config(path: str, environ=None) -> dict:
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     # Telegraf replaces ${VAR} (and ${VAR:-default}) before parsing; comments are left alone.
+    # Values are escaped for the quoted strings they land in, so a community string
+    # or host name with a quote or backslash cannot break the file.
+    def value(match):
+        raw = environ.get(match.group(1)) or (match.group(2) or "")
+        return raw.replace("\\", "\\\\").replace('"', '\\"')
+
     lines = []
     for line in text.splitlines():
-        if line.lstrip().startswith("#"):
-            lines.append(line)
-        else:
-            lines.append(_ENV.sub(lambda m: environ.get(m.group(1)) or (m.group(2) or ""), line))
+        lines.append(line if line.lstrip().startswith("#") else _ENV.sub(value, line))
     return tomllib.loads("\n".join(lines))
 
 
@@ -735,12 +738,27 @@ def run_once(path: str, out=sys.stdout, environ=None) -> int:
     return 1 if failed else 0
 
 
+def run_config(path: str, retry: float = 60.0) -> None:
+    """Start one exporter; a broken file or a taken port only affects this one, and is retried."""
+    last = ""
+    while True:
+        try:
+            exporter = Exporter(path)
+            exporter.start()
+            log(f"{os.path.basename(path)}: {len(exporter.inputs)} input(s) on {BIND}:{exporter.port}")
+            return
+        except Exception as exc:
+            message = f"{os.path.basename(path)} cannot start: {type(exc).__name__}: {exc}"
+            if message != last:
+                log(message + f" (retrying every {retry:g} s)")
+                last = message
+            time.sleep(retry)
+
+
 def main() -> None:
-    servers = []
+    # The other exporters in this process keep running whatever happens here.
     for path in CONFIGS:
-        exporter = Exporter(path)
-        servers.append(exporter.start())
-        log(f"{os.path.basename(path)}: {len(exporter.inputs)} input(s) on {BIND}:{exporter.port}")
+        threading.Thread(target=run_config, args=(path,), name=f"config-{os.path.basename(path)}", daemon=True).start()
     while True:
         time.sleep(3600)
 

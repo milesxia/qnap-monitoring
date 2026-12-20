@@ -32,7 +32,23 @@ APP_DB_RULES = (
 )
 
 
-def prune_app_db(path: Path, now: int, keep_days: int = KEEP_DAYS, per_card: int = IDENTITY_HISTORY_PER_CARD) -> dict[str, int]:
+BATCH = 5000
+
+
+def _delete_batched(db: sqlite3.Connection, table: str, condition: str, params: tuple, batch: int) -> int:
+    """Delete in batches, committing each, so other writers never wait long."""
+    total = 0
+    while True:
+        with db:
+            count = db.execute(f"DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE {condition} LIMIT ?)",
+                               (*params, batch)).rowcount
+        total += count
+        if count < batch:
+            return total
+
+
+def prune_app_db(path: Path, now: int, keep_days: int = KEEP_DAYS, per_card: int = IDENTITY_HISTORY_PER_CARD,
+                 batch: int = BATCH) -> dict[str, int]:
     removed: dict[str, int] = {}
     if not Path(path).exists():
         return removed
@@ -41,16 +57,14 @@ def prune_app_db(path: Path, now: int, keep_days: int = KEEP_DAYS, per_card: int
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for table, condition in APP_DB_RULES:
             if table in tables:
-                with db:
-                    removed[table] = db.execute(f"DELETE FROM {table} WHERE {condition}", (cutoff,)).rowcount
+                removed[table] = _delete_batched(db, table, condition, (cutoff,), batch)
         if "navigation_container_identity_history" in tables:
             # Each card keeps its newest records; a container that is recreated daily stays bounded.
-            with db:
-                removed["navigation_container_identity_history"] = db.execute(
-                    """DELETE FROM navigation_container_identity_history WHERE history_id IN (
-                         SELECT history_id FROM (
-                           SELECT history_id, ROW_NUMBER() OVER (PARTITION BY node_id, card_id ORDER BY history_id DESC) AS rank
-                           FROM navigation_container_identity_history) WHERE rank>?)""", (per_card,)).rowcount
+            removed["navigation_container_identity_history"] = _delete_batched(
+                db, "navigation_container_identity_history",
+                """history_id IN (SELECT history_id FROM (
+                     SELECT history_id, ROW_NUMBER() OVER (PARTITION BY node_id, card_id ORDER BY history_id DESC) AS rank
+                     FROM navigation_container_identity_history) WHERE rank>?)""", (per_card,), batch)
     return {table: count for table, count in removed.items() if count}
 
 

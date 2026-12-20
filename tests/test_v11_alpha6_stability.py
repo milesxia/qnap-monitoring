@@ -164,7 +164,7 @@ class ExporterBindTests(unittest.TestCase):
             source = (ROOT / "exporters" / name / f"{name}.py").read_text(encoding="utf-8")
             self.assertIn('BIND = os.environ.get("QNAP_EXPORTER_BIND", "127.0.0.1")', source, name)
             self.assertNotIn('"0.0.0.0", PORT', source, name)
-            self.assertIn("ThreadingHTTPServer((BIND, PORT), Handler)", source, name)
+            self.assertIn("ThreadingHTTPServer((BIND, PORT), handler)", source, name)
 
 
 class SupervisorTests(unittest.TestCase):

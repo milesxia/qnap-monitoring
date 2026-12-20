@@ -42,10 +42,11 @@ COPY --from=compose /docker-compose /usr/local/bin/docker-compose
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
 # supervisor from pip: Alpine's package would pull in a second Python.
-# pip itself is not needed at run time, so it leaves with the build.
+# pip itself is not needed at run time, so it leaves with the build; so do
+# ensurepip (creates virtual environments) and pydoc_data (interactive help()).
 RUN pip install --no-cache-dir -r /app/requirements.txt supervisor==4.3.0 \
     && pip uninstall -y pip \
-    && rm -rf /root/.cache
+    && rm -rf /root/.cache /usr/local/lib/python3.*/ensurepip /usr/local/lib/python3.*/pydoc_data
 
 COPY app /app/app
 COPY --from=frontend-build /src/dist /app/frontend

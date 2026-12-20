@@ -14,6 +14,7 @@ HOSTNAME = os.environ.get("QNAP_HOSTNAME", "QNAP-NAS")
 PORT = int(os.environ.get("QNAP_PROCESS_EXPORTER_PORT", "9276"))
 # Only the panel in the same container reads this; QNAP_EXPORTER_BIND=0.0.0.0 opens it to the network.
 BIND = os.environ.get("QNAP_EXPORTER_BIND", "127.0.0.1")
+BIND_RETRY_SECONDS = 30
 INTERVAL = max(10, int(os.environ.get("QNAP_PROCESS_SAMPLE_INTERVAL", "60")))
 TOP_N = min(30, max(5, int(os.environ.get("QNAP_PROCESS_TOP_N", "8"))))
 COMMAND_LIMIT = min(300, max(80, int(os.environ.get("QNAP_PROCESS_COMMAND_LIMIT", "100"))))
@@ -310,6 +311,19 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
+def serve_forever(handler):
+    """Listen on BIND:PORT; if the port is taken, say so and try again instead of
+    ending the process that the other exporters share."""
+    while True:
+        try:
+            server = ThreadingHTTPServer((BIND, PORT), handler)
+            break
+        except OSError as exc:
+            print(f"cannot listen on {BIND}:{PORT}: {exc}; retrying in {BIND_RETRY_SECONDS:g} s", flush=True)
+            time.sleep(BIND_RETRY_SECONDS)
+    server.serve_forever()
+
+
 def main():
     thread = threading.Thread(target=sampler, name="qnap-process-sampler", daemon=True)
     thread.start()
@@ -317,7 +331,7 @@ def main():
         f"QNAP process exporter listening on {BIND}:{PORT}; proc={PROC_ROOT}; interval={INTERVAL}s; top={TOP_N}",
         flush=True,
     )
-    ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
+    serve_forever(Handler)
 
 
 if __name__ == "__main__":

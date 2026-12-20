@@ -165,3 +165,19 @@ def test_each_migration_keeps_its_newest_two_copies(tmp_path):
 def test_housekeeping_is_installed_with_the_app():
     source = (Path(__file__).resolve().parents[1] / "app/main.py").read_text(encoding="utf-8")
     assert "housekeeping_service.install(app, settings)" in source
+
+
+def test_large_clean_ups_run_in_batches(tmp_path):
+    # alpha.7 (EVALUATION.md R3): the same result when deleting a few rows per transaction.
+    path = _app_db(tmp_path)
+    with sqlite3.connect(path) as db:
+        db.executemany("INSERT INTO audit_logs(user_id,username,action,detail,created_at) VALUES(1,'qnap','x','',?)",
+                       [(OLD,)] * 23 + [(RECENT,)] * 2)
+        db.executemany("""INSERT INTO navigation_container_identity_history(card_id,old_container_id,new_container_id,reason,created_at)
+                          VALUES(?,?,?,?,?)""", [("card", f"o{i}", f"n{i}", "recreated", OLD + i) for i in range(17)])
+    removed = prune_app_db(path, NOW, per_card=5, batch=4)
+    assert removed == {"audit_logs": 23, "navigation_container_identity_history": 12}
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0] == 2
+        assert [r[0] for r in db.execute("SELECT old_container_id FROM navigation_container_identity_history ORDER BY history_id")] == \
+            ["o12", "o13", "o14", "o15", "o16"]

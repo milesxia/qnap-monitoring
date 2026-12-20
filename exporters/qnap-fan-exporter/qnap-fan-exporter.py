@@ -15,6 +15,7 @@ HOSTNAME = os.environ.get("QNAP_HOSTNAME", "qnap")
 PORT = int(os.environ.get("QNAP_FAN_EXPORTER_PORT", "9278"))
 # Only the panel in the same container reads this; QNAP_EXPORTER_BIND=0.0.0.0 opens it to the network.
 BIND = os.environ.get("QNAP_EXPORTER_BIND", "127.0.0.1")
+BIND_RETRY_SECONDS = 30
 SYS_ROOT = os.environ.get("QNAP_FAN_SYS_ROOT", "/host-sys")
 HOST_ROOT = os.environ.get("QNAP_FAN_HOST_ROOT", "/host-proc/1/root")
 SNMP_URL = os.environ.get("QNAP_SNMP_METRICS_URL", "http://qnap-exporter:9273/metrics")
@@ -603,6 +604,19 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
+def serve_forever(handler):
+    """Listen on BIND:PORT; if the port is taken, say so and try again instead of
+    ending the process that the other exporters share."""
+    while True:
+        try:
+            server = ThreadingHTTPServer((BIND, PORT), handler)
+            break
+        except OSError as exc:
+            print(f"cannot listen on {BIND}:{PORT}: {exc}; retrying in {BIND_RETRY_SECONDS:g} s", flush=True)
+            time.sleep(BIND_RETRY_SECONDS)
+    server.serve_forever()
+
+
 def main():
     thread = threading.Thread(target=refresh_loop, name="qnap-fan-refresh", daemon=True)
     thread.start()
@@ -611,7 +625,7 @@ def main():
         f"system=SNMP; cpu=QNAP-HAL; pcie=PCIe-hwmon; host_root={HOST_ROOT}",
         flush=True,
     )
-    ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
+    serve_forever(Handler)
 
 
 if __name__ == "__main__":

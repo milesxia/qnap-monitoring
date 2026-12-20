@@ -12,6 +12,7 @@ HOSTNAME = os.environ.get("QNAP_HOSTNAME", "QNAP-NAS")
 PORT = int(os.environ.get("QNAP_REALTIME_EXPORTER_PORT", "9277"))
 # Only the panel in the same container reads this; QNAP_EXPORTER_BIND=0.0.0.0 opens it to the network.
 BIND = os.environ.get("QNAP_EXPORTER_BIND", "127.0.0.1")
+BIND_RETRY_SECONDS = 30
 EXPORTER_VERSION = os.environ.get("QNAP_REALTIME_EXPORTER_VERSION", "8.16")
 SAMPLE_WINDOW_SECONDS = max(0.2, min(2.0, float(os.environ.get("QNAP_REALTIME_SAMPLE_SECONDS", "1"))))
 
@@ -658,9 +659,22 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
+def serve_forever(handler):
+    """Listen on BIND:PORT; if the port is taken, say so and try again instead of
+    ending the process that the other exporters share."""
+    while True:
+        try:
+            server = ThreadingHTTPServer((BIND, PORT), handler)
+            break
+        except OSError as exc:
+            print(f"cannot listen on {BIND}:{PORT}: {exc}; retrying in {BIND_RETRY_SECONDS:g} s", flush=True)
+            time.sleep(BIND_RETRY_SECONDS)
+    server.serve_forever()
+
+
 def main():
     print(f"QNAP realtime exporter v{EXPORTER_VERSION} listening on {BIND}:{PORT}; proc={PROC_ROOT}; sys={SYS_ROOT}", flush=True)
-    ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
+    serve_forever(Handler)
 
 
 if __name__ == "__main__":

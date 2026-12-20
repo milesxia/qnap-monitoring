@@ -386,3 +386,76 @@ class PackagingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IsolationTests(unittest.TestCase):
+    """alpha.7 (EVALUATION.md R1, R2): one exporter's trouble stays with that exporter."""
+
+    def test_quotes_in_environment_values_survive(self):
+        config = mx.load_config(str(ROOT / "exporters/qnap-exporter/telegraf.conf"),
+                                {"NAS_IP": "10.0.0.2", "SNMP_COMMUNITY": 'pub"l\\ic', "QNAP_HOSTNAME": 'nas "1"'})
+        self.assertEqual(config["inputs"]["snmp"][0]["community"], 'pub"l\\ic')
+        self.assertEqual(config["agent"]["hostname"], 'nas "1"')
+
+    def test_a_broken_config_is_retried_without_raising(self):
+        import threading
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.conf"
+            path.write_text("[agent\n", encoding="utf-8")
+            with _quiet():
+                thread = threading.Thread(target=mx.run_config, args=(str(path), 0.1), daemon=True)
+                thread.start()
+                time.sleep(0.3)
+                self.assertTrue(thread.is_alive())
+                with socket.socket() as probe:
+                    probe.bind(("127.0.0.1", 0))
+                    port = probe.getsockname()[1]
+                path.write_text(textwrap.dedent(f'''\
+                    [agent]
+                      hostname = "h"
+                    [[outputs.prometheus_client]]
+                      listen = ":{port}"
+                    [[inputs.exec]]
+                      commands = [["/bin/sh", "-c", "echo 'ok v=1'"]]
+                    '''), encoding="utf-8")
+                thread.join(timeout=5)
+            self.assertFalse(thread.is_alive())
+            deadline = time.monotonic() + 5
+            body = ""
+            while time.monotonic() < deadline and "ok_v" not in body:
+                try:
+                    body = urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=1).read().decode()
+                except OSError:
+                    pass
+                time.sleep(0.05)
+            self.assertIn('ok_v{host="h"} 1', body)
+
+    def test_python_exporters_wait_for_a_taken_port(self):
+        import threading
+        spec = importlib.util.spec_from_file_location("realtime_for_test", ROOT / "exporters/qnap-realtime-exporter/qnap-realtime-exporter.py")
+        realtime = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(realtime)
+        blocker = socket.socket()
+        blocker.bind(("127.0.0.1", 0))
+        blocker.listen()
+        realtime.PORT = blocker.getsockname()[1]
+        realtime.BIND = "127.0.0.1"
+        realtime.BIND_RETRY_SECONDS = 0.1
+        out = io.StringIO()
+        import contextlib
+        with contextlib.redirect_stdout(out):
+            thread = threading.Thread(target=realtime.serve_forever, args=(realtime.Handler,), daemon=True)
+            thread.start()
+            time.sleep(0.35)
+            self.assertTrue(thread.is_alive())
+            blocker.close()
+            deadline = time.monotonic() + 5
+            answered = False
+            while time.monotonic() < deadline and not answered:
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{realtime.PORT}/metrics", timeout=1).read()
+                    answered = True
+                except OSError:
+                    time.sleep(0.05)
+        self.assertTrue(answered)
+        self.assertIn("retrying in 0.1 s", out.getvalue())

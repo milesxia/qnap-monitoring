@@ -49,6 +49,11 @@ class ImageToolTests(unittest.TestCase):
         self.assertEqual(apk_packages(), KEPT_PACKAGES)
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("pip uninstall -y pip", dockerfile)
+        # alpha.7 (EVALUATION.md R4): unused parts of Python go too, and nothing imports them.
+        self.assertIn("/usr/local/lib/python3.*/ensurepip /usr/local/lib/python3.*/pydoc_data", dockerfile)
+        for path in PYTHON_SOURCES:
+            text = path.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"\b(import|from) (ensurepip|pydoc_data|pydoc)\b", str(path))
         self.assertNotIn("curl", re.search(r"HEALTHCHECK[^\n]*\n[^\n]*", dockerfile).group(0))
 
     def test_scripts_do_not_call_removed_commands(self):
