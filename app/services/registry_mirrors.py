@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ipaddress
-import json
 import socket
 import sqlite3
 import time

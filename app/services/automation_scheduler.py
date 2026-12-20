@@ -10,7 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.config import settings
-from app.storage.automation_schedule_db import AutomationScheduleError, AutomationScheduleStore
+from app.storage.automation_schedule_db import AutomationScheduleStore
 
 
 logger = logging.getLogger(__name__)

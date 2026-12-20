@@ -173,11 +173,15 @@ async function loadList(key) {
     lists.value = { ...lists.value, [key]: data?.items || [] }
     errors.value = { ...errors.value, [key]: '' }
   } catch (failure) {
-    errors.value = { ...errors.value, [key]: failure.message }
+    // Docker switched off is explained once by the banner above, not per list.
+    const disabled = failure.code === 'docker_engine_disabled'
+    if (disabled && engine.value) engine.value = { ...engine.value, enabled: false }
+    errors.value = { ...errors.value, [key]: disabled ? '' : failure.message }
   } finally {
     loaded.value = { ...loaded.value, [key]: true }
   }
 }
+const dockerOff = computed(() => engine.value?.enabled === false)
 
 async function loadTasks() {
   if (!canOperate.value) return
@@ -551,7 +555,7 @@ onBeforeUnmount(() => {
             <button type="button" class="danger" title="删除容器（保留数据卷）" :disabled="!canAct(item, 'remove')" @click="removeContainer(item)">删除</button>
           </div>
         </article>
-        <p v-if="loaded.containers && !containers.length" class="admin-empty">{{ lists.containers.length ? '没有符合筛选条件的容器。' : '这台主机上还没有容器。' }}</p>
+        <p v-if="loaded.containers && !containers.length && !dockerOff" class="admin-empty">{{ lists.containers.length ? '没有符合筛选条件的容器。' : '这台主机上还没有容器。' }}</p>
       </div>
       <div v-else class="admin-table-wrap">
         <table class="admin-table">
@@ -574,7 +578,7 @@ onBeforeUnmount(() => {
                 </div>
               </td>
             </tr>
-            <tr v-if="loaded.containers && !containers.length"><td colspan="6" class="admin-empty">{{ lists.containers.length ? '没有符合筛选条件的容器。' : '这台主机上还没有容器。' }}</td></tr>
+            <tr v-if="loaded.containers && !containers.length && !dockerOff"><td colspan="6" class="admin-empty">{{ lists.containers.length ? '没有符合筛选条件的容器。' : '这台主机上还没有容器。' }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -591,7 +595,7 @@ onBeforeUnmount(() => {
             <td><span class="tone-label" :data-tone="image.containers > 0 ? 'ok' : 'muted'">{{ image.containers > 0 ? `使用中 ${image.containers}` : image.containers === 0 ? '可回收' : '—' }}</span></td>
             <td class="cell-actions"><button v-if="isAdmin" type="button" class="admin-button small danger" :disabled="!mutationsEnabled || image.containers !== 0 || Boolean(busy[image.id])" @click="removeImage(image)">删除</button></td>
           </tr>
-          <tr v-if="loaded.images && !images.length"><td colspan="5" class="admin-empty">{{ lists.images.length ? '没有符合筛选条件的镜像。' : '没有本地镜像。' }}</td></tr>
+          <tr v-if="loaded.images && !images.length && !dockerOff"><td colspan="5" class="admin-empty">{{ lists.images.length ? '没有符合筛选条件的镜像。' : '没有本地镜像。' }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -616,7 +620,7 @@ onBeforeUnmount(() => {
                 <td class="hide-narrow"><div class="chip-row"><span v-if="builtinNetwork(network)" class="chip">系统自带</span><span v-if="network.internal" class="chip">内部网络</span><span v-if="network.attachable" class="chip">可附加</span></div></td>
                 <td class="cell-actions"><button v-if="isAdmin" type="button" class="admin-button small danger" :disabled="!mutationsEnabled || builtinNetwork(network) || network.container_count > 0 || Boolean(busy[network.id])" @click="removeNetwork(network)">删除</button></td>
               </tr>
-              <tr v-if="loaded.networks && !lists.networks.length"><td colspan="6" class="admin-empty">没有网络。</td></tr>
+              <tr v-if="loaded.networks && !lists.networks.length && !dockerOff"><td colspan="6" class="admin-empty">没有网络。</td></tr>
             </tbody>
           </table>
         </div>
@@ -637,7 +641,7 @@ onBeforeUnmount(() => {
                 <td class="hide-narrow">{{ formatDateTime(volume.created_at) }}</td>
                 <td class="cell-actions"><button v-if="isAdmin" type="button" class="admin-button small danger" :disabled="!mutationsEnabled || Boolean(busy[volume.name])" @click="removeVolume(volume)">删除</button></td>
               </tr>
-              <tr v-if="loaded.volumes && !lists.volumes.length"><td colspan="4" class="admin-empty">没有数据卷。</td></tr>
+              <tr v-if="loaded.volumes && !lists.volumes.length && !dockerOff"><td colspan="4" class="admin-empty">没有数据卷。</td></tr>
             </tbody>
           </table>
         </div>

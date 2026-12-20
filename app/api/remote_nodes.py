@@ -8,9 +8,9 @@ import re
 import time
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
-from starlette.responses import JSONResponse, Response
+from starlette.responses import Response
 
 from app.auth.dependencies import require_role
 from app.services.remote_nodes import RemoteNodeError, RemoteNodeManager
@@ -502,7 +502,6 @@ async def ssh_terminal(websocket: WebSocket, node_id: str):
     connection = channel = None
     actor = _actor(user)
     line_buffer = ""
-    session_started = int(time.time())
     last_input = time.monotonic()
     session_started_monotonic = time.monotonic()
     try:

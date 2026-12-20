@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 import subprocess
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Callable
@@ -24,8 +27,44 @@ class CollectorStatus:
     ok: bool = False
     last_success: int = 0
     last_error: str = ""
+    last_error_detail: str = ""
     sample_count: int = 0
     latency_ms: int = 0
+
+    def failed(self, exc: BaseException, target: "CollectorTarget | None" = None) -> None:
+        self.ok = False
+        self.last_error = describe_collector_error(exc, target)
+        self.last_error_detail = f"{type(exc).__name__}: {exc}"[:300]
+
+    def succeeded(self) -> None:
+        self.ok = True
+        self.last_error = ""
+        self.last_error_detail = ""
+
+
+def describe_collector_error(exc: BaseException, target: "CollectorTarget | None" = None) -> str:
+    """A sentence for the dashboard; the exception itself stays in last_error_detail."""
+    port = ""
+    if target is not None:
+        port = urllib.parse.urlsplit(target.url).port or ""
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) and not isinstance(exc, urllib.error.HTTPError) else exc
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "采集脚本运行超时。"
+    if isinstance(exc, subprocess.CalledProcessError):
+        return f"采集脚本出错（退出码 {exc.returncode}）。"
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"采集程序返回了 HTTP {exc.code}。"
+    if isinstance(reason, ConnectionRefusedError):
+        return f"采集程序没有运行（端口 {port} 拒绝连接）。" if port else "采集程序没有运行（连接被拒绝）。"
+    if isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in str(reason):
+        return f"采集程序没有在 {target.timeout:g} 秒内响应。" if target is not None else "采集程序响应超时。"
+    if isinstance(exc, (ValueError, UnicodeError)):
+        return "采集程序返回的数据无法解析。"
+    if isinstance(exc, RuntimeError):
+        return "采集脚本没有返回可用的数据。"
+    if isinstance(exc, OSError):
+        return "无法连接采集程序。"
+    return "采集失败。"
 
 
 # Keep the V8.17 exporter responsibilities and collection cadence. V9 only
@@ -203,9 +242,8 @@ class CollectorManager:
                 await self._merge_samples(realtime_samples, replace_network=True)
                 now = int(time.time())
                 state = self.status["realtime"]
-                state.ok = True
+                state.succeeded()
                 state.last_success = now
-                state.last_error = ""
                 state.sample_count = len(realtime_samples)
                 state.latency_ms = int((time.monotonic() - started) * 1000)
                 if self.mode_provider() == "full":
@@ -215,8 +253,7 @@ class CollectorManager:
                 result["realtime"] = True
             except Exception as exc:
                 state = self.status["realtime"]
-                state.ok = False
-                state.last_error = str(exc)[:300]
+                state.failed(exc, realtime)
                 state.latency_ms = int((time.monotonic() - started) * 1000)
                 result["errors"].append(f"realtime: {exc}")
 
@@ -283,9 +320,8 @@ class CollectorManager:
                 await self._merge_samples(samples, replace_network=(target.name == "realtime"))
                 elapsed = int((time.monotonic() - started) * 1000)
                 state = self.status[target.name]
-                state.ok = True
+                state.succeeded()
                 state.last_success = now
-                state.last_error = ""
                 state.sample_count = len(samples)
                 state.latency_ms = elapsed
                 if self.mode_provider() == "full":
@@ -296,8 +332,7 @@ class CollectorManager:
                 raise
             except Exception as exc:
                 state = self.status[target.name]
-                state.ok = False
-                state.last_error = str(exc)[:300]
+                state.failed(exc, target)
                 state.latency_ms = int((time.monotonic() - started) * 1000)
             elapsed = time.monotonic() - started
             await asyncio.sleep(max(0.5, target.interval - elapsed))
@@ -501,6 +536,7 @@ class CollectorManager:
                 "ok": state.ok,
                 "last_success": state.last_success,
                 "last_error": state.last_error,
+                "last_error_detail": state.last_error_detail,
                 "sample_count": state.sample_count,
                 "latency_ms": state.latency_ms,
             }

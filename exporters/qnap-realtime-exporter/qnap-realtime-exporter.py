@@ -261,7 +261,6 @@ def _physical_interfaces(network):
     for interface in network:
         if ignored_interface(interface) or interface_type(interface) != "physical":
             continue
-        state = interface_state(interface)
         rows.append((0 if _interface_connected(interface) else 1, _interface_sort_key(interface), interface))
     return [item[2] for item in sorted(rows)]
 

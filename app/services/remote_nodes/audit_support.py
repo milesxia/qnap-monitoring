@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import hashlib
 import hmac
 import json
 
-from .store import RemoteNodeError
 
 
 def verify_audit_chain(store) -> dict:

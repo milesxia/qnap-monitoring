@@ -105,3 +105,18 @@ class ImageToolTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaticCheckTests(unittest.TestCase):
+    """EVALUATION.md B6: the code that ships stays free of unused imports and variables."""
+
+    def test_pyflakes_is_clean_for_shipped_code(self):
+        try:
+            from pyflakes import api, reporter
+        except ImportError:
+            self.skipTest("pyflakes is not installed")
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        paths = [str(ROOT / name) for name in ("app", "exporters", "remote-agent", "scripts/package")]
+        count = api.checkRecursive(paths, reporter.Reporter(out, err))
+        self.assertEqual(count, 0, out.getvalue() + err.getvalue())

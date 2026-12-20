@@ -457,7 +457,6 @@ class NavigationIdentityService:
         }
 
     def _container_already_bound(self, container_id: str) -> bool:
-        import sqlite3
         with self.store._lock, self.store._connection() as conn:
             row = conn.execute(
                 "SELECT 1 FROM navigation_cards WHERE node_id='local' AND card_type='container' AND container_id=? LIMIT 1",

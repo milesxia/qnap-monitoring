@@ -5,7 +5,6 @@ import inspect
 import logging
 import re
 import time
-import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import urlsplit, urlunsplit
@@ -63,7 +62,7 @@ class IntegrationManager:
 
     def _validate_instance(self, provider_id: str, name: str, base_url: str, credentials: dict[str, Any] | None,
                            settings: dict[str, Any] | None, poll_interval: int) -> tuple[str, dict[str, Any], int]:
-        spec = get_provider(provider_id)
+        get_provider(provider_id)  # raises ValueError for an unknown provider
         clean_name = str(name or "").strip()
         clean_settings = settings if isinstance(settings, dict) else {}
         if not clean_name or len(clean_name) > 100:

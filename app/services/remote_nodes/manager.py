@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import hmac
 import json
 import logging
 import math
@@ -11,10 +9,9 @@ import re
 import secrets
 import time
 from pathlib import Path
-from typing import Any
 
 from .protocol import redact_text, safe_agent_payload, validate_job, verify
-from .ssh import SSHConnection, probe_host_key, safe_container_id, safe_project_name, sftp_list, sftp_read, sftp_upload
+from .ssh import SSHConnection, probe_host_key, safe_container_id, sftp_list, sftp_read, sftp_upload
 from .keys import SSHKeyVault
 from .metrics import HOST_ARGV, RETENTION_SECONDS, HostSampler, parse_df, parse_proc, raw_from_agent, summary
 from .store import RemoteNodeError, RemoteNodeStore

@@ -1,17 +1,15 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 import logging
 import os
 import re
 import time
-import uuid
 from pathlib import Path
 from typing import Any
 
 from app.config import settings
-from app.services.automation_update_store import AutomationUpdateStore, AutomationUpdateStoreError
+from app.services.automation_update_store import AutomationUpdateStore
 from app.services.registry_mirrors import RegistryMirrorCatalog, RegistryMirrorError, pull_with_policy
 from app.services.docker_update_engine_adapter import DockerUpdateEngineAdapter
 

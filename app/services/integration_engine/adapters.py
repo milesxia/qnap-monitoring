@@ -8,8 +8,6 @@ import subprocess
 import tempfile
 import time
 import urllib.parse
-import xml.etree.ElementTree as ET
-from http.cookiejar import CookieJar
 from pathlib import Path
 from typing import Any
 

@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from app.auth.dependencies import current_user, require_role
+from app.auth.dependencies import require_role
 from app.config import settings
 from app.services.navigation_reconciliation import NavigationReconciliation
 from app.storage.navigation_db import NavigationError, NavigationStore

@@ -4,7 +4,6 @@ import hashlib
 import ipaddress
 import json
 import re
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit

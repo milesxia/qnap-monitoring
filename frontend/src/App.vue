@@ -1685,10 +1685,10 @@ onBeforeUnmount(() => {
         </section>
 
         <section class="panel dashboard-section dashboard-section--collectors"><div class="panel-title"><h2>采集器状态</h2><span>{{ summary?.sample_metric_count || 0 }} 个实时指标</span></div>
-          <div class="collector-grid desktop-only-detail"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div>
+          <div class="collector-grid desktop-only-detail"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error_detail || state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div>
           <details class="mobile-only-detail mobile-secondary-details mobile-collector-details">
             <summary>展开采集器状态</summary>
-            <div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="`mobile-${name}`" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div>
+            <div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="`mobile-${name}`" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error_detail || state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div>
           </details>
         </section>
       </section>
@@ -1879,7 +1879,7 @@ onBeforeUnmount(() => {
 
         <div v-else-if="settingsSection==='info'" class="settings-stack">
           <div class="cards three"><article class="metric-card"><span>运行模式</span><strong class="smaller">{{ mode.toUpperCase() }}</strong></article><article class="metric-card"><span>实时指标</span><strong class="smaller">{{ summary?.sample_metric_count || 0 }}</strong></article><article class="metric-card"><span>SQLite</span><strong class="smaller">{{ systemStatus?.metrics_db?.exists ? '已创建' : '尚未创建' }}</strong></article></div>
-          <section class="panel"><div class="panel-title"><h2>采集器状态</h2><span>{{ summary?.sample_metric_count || 0 }} metrics</span></div><div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div></section>
+          <section class="panel"><div class="panel-title"><h2>采集器状态</h2><span>{{ summary?.sample_metric_count || 0 }} metrics</span></div><div class="collector-grid"><div v-for="(state, name) in summary?.collectors || {}" :key="name" class="collector"><span class="status-dot" :class="state.ok ? 'recording':'error'"></span><div><strong>{{ collectorName(name) }}</strong><small v-if="state.ok">{{ state.sample_count }} metrics · {{ state.latency_ms }}ms</small><small v-else :title="state.last_error_detail || state.last_error">{{ state.last_error || '等待首次采集' }}</small></div></div></div></section>
           <section class="panel"><div class="panel-title"><h2>自适应布局</h2></div><p class="muted">看板使用 ResizeObserver 监听图表容器尺寸变化，容器变宽、变窄或换行时，ECharts 会自动重新计算尺寸。</p></section>
         </div>
       </aside>
