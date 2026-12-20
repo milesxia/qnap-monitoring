@@ -41,7 +41,7 @@ RUN apk add --no-cache git \
 FROM docker/compose-bin:${COMPOSE_VERSION} AS compose
 
 FROM python:${PYTHON_VERSION}
-ARG APP_VERSION=11.0.0-alpha.4
+ARG APP_VERSION=11.0.0-alpha.5
 LABEL org.opencontainers.image.title="QNAP Monitoring" \
       org.opencontainers.image.description="Self-hosted QNAP NAS dashboard, service desktop and Docker management" \
       org.opencontainers.image.version="${APP_VERSION}" \

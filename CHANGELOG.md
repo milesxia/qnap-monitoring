@@ -1,5 +1,18 @@
 # Changelog / 版本记录
 
+## 11.0.0-alpha.5
+
+- Cards show the state of their container (running, unhealthy, paused, stopped, gone) with CPU and memory, for this NAS and for SSH and Agent nodes; sampling only runs while someone has the home page open. / 卡片显示容器状态点和 CPU、内存（本机和远程节点），只在有人打开首页时采样。
+- Text icons; right-click (long-press) a card to open or copy its internal or external address or hide it; administrators right-click empty space to add a card. / 文字图标；右键卡片打开或复制内外网地址、隐藏；管理员右键空白处添加卡片。
+- Above the cards: time, date and a search bar that finds cards and searches the web with chosen engines; below: a group bar. / 卡片上方的时间、日期和搜索栏（先找卡片，回车搜网页，引擎可增删），下方的分组栏。
+- Wallpaper from a picture address, a separate phone wallpaper, card corners and icon shape; cards open in a new tab, this page, a small window or a built-in viewer; a light/dark switch. / 网址壁纸、手机单独壁纸、卡片圆角、图标形状；打开方式；深浅切换。
+- Docker-Panel appearance also brings its clock, search bar, engines, bottom navigation, icon shape, corners and phone wallpaper. / Docker-Panel 外观一键应用的内容更多了。
+- Nodes: a Monitor tab with CPU, memory and disk, and network charts (1, 6 or 24 hours), node monitor cards for the home page, and reminders to rotate Agent secrets (90, 180 or 365 days). Agent 1.1.0 reports CPU usage and container CPU/memory. / 节点监控图表、节点监控卡片、Agent 密钥轮换提醒；Agent 1.1.0。
+- Telegram buttons and commands (status, containers, logs, start/stop/restart with confirmation) without a public webhook; a new WeCom app channel with an encrypted callback for the same commands. / Telegram 按钮和命令；企业微信应用渠道和加密回调。
+- Integrations: CloudDrive2, NextEmby, NovaEmby, Nezha, OpenList, Synology DSM; a download task list for qBittorrent and Transmission with pause, resume, check and delete. / 新集成和下载任务列表。
+- Smaller and lighter: the dashboard script is 242 KB instead of 1.28 MB (charts load on demand), and the realtime, process and fan exporters share one process (about 37 MB less memory). / 首页脚本 1.28 MB → 242 KB；三个采集器合成一个进程。
+- Fixes: Agent online/offline notifications were never sent; old Agent jobs were never deleted and polled container lists grew the database; routine Agent reads filled the audit log; the Agent ignored a custom docker path for container lists; qBittorrent 4.x pause/resume used 5.x endpoint names; the notification sender only started after the notifications page was opened. / 修复：Agent 上下线通知没发出、Agent 任务记录不清理、例行读取刷审计日志、Agent 不认自定义 docker 路径、qBittorrent 4.x 暂停继续失败、通知发送程序要等打开通知页才启动。
+
 ## 11.0.0-alpha.4
 
 - Docker-Panel backups import again: every 2.x release that writes backup format 4 (including 2.3.5) is accepted. Keys hidden in a card's address are removed and the link is kept; an unreadable icon is skipped instead of stopping the import; earlier Docker-Panel imports are recognised, so importing again updates them instead of duplicating. / Docker-Panel 备份又能导入了（2.x 的第 4 版格式，包括 2.3.5）；地址里的密钥会被去掉、链接保留；读不出的图标跳过；再次导入会更新而不是重复。

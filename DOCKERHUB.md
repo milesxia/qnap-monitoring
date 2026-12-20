@@ -6,7 +6,8 @@
 
 | 标签 | 说明 |
 |---|---|
-| `11.0.0-alpha.4`、`latest` | V11 第四个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.5`、`latest` | V11 第五个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.4` | V11 第四个预发布版 |
 | `11.0.0-alpha.3` | V11 第三个预发布版 |
 | `11.0.0-alpha.2` | V11 第二个预发布版 |
 | `11.0.0-alpha.1` | V11 第一个预发布版（2026-12-14） |
@@ -15,7 +16,19 @@
 
 源码、英文说明和完整版本记录：<https://github.com/milesxia/qnap-monitoring>
 
-## 11.0.0-alpha.4 新内容
+## 11.0.0-alpha.5 新内容
+
+- **卡片看得到容器状态**：状态点（运行中、不健康、已暂停、已停止、容器已不在）和 CPU、内存，本机和 SSH、Agent 节点都支持；只在有人打开首页时采样。
+- **卡片更好用**：文字图标；右键（手机长按）卡片可以打开或复制内网/外网地址、从自己的桌面隐藏；管理员右键空白处直接添加卡片。
+- **首页顶部和底部**：时间、日期、搜索栏（先找卡片，回车用选好的搜索引擎搜网页，引擎可以增删）；底部分组栏，点一下跳到对应分组。
+- **外观**：网址壁纸、手机单独壁纸、卡片圆角、图标形状；点卡片的打开方式（新标签页、当前页面、小窗口、内置浏览）；右上角深浅切换。Docker-Panel 的这些外观设置也能一键应用。
+- **节点**：节点页“监控”页签有 CPU、内存和硬盘、网络图（1/6/24 小时）；可以把节点监控卡片加到首页；Agent 密钥用满 90/180/365 天前提醒轮换。远程 CPU 使用率和容器 CPU/内存需要 Agent 1.1.0。
+- **Telegram 按钮和命令**：发“状态”“容器”“日志 名称”，启动/停止/重启要单独允许并逐次确认；不需要公网回调地址。新增“企业微信应用”渠道，可以通过加密回调发同样的命令。
+- **新集成**：CloudDrive2、NextEmby、NovaEmby、哪吒监控、OpenList、群晖 DSM；qBittorrent 和 Transmission 的下载任务可以暂停、继续、校验、删除（删除只限管理员）。
+- **更小更省**：首页脚本 1.28 MB → 242 KB（图表按需加载）；三个采集器合成一个进程，内存少约 37 MB。
+- **修复**：Agent 上下线通知没有发出去；Agent 任务记录不清理导致数据库变大；qBittorrent 4.x 暂停/继续失败；通知发送程序要等有人打开通知页才启动；等等。
+
+## 11.0.0-alpha.4 内容
 
 - **Docker-Panel 备份能导入了**：2.x 的第 4 版备份格式（包括 2.3.5）都能导入；地址里带的密钥会被去掉、链接保留；读不出的图标跳过；再次导入会更新已有卡片，不会重复。
 - **可选导入账号和密钥**：导入窗口里勾选后，Docker-Panel 的集成（威联通、Emby、Transmission、MoviePilot 等）变成集成实例并加密保存，对应卡片自动关联；Lucky 地址和令牌填进自动地址设置。预览、回执和审计日志里都不会出现密钥。
@@ -59,7 +72,7 @@
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:11.0.0-alpha.4
+    image: milesxia/qnap-monitoring:11.0.0-alpha.5
     container_name: qnap-monitoring
     restart: unless-stopped
     # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged
@@ -119,13 +132,17 @@ services:
 
 带完整中英双语注释的版本见 GitHub 仓库里的 [`docker-compose.yml`](https://github.com/milesxia/qnap-monitoring/blob/main/docker-compose.yml)。
 
+## 从 11.0.0-alpha.4 升级
+
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.5`，重新创建容器即可，不用改挂载和环境变量。远程节点想看 CPU 使用率和容器的 CPU/内存，把 Agent 更新到 1.1.0（旧版 Agent 仍能用，只是少这两项）。同一个 Telegram 机器人如果还被 Docker-Panel 用来收消息，面板里会显示“另一个程序正在用这个机器人接收消息”，二选一即可。
+
 ## 从 11.0.0-alpha.3 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.4`，重新创建容器即可，不用改挂载和环境变量。如果反向代理里强制加了 `X-Frame-Options: DENY`，后台“首页设置”页面会是空白，用首页齿轮打开同一个设置即可。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.5`，重新创建容器即可，不用改挂载和环境变量。如果反向代理里强制加了 `X-Frame-Options: DENY`，后台“首页设置”页面会是空白，用首页齿轮打开同一个设置即可。
 
 ## 从 11.0.0-alpha.1 或 alpha.2 升级
 
-1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.4`。
+1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.5`。
 2. 要在面板里编辑 Compose 项目，在 `volumes` 里加上这两行（必须按原路径挂载）：
    ```yaml
    - /share/Container:/share/Container
@@ -138,7 +155,7 @@ services:
 
 1. 先在旧版里备份 `/share/Container/qnap-monitoring` 文件夹。
 2. 在 Container Station 里编辑应用程序：
-   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.4`；
+   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.5`；
    - `volumes` 里加上 `- /var/run/docker.sock:/var/run/docker.sock`；
    - `volumes` 里加上上面示例中的两行 Compose 目录挂载；
    - `environment` 里加上 `QNAP_DOCKER_ENABLED`、`QNAP_DOCKER_MUTATIONS_ENABLED`、`QNAP_REMOTE_MUTATIONS_ENABLED`、`QNAP_COMPOSE_ROOTS`、`QNAP_UPDATE_CHECK` 五项（值见上面）。

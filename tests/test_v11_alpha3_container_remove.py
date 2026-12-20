@@ -1,4 +1,4 @@
-"""Deleting containers and pruning images (11.0.0-alpha.4)."""
+"""Deleting containers and pruning images (11.0.0-alpha.5)."""
 from __future__ import annotations
 
 import asyncio

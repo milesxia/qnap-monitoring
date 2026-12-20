@@ -15,7 +15,7 @@ class Alpha7ResponsiveSettingsTests(unittest.TestCase):
     def test_settings_center(self):
         self.assertIn("const settingsSection = ref('appearance')", APP)
         self.assertIn("settingsSection==='system' && canOperate", APP)
-        # Accounts and roles are managed in the admin area (用户与权限) since 11.0.0-alpha.4.
+        # Accounts and roles are managed in the admin area (用户与权限) since 11.0.0-alpha.5.
         self.assertNotIn("settingsSection==='users'", APP)
         self.assertIn("settingsSection==='dashboard'", APP)
         self.assertIn("settingsSection==='navigation' && canOperate", APP)
