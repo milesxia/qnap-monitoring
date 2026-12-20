@@ -89,7 +89,7 @@ class ManagerTests(unittest.TestCase):
     def test_secrets_are_hidden_and_kept_when_left_blank(self):
         channel_id = self.svc.save_channel("telegram", "ops", {"bot_token": TOKEN, "chat_id": "42"})
         view = self.svc.describe_channels()[0]["config"]
-        self.assertEqual(view, {"chat_id": "42", "has_bot_token": True})
+        self.assertEqual(view, {"chat_id": "42", "has_bot_token": True, "interactive": False, "allow_actions": False, "allowed_chat_ids": []})
         self.svc.save_channel("telegram", "ops", {"bot_token": "", "chat_id": "43"}, channel_id=channel_id)
         stored = self.svc.decrypt(self.svc.store.channel_secret(channel_id))
         self.assertEqual((stored["bot_token"], stored["chat_id"]), (TOKEN, "43"))

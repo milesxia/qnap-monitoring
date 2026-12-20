@@ -52,6 +52,7 @@ def list_channels(request: Request, user=Depends(require_role("viewer"))):
 def save_channel(body: ChannelInput, request: Request, user=Depends(require_role("admin"))):
     try:
         channel_id = manager(request).save_channel(body.kind, body.name, body.config, body.enabled)
+        _poke_bots(request)
         return {"channel_id": channel_id, "secret_saved": True}
     except ValueError as exc:
         raise HTTPException(422, str(exc))
@@ -61,6 +62,7 @@ def save_channel(body: ChannelInput, request: Request, user=Depends(require_role
 def update_channel(channel_id: str, body: ChannelInput, request: Request, user=Depends(require_role("admin"))):
     try:
         channel_id = manager(request).save_channel(body.kind, body.name, body.config, body.enabled, channel_id)
+        _poke_bots(request)
         return {"channel_id": channel_id, "secret_saved": True}
     except ValueError as exc:
         raise HTTPException(404 if str(exc) == "channel_not_found" else 422, str(exc))
@@ -69,6 +71,7 @@ def update_channel(channel_id: str, body: ChannelInput, request: Request, user=D
 @router.delete("/channels/{channel_id}")
 def delete_channel(channel_id: str, request: Request, user=Depends(require_role("admin"))):
     manager(request).store.delete_channel(channel_id)
+    _poke_bots(request)
     return {"ok": True}
 
 
@@ -118,3 +121,137 @@ def deliveries(request: Request, limit: int = 100, user=Depends(require_role("vi
 @router.post("/dispatch")
 async def dispatch(request: Request, user=Depends(require_role("admin"))):
     return {"items": await manager(request).dispatch_pending(100)}
+
+
+# ---- chat control: Telegram polling status and the WeCom app callback ----
+
+def _poke_bots(request: Request) -> None:
+    bots = getattr(request.app.state, "telegram_bots", None)
+    if bots is not None:
+        bots.poke()
+
+def _chat_control(request: Request):
+    control = getattr(request.app.state, "chat_control", None)
+    if control is None:
+        from app.services.chat_control import ChatControl
+        control = request.app.state.chat_control = ChatControl(request.app)
+    return control
+
+
+@router.get("/interactive-status")
+def interactive_status(request: Request, user=Depends(require_role("admin"))):
+    """Whether each Telegram channel with buttons is listening, and why not."""
+    bots = getattr(request.app.state, "telegram_bots", None)
+    return {"telegram": dict(bots.status) if bots is not None else {}}
+
+
+def _wecom_channel(request: Request, channel_id: str):
+    from app.services.wecom_app import WeComCrypto, WeComError
+    svc = manager(request)
+    row = next((item for item in svc.store.list_channels() if item["channel_id"] == channel_id), None)
+    if row is None or row["kind"] != "wecom_app" or not row["enabled"]:
+        raise HTTPException(404, "not_found")
+    try:
+        config = svc.decrypt(svc.store.channel_secret(channel_id) or "")
+        if not config.get("token") or not config.get("encoding_aes_key"):
+            raise HTTPException(404, "not_found")
+        return config, WeComCrypto(config["token"], config["encoding_aes_key"], config["corp_id"])
+    except (RuntimeError, WeComError):
+        raise HTTPException(404, "not_found") from None
+
+
+def _fresh(timestamp: str) -> bool:
+    import time
+    try:
+        return abs(time.time() - int(timestamp)) <= 600
+    except (TypeError, ValueError):
+        return False
+
+
+@router.get("/wecom/{channel_id}/callback")
+def wecom_verify(channel_id: str, request: Request, msg_signature: str = "", timestamp: str = "", nonce: str = "", echostr: str = ""):
+    """WeCom checks the callback address by asking for the decrypted echostr."""
+    from fastapi.responses import PlainTextResponse
+    from app.services.wecom_app import WeComError
+    config, crypto = _wecom_channel(request, channel_id)
+    try:
+        crypto.verify(msg_signature, timestamp, nonce, echostr)
+        return PlainTextResponse(crypto.decrypt(echostr))
+    except WeComError:
+        raise HTTPException(403, "forbidden") from None
+
+
+@router.post("/wecom/{channel_id}/callback")
+async def wecom_message(channel_id: str, request: Request, msg_signature: str = "", timestamp: str = "", nonce: str = ""):
+    """A member's message to the app: answered in the reply, or by a message once a slow action finishes."""
+    import asyncio
+    from fastapi.responses import PlainTextResponse, Response
+    from app.services.wecom_app import MAX_BODY, ReplayGuard, WeComError, send_text, tag
+    config, crypto = _wecom_channel(request, channel_id)
+    body = await request.body()
+    if len(body) > MAX_BODY or not _fresh(timestamp):
+        raise HTTPException(403, "forbidden")
+    encrypted = tag(body.decode("utf-8", "replace"), "Encrypt") or ""
+    try:
+        crypto.verify(msg_signature, timestamp, nonce, encrypted)
+        inner = crypto.decrypt(encrypted)
+    except WeComError:
+        raise HTTPException(403, "forbidden") from None
+    guard = getattr(request.app.state, "wecom_replay_guard", None) or ReplayGuard()
+    request.app.state.wecom_replay_guard = guard
+    sender = tag(inner, "FromUserName") or ""
+    if not guard.first_time(tag(inner, "MsgId") or f"{sender}:{tag(inner, 'CreateTime')}:{nonce}"):
+        return PlainTextResponse("success")
+    allowed = config.get("allowed_users") or []
+    if tag(inner, "MsgType") != "text" or not sender or (allowed and sender not in allowed):
+        return PlainTextResponse("success")
+    control = _chat_control(request)
+    task = asyncio.ensure_future(control.handle_text(tag(inner, "Content") or "", f"wecom:{channel_id}:{sender}",
+                                                     f"wecom:{sender}", bool(config.get("allow_actions"))))
+    try:
+        # WeCom waits five seconds for an answer and then retries.
+        reply = await asyncio.wait_for(asyncio.shield(task), timeout=4.0)
+    except asyncio.TimeoutError:
+        async def finish():
+            try:
+                result = await task
+                await asyncio.to_thread(send_text, config, result.text, sender)
+            except Exception:
+                pass
+        asyncio.ensure_future(finish())
+        reply_text = "正在处理，完成后会发消息给你。"
+    else:
+        reply_text = reply.text
+    xml = crypto.reply(reply_text, sender, tag(inner, "ToUserName") or config["corp_id"], nonce)
+    return Response(content=xml, media_type="application/xml")
+
+
+def install_chat_control(app) -> None:
+    """Start listening on Telegram channels that have buttons and commands turned on."""
+    from contextlib import asynccontextmanager
+    from app.services.telegram_bot import TelegramBots
+
+    previous = app.router.lifespan_context
+
+    def notifications():
+        value = getattr(app.state, "notification_manager", None)
+        if value is None:
+            value = app.state.notification_manager = NotificationManager(settings.app_db, settings.data_dir)
+        return value
+
+    @asynccontextmanager
+    async def lifespan(application):
+        async with previous(application):
+            bots = TelegramBots(application, notifications)
+            application.state.telegram_bots = bots
+            try:
+                notifications().ensure_worker()
+            except Exception:
+                pass
+            bots.start()
+            try:
+                yield
+            finally:
+                await bots.stop()
+
+    app.router.lifespan_context = lifespan

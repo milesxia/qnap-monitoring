@@ -17,12 +17,29 @@ const KINDS = {
       { key: 'bot_token', label: 'Bot Token', secret: true, required: true, placeholder: '123456789:AA…' },
       { key: 'chat_id', label: 'Chat ID', required: true, placeholder: '例如 -1001234567890 或 @频道名' },
       { key: 'api_base', label: 'API 地址（可选）', placeholder: 'https://api.telegram.org', wide: true, help: '国内网络无法直连 Telegram 时，填写可用的反向代理地址，必须是 HTTPS。' },
+      { key: 'interactive', label: '按钮和命令', options: [['false', '关闭'], ['true', '开启']], help: '开启后可以在 Telegram 里发“状态”“容器”“日志 名称”等命令，容器告警带“查看和操作”按钮。同一个机器人不能同时被别的程序（例如 Docker-Panel）用来接收消息。' },
+      { key: 'allow_actions', label: '允许操作容器', options: [['false', '不允许'], ['true', '允许（每次都要确认）']] },
+      { key: 'allowed_chat_ids', label: '允许发命令的 Chat ID（可选）', wide: true, placeholder: '留空就是上面的 Chat ID；多个用逗号分隔', help: '只接受这些聊天里的命令，别的聊天发来的消息会被忽略。频道（@名称）不能发命令。' },
     ],
   },
   wecom: {
     label: '企业微信',
     hint: '在企业微信群里添加“群机器人”，复制它的 Webhook 地址。',
     fields: [{ key: 'webhook_url', label: 'Webhook 地址', secret: true, required: true, wide: true, placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…' }],
+  },
+  wecom_app: {
+    label: '企业微信应用',
+    hint: '在企业微信管理后台“应用管理 → 自建”创建应用，得到 AgentId 和 Secret；企业 ID 在“我的企业”页面最下面。告警会以应用消息发出。想在企业微信里发命令，还要在应用的“接收消息 → 设置 API 接收”里填保存后显示的回调地址，以及同样的 Token 和 EncodingAESKey；企业微信要求这个地址能从外网访问，并在应用里配置“企业可信 IP”。',
+    fields: [
+      { key: 'corp_id', label: '企业 ID', required: true, placeholder: 'ww 开头' },
+      { key: 'agent_id', label: 'AgentId', required: true, placeholder: '1000002' },
+      { key: 'secret', label: 'Secret', secret: true, required: true, wide: true },
+      { key: 'to_user', label: '告警发给', placeholder: '@all，或成员账号，多个用 | 分隔' },
+      { key: 'allow_actions', label: '允许操作容器', options: [['false', '不允许'], ['true', '允许（每次都要确认）']] },
+      { key: 'token', label: 'Token（接收消息用，可选）', secret: true },
+      { key: 'encoding_aes_key', label: 'EncodingAESKey（接收消息用，可选）', secret: true, wide: true },
+      { key: 'allowed_users', label: '允许发命令的成员（可选）', wide: true, placeholder: '成员账号，多个用逗号分隔；留空则应用可见范围内的成员都可以' },
+    ],
   },
   dingtalk: {
     label: '钉钉',
@@ -59,6 +76,10 @@ const KINDS = {
 const ERRORS = {
   invalid_telegram_config: 'Bot Token 或 Chat ID 格式不正确。',
   invalid_telegram_api_base: 'API 地址必须是不带参数的 HTTPS 地址。',
+  invalid_telegram_allowed_chats: '允许发命令的 Chat ID 只能是数字，最多 10 个；Chat ID 是 @频道名时必须单独填写。',
+  invalid_wecom_app_config: '企业 ID、AgentId、Secret 或接收人格式不正确。',
+  invalid_wecom_app_callback: 'Token 应为 1 到 32 位字母或数字，EncodingAESKey 应为 43 位字母或数字，两个要一起填。',
+  wecom_app_rejected: '企业微信拒绝了消息，请检查 Secret、AgentId、应用可见范围和“企业可信 IP”。',
   invalid_wecom_webhook: '企业微信 Webhook 地址不正确，应以 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key= 开头。',
   invalid_dingtalk_webhook: '钉钉 Webhook 地址不正确，应以 https://oapi.dingtalk.com/robot/send?access_token= 开头。',
   invalid_dingtalk_secret: '钉钉加签密钥应以 SEC 开头。',
@@ -108,6 +129,29 @@ const channels = ref([])
 const loaded = ref(false)
 const error = ref('')
 const testing = ref({})
+const listening = ref({})
+const LISTEN_ERRORS = { conflict: '另一个程序正在用这个机器人接收消息', unauthorized: 'Bot Token 无效', timeout: '连不上 Telegram', network_error: '连不上 Telegram' }
+
+function callbackUrl(item) {
+  return `${window.location.origin}/api/notifications/wecom/${item.channel_id}/callback`
+}
+
+function listenState(item) {
+  if (item.kind !== 'telegram' || !item.enabled || item.config?.interactive !== true) return null
+  const state = listening.value[item.channel_id]
+  if (!state) return { tone: 'pending', label: '正在连接' }
+  if (state.state === 'listening') return { tone: 'ok', label: '正在接收命令' }
+  return { tone: 'error', label: LISTEN_ERRORS[state.error] || '接收命令出错' }
+}
+
+async function loadListening() {
+  if (!isAdmin.value) return
+  try {
+    listening.value = (await apiGet('/api/notifications/interactive-status'))?.telegram || {}
+  } catch {
+    listening.value = {}
+  }
+}
 const form = reactive({ open: false, channel_id: null, kind: 'telegram', name: '', enabled: true, values: {}, has: {}, busy: false, error: '' })
 const rules = reactive({ labels: {}, types: [], rows: {}, loaded: false, dirty: false, saving: false, error: '' })
 const deliveries = reactive({ items: [], loaded: false, error: '' })
@@ -127,6 +171,7 @@ function explain(code) {
 async function loadChannels() {
   try {
     channels.value = (await apiGet('/api/notifications/channels'))?.items || []
+    loadListening()
     error.value = ''
   } catch (failure) {
     error.value = failure.message
@@ -332,9 +377,9 @@ onMounted(loadChannels)
           <thead><tr><th>名称</th><th>类型</th><th>状态</th><th class="hide-narrow">更新于</th><th><span class="sr-only">操作</span></th></tr></thead>
           <tbody>
             <tr v-for="item in channels" :key="item.channel_id">
-              <td><strong>{{ item.name }}</strong></td>
+              <td><strong>{{ item.name }}</strong><span v-if="isAdmin && item.kind === 'wecom_app' && item.config?.has_token" class="cell-sub mono callback-url">回调地址：{{ callbackUrl(item) }}</span></td>
               <td>{{ KINDS[item.kind]?.label || item.kind }}</td>
-              <td><span class="tone-label" :data-tone="item.enabled ? 'ok' : 'muted'">{{ item.enabled ? '启用' : '已暂停' }}</span></td>
+              <td><span class="tone-label" :data-tone="item.enabled ? 'ok' : 'muted'">{{ item.enabled ? '启用' : '已暂停' }}</span><span v-if="listenState(item)" class="tone-label listen-state" :data-tone="listenState(item).tone">{{ listenState(item).label }}</span></td>
               <td class="hide-narrow">{{ formatDateTime(item.updated_at) }}</td>
               <td class="cell-actions">
                 <div v-if="isAdmin" class="row-actions">
@@ -345,7 +390,7 @@ onMounted(loadChannels)
                 </div>
               </td>
             </tr>
-            <tr v-if="loaded && !channels.length && !error"><td colspan="5" class="admin-empty">{{ isAdmin ? '添加一个渠道，告警才能送达。支持 Telegram、企业微信、钉钉、飞书和邮件。' : '还没有通知渠道，请联系管理员添加。' }}</td></tr>
+            <tr v-if="loaded && !channels.length && !error"><td colspan="5" class="admin-empty">{{ isAdmin ? '添加一个渠道，告警才能送达。支持 Telegram、企业微信（群机器人或自建应用）、钉钉、飞书和邮件。' : '还没有通知渠道，请联系管理员添加。' }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -426,6 +471,8 @@ onMounted(loadChannels)
 .rule-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--skin-border); }
 .rule-list li { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; padding: 10px 4px; border-bottom: 1px solid var(--skin-border-soft); }
 .rule-name { font-weight: 600; }
+.callback-url { display: block; margin-top: 4px; overflow-wrap: anywhere; user-select: all; }
+.listen-state { margin-left: 6px; }
 .rule-chip { min-height: 28px; padding: 0 10px; border: 1px solid var(--skin-border); border-radius: 999px; background: transparent; color: var(--skin-muted); font-size: 13px; }
 .rule-chip[aria-pressed="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 18%, transparent); color: var(--skin-text); }
 .rule-timing { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--skin-muted); font-size: 13px; }

@@ -108,6 +108,7 @@ class NotificationManager:
         "dingtalk": ("webhook_url", "secret"),
         "feishu": ("webhook_url", "secret"),
         "email": ("password",),
+        "wecom_app": ("secret", "token", "encoding_aes_key"),
     }
 
     @staticmethod
@@ -126,6 +127,15 @@ class NotificationManager:
             if not re.fullmatch(r"\d{5,15}:[A-Za-z0-9_-]{20,}", token) or not re.fullmatch(r"-?\d{1,20}|@[A-Za-z0-9_]{5,32}", chat_id):
                 raise ValueError("invalid_telegram_config")
             clean = {"bot_token": token, "chat_id": chat_id}
+            # Buttons and commands: off unless asked for; actions need their own switch.
+            clean["interactive"] = _flag(config.get("interactive"))
+            clean["allow_actions"] = _flag(config.get("allow_actions"))
+            chats = _list(config.get("allowed_chat_ids"))
+            if len(chats) > 10 or not all(re.fullmatch(r"-?\d{1,20}", item) for item in chats):
+                raise ValueError("invalid_telegram_allowed_chats")
+            clean["allowed_chat_ids"] = chats
+            if clean["interactive"] and not chats and not chat_id.lstrip("-").isdigit():
+                raise ValueError("invalid_telegram_allowed_chats")
             api_base = str(config.get("api_base", "") or "").strip().rstrip("/")
             if api_base and api_base != DEFAULT_TELEGRAM_API:
                 _, parsed = NotificationManager._https_url(api_base, "invalid_telegram_api_base")
@@ -184,6 +194,29 @@ class NotificationManager:
                 clean["username"] = username
             if password:
                 clean["password"] = password
+            return clean
+        if kind == "wecom_app":
+            corp_id = str(config.get("corp_id", "")).strip()
+            agent_id = str(config.get("agent_id", "")).strip()
+            secret = str(config.get("secret", "")).strip()
+            if not re.fullmatch(r"[A-Za-z0-9]{6,40}", corp_id) or not re.fullmatch(r"\d{1,10}", agent_id) or not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", secret):
+                raise ValueError("invalid_wecom_app_config")
+            to_user = str(config.get("to_user", "") or "@all").strip()
+            if not re.fullmatch(r"@all|[A-Za-z0-9_.@-]{1,64}(\|[A-Za-z0-9_.@-]{1,64}){0,99}", to_user):
+                raise ValueError("invalid_wecom_app_config")
+            clean = {"corp_id": corp_id, "agent_id": agent_id, "secret": secret, "to_user": to_user,
+                     "allow_actions": _flag(config.get("allow_actions"))}
+            token = str(config.get("token", "") or "").strip()
+            aes_key = str(config.get("encoding_aes_key", "") or "").strip()
+            if token or aes_key:
+                # Receiving messages needs both, from the app's “API 接收消息” page.
+                if not re.fullmatch(r"[A-Za-z0-9]{1,32}", token) or not re.fullmatch(r"[A-Za-z0-9]{43}", aes_key):
+                    raise ValueError("invalid_wecom_app_callback")
+                clean.update(token=token, encoding_aes_key=aes_key)
+            users = _list(config.get("allowed_users"))
+            if len(users) > 50 or not all(re.fullmatch(r"[A-Za-z0-9_.@-]{1,64}", item) for item in users):
+                raise ValueError("invalid_wecom_app_config")
+            clean["allowed_users"] = users
             return clean
         raise ValueError("unsupported_channel")
 
@@ -248,7 +281,7 @@ class NotificationManager:
                 config = self.decrypt(row["config_encrypted"])
                 payload = json.loads(row["payload_json"])
                 message = self._format_message(row["event_type"], payload)
-                await self._send(row["kind"], config, message)
+                await self._send(row["kind"], config, message, self._buttons(row["kind"], config, payload))
                 self.store.mark_delivery(row["delivery_id"], True)
                 results.append({"delivery_id": row["delivery_id"], "status": "delivered"})
             except Exception as exc:
@@ -268,14 +301,31 @@ class NotificationManager:
                 parts.append(f"{label}：{str(value)[:500]}")
         return "\n".join(parts)[:3500]
 
-    async def _send(self, kind: str, config: dict[str, Any], message: str):
+    @staticmethod
+    def _buttons(kind: str, config: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any] | None:
+        """Telegram alerts about a container get a button that opens its actions."""
+        name = str(payload.get("container") or "")
+        if kind != "telegram" or not config.get("interactive") or not name or len(("c:" + name).encode()) > 64:
+            return None
+        return {"inline_keyboard": [[{"text": "查看和操作", "callback_data": "c:" + name}]]}
+
+    async def _send(self, kind: str, config: dict[str, Any], message: str, markup: dict[str, Any] | None = None):
         if kind == "email":
             await asyncio.to_thread(_send_email, config, message)
+            return
+        if kind == "wecom_app":
+            from app.services.wecom_app import WeComError, send_text
+            try:
+                await asyncio.to_thread(send_text, config, message)
+            except WeComError as exc:
+                raise NotificationSendError(exc.code) from None
             return
         if kind == "telegram":
             base = config.get("api_base") or DEFAULT_TELEGRAM_API
             url = base.rstrip("/") + "/bot" + config["bot_token"] + "/sendMessage"
             body = {"chat_id": config["chat_id"], "text": message, "disable_web_page_preview": True}
+            if markup:
+                body["reply_markup"] = markup
         elif kind == "wecom":
             url = config["webhook_url"]
             body = {"msgtype": "text", "text": {"content": message}}
@@ -333,6 +383,15 @@ PAYLOAD_LABELS = {
     "status": "状态", "reason": "原因", "image": "镜像", "job_id": "任务", "error_code": "错误码",
     "action": "操作", "provider_id": "服务类型", "instance_id": "实例", "latency_ms": "延迟（毫秒）",
 }
+
+
+def _flag(value: Any) -> bool:
+    return value is True or str(value).strip().lower() in {"true", "1", "on", "yes"}
+
+
+def _list(value: Any) -> list[str]:
+    items = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else []
+    return [str(item).strip() for item in items if str(item).strip()]
 
 
 def _post_json(kind: str, url: str, body: dict[str, Any]) -> None:

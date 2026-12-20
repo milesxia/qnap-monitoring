@@ -37,7 +37,7 @@ def _quiet_until(now: int, quiet_start: str | None, quiet_end: str | None, timez
         return now
 
 
-CHANNEL_KINDS = ("telegram", "wecom", "dingtalk", "feishu", "email")
+CHANNEL_KINDS = ("telegram", "wecom", "dingtalk", "feishu", "email", "wecom_app")
 
 CHANNEL_TABLE = """CREATE TABLE IF NOT EXISTS notification_channels (
     channel_id TEXT PRIMARY KEY,
