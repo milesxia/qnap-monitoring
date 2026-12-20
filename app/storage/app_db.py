@@ -12,6 +12,7 @@ from typing import Any
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
+from app.storage.migration_backup import mark_created
 
 PH = PasswordHasher()
 # Checked against when the username is unknown, so the response time does
@@ -38,6 +39,8 @@ class AppDB:
         self.generated_password: str | None = None
         self._lock = threading.RLock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.path.exists() or self.path.stat().st_size == 0:
+            mark_created(self.path)
         self._init()
 
     @property

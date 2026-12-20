@@ -276,6 +276,8 @@ from app.api import auto_cards as auto_cards_api
 auto_cards_api.install(app, settings)
 desktop_api.install_container_status(app)
 notification_api.install_chat_control(app)
+from app.services import housekeeping as housekeeping_service  # noqa: E402
+housekeeping_service.install(app, settings)
 from app.api import home_settings as home_settings_api
 app.include_router(home_settings_api.router)
 

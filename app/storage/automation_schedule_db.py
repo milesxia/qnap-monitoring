@@ -7,6 +7,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from app.storage.migration_backup import created_this_run
 
 
 class AutomationScheduleError(Exception):
@@ -43,6 +44,8 @@ class AutomationScheduleStore:
             conn.close()
 
     def _backup_before_migration(self) -> None:
+        if created_this_run(self.path):
+            return
         if not self.path.exists() or self.path.stat().st_size == 0:
             return
         stamp = int(time.time())

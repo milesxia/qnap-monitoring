@@ -213,15 +213,48 @@ class SecurityStore:
         with self.connection() as c:
             c.execute("BEGIN IMMEDIATE")
             try:
-                previous = c.execute("SELECT entry_hash FROM sc_audit ORDER BY sequence DESC LIMIT 1").fetchone()
-                event["previous_hash"] = previous[0] if previous else "0"*64
-                event["entry_hash"] = hmac.new(self.vault.audit_key,json_bytes(event),"sha256").hexdigest()
-                c.execute("INSERT INTO sc_audit(event_id,created_at,actor,role,node,action,target,request_id,result,detail_json,previous_hash,entry_hash) VALUES(:event_id,:created_at,:actor,:role,:node,:action,:target,:request_id,:result,:detail_json,:previous_hash,:entry_hash)",event)
+                self._append_audit(c, event)
                 c.commit()
             except Exception:
                 c.rollback()
                 raise
         return event["event_id"]
+
+    def _append_audit(self, c, event):
+        previous = c.execute("SELECT entry_hash FROM sc_audit ORDER BY sequence DESC LIMIT 1").fetchone()
+        event["previous_hash"] = previous[0] if previous else self.audit_anchor(c)
+        event["entry_hash"] = hmac.new(self.vault.audit_key,json_bytes(event),"sha256").hexdigest()
+        c.execute("INSERT INTO sc_audit(event_id,created_at,actor,role,node,action,target,request_id,result,detail_json,previous_hash,entry_hash) VALUES(:event_id,:created_at,:actor,:role,:node,:action,:target,:request_id,:result,:detail_json,:previous_hash,:entry_hash)",event)
+
+    @staticmethod
+    def audit_anchor(c) -> str:
+        """The hash the oldest kept event links to: zeros until old events are pruned."""
+        row = c.execute("SELECT value FROM sc_metadata WHERE name='audit_chain_anchor'").fetchone()
+        return row[0] if row else "0" * 64
+
+    def prune_audit(self, before: int) -> int:
+        """Delete events created before ``before``, always a prefix of the chain, and keep
+        the hash of the newest deleted event as the anchor so the rest still verifies."""
+        with self.connection() as c:
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                last = c.execute("SELECT sequence,entry_hash FROM sc_audit WHERE created_at<? ORDER BY sequence DESC LIMIT 1", (int(before),)).fetchone()
+                if last is None:
+                    c.rollback()
+                    return 0
+                deleted = c.execute("DELETE FROM sc_audit WHERE sequence<=?", (last[0],)).rowcount
+                c.execute("INSERT INTO sc_metadata(name,value) VALUES('audit_chain_anchor',?) "
+                          "ON CONFLICT(name) DO UPDATE SET value=excluded.value", (last[1],))
+                # The chain itself records where it was cut (in the same transaction), so a
+                # prefix removed any other way shows up when the chain is checked.
+                self._append_audit(c, {"event_id": str(uuid.uuid4()), "created_at": int(time.time()), "actor": "system:housekeeping",
+                                       "role": "system", "node": "local", "action": "audit.pruned", "target": "sc_audit", "request_id": "",
+                                       "result": "success", "detail_json": json_bytes({"item_count": int(deleted), "last_sequence": int(last[0])}).decode()})
+                c.commit()
+            except Exception:
+                c.rollback()
+                raise
+        return deleted
 
     def audit_rows(self, before: int | None = None, limit: int = 100):
         limit = max(1,min(limit,500))
