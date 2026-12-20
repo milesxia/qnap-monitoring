@@ -24,26 +24,28 @@ LABEL org.opencontainers.image.title="QNAP Monitoring" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="milesxia (community project, not affiliated with QNAP)"
 
+# Only what the collection scripts and the panel call (tests/test_v11_alpha6_image_tools.py
+# keeps this list and the commands in sync). GNU coreutils, findutils, gawk, grep
+# and sed stay because the V8.17 host scripts were validated with them;
+# net-snmp-tools is for the SNMP integration.
 RUN apk add --no-cache \
-      bash \
       coreutils \
-      curl \
       findutils \
       gawk \
       grep \
       net-snmp-tools \
-      pciutils \
-      procps \
       sed \
-      tzdata \
-      util-linux
+      tzdata
 
 COPY --from=compose /docker-compose /usr/local/bin/docker-compose
 
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
 # supervisor from pip: Alpine's package would pull in a second Python.
-RUN pip install --no-cache-dir -r /app/requirements.txt supervisor==4.3.0
+# pip itself is not needed at run time, so it leaves with the build.
+RUN pip install --no-cache-dir -r /app/requirements.txt supervisor==4.3.0 \
+    && pip uninstall -y pip \
+    && rm -rf /root/.cache
 
 COPY app /app/app
 COPY --from=frontend-build /src/dist /app/frontend
@@ -102,6 +104,6 @@ EXPOSE 3000
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=45s --retries=5 \
-  CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
+  CMD python3 -I -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/api/health', timeout=8)" || exit 1
 
 ENTRYPOINT ["/usr/local/bin/container-entrypoint.sh"]

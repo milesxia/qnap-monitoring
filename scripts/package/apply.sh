@@ -233,6 +233,20 @@ else
     && curl -fsS -o "$LOG_DIR/sw.js" "http://127.0.0.1:$SMOKE_PORT/sw.js" 2>/dev/null \
     && grep -q "qm-shell" "$LOG_DIR/sw.js" \
     && curl -fsS -o /dev/null "http://127.0.0.1:$SMOKE_PORT/icon-192.png" 2>/dev/null && MANIFEST_OK=1
+  # Every exporter must be up, not only the web panel (ports 9273-9278 inside the container).
+  EXPORTERS_OK=0
+  for _ in $(seq 1 15); do
+    if docker exec "$SMOKE_NAME" python3 -I -c 'import sys, urllib.request
+bad = []
+for port in (9273, 9274, 9275, 9276, 9277, 9278):
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=3).read()
+    except Exception as exc:
+        bad.append(f"{port}: {exc}")
+print("; ".join(bad) or "all six exporter ports answer")
+sys.exit(1 if bad else 0)' >"$LOG_DIR/exporters.txt" 2>&1; then EXPORTERS_OK=1; break; fi
+    sleep 2
+  done
   docker logs "$SMOKE_NAME" >"$LOG_DIR/container.log" 2>&1
   grep -q "Initial password" "$LOG_DIR/container.log" && PASSWORD_OK=1
   VERSION_LINE=0
@@ -245,7 +259,8 @@ else
   [ "$MANIFEST_OK" = "1" ] || fail "容器里缺少 PWA 文件（清单、Service Worker 或图标）。" "$LOG_DIR/container.log"
   [ "$PASSWORD_OK" = "1" ] || fail "首次启动没有在日志里打印随机管理员密码。" "$LOG_DIR/container.log"
   [ "$VERSION_LINE" = "1" ] || fail "容器日志里没有 QNAP Monitoring $VERSION starting 这一行。" "$LOG_DIR/container.log"
-  ok "试运行正常：$(cat "$LOG_DIR/health.json")；首页、PWA 文件和首次启动的随机密码都正常；试运行的容器已删除"
+  [ "$EXPORTERS_OK" = "1" ] || fail "采集程序没有全部运行：$(cat "$LOG_DIR/exporters.txt")" "$LOG_DIR/container.log"
+  ok "试运行正常：$(cat "$LOG_DIR/health.json")；首页、PWA 文件、首次启动的随机密码和六个采集端口都正常；试运行的容器已删除"
   docker run --rm --entrypoint sh "$IMAGE" -c 'docker-compose version --short' >"$LOG_DIR/image-tools.log" 2>&1 \
     || fail "镜像里的 Docker Compose 无法运行。" "$LOG_DIR/image-tools.log"
   COMPOSE_VERSION_FOUND="$(sed -n 1p "$LOG_DIR/image-tools.log")"
