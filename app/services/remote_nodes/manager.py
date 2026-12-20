@@ -17,6 +17,10 @@ from .keys import SSHKeyVault
 from .store import RemoteNodeError, RemoteNodeStore
 
 
+# Read-only Agent jobs polled in the background; successes are not audited.
+QUIET_JOB_TYPES = {"docker.list", "docker.stats"}
+
+
 class RemoteNodeManager:
     def __init__(self, data_dir: str | Path, app=None):
         self.data_dir = Path(data_dir)
@@ -260,6 +264,18 @@ class RemoteNodeManager:
             raw = self._run(connection, self._docker_argv(node, "ps", "-a", "--no-trunc", "--format", "{{json .}}"), timeout=20, max_bytes=1_000_000)
         return {"node_id": node_id, "items": self._json_lines(raw)}
 
+    def docker_status(self, node_id: str) -> dict:
+        """State, CPU and memory of every container on an SSH node, over one connection."""
+        node = self.get_node(node_id)
+        if node["transport"] == "agent":
+            raise RemoteNodeError("agent_uses_jobs", "Agent nodes report container status through jobs", 409)
+        with self._ssh(node_id) as connection:
+            raw = self._run(connection, self._docker_argv(node, "ps", "-a", "--no-trunc", "--format", "{{json .}}"), timeout=20, max_bytes=1_000_000)
+            usage = connection.exec_argv(self._docker_argv(node, "stats", "--no-stream", "--no-trunc", "--format", "{{json .}}"),
+                                         timeout=25, max_bytes=500_000)
+        stats = self._json_lines(usage["stdout"]) if usage["exit_code"] == 0 else []
+        return {"node_id": node_id, "items": self._json_lines(raw), "stats": stats}
+
     def docker_inspect(self, node_id: str, container: str) -> dict:
         container = safe_container_id(container)
         node = self.get_node(node_id)
@@ -470,6 +486,9 @@ class RemoteNodeManager:
         finished = self.store.finish_agent_job(node_id, job_id, success=bool(payload.get("success")),
                                                result=result, error_code=str(payload.get("error_code") or "")[:100])
         job = self.store.get_agent_job(node_id, job_id) or {}
+        if job.get("job_type") in QUIET_JOB_TYPES and finished["status"] == "succeeded":
+            # Container lists and usage polled for the home page are routine reads.
+            return finished
         self.audit(actor="remote-agent:" + node_id, role="system",
                    action="agent.job." + finished["status"], target=node_id, result=finished["status"],
                    detail={"node_id": node_id, "job_id": job_id, "job_type": job.get("job_type", "")})

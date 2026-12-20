@@ -274,6 +274,7 @@ app.include_router(remote_audit_router)
 install_remote_nodes(app, settings)
 from app.api import auto_cards as auto_cards_api
 auto_cards_api.install(app, settings)
+desktop_api.install_container_status(app)
 from app.api import home_settings as home_settings_api
 app.include_router(home_settings_api.router)
 

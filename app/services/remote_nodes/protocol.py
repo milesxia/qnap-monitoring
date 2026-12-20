@@ -79,7 +79,7 @@ def safe_agent_payload(value: Any, *, max_depth: int = 5, parent_key: str = ""):
 
 def validate_job(job_type: str, payload: dict) -> dict:
     allowed = {
-        "docker.info", "docker.list", "docker.inspect", "docker.logs", "docker.action",
+        "docker.info", "docker.list", "docker.stats", "docker.inspect", "docker.logs", "docker.action",
         "compose.list", "compose.action",
     }
     if job_type not in allowed:

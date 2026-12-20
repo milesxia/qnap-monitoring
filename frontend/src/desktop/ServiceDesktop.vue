@@ -4,6 +4,7 @@ import { ApiError, apiGet, apiRequest } from '../lib/api.js'
 import { formatField, formatRelative } from '../lib/format.js'
 import { iconUrl, onIconError } from '../lib/icons.js'
 import { uiLocale } from '../i18n/index.js'
+import { TEXT_ICON_COLORS, copyText, runState, textIcon, usageParts } from '../lib/cardExtras.js'
 import { CAROUSEL_CHOICES, DESKTOP_TEMPLATES, UNGROUPED, buildView, effectiveSize, emptyLayout, mergeLayout, moveItem, pickUrl, shiftItem, shiftSection, templateFor, toggleSection, updateItem } from './layout.js'
 import './desktop.css'
 import './desktopTemplates.css'
@@ -21,6 +22,7 @@ const device = ref(mobileQuery.matches ? 'mobile' : 'desktop')
 const groups = ref([])
 const cards = ref([])
 const live = ref({})
+const containers = ref({})
 const layout = ref(emptyLayout())
 const savedAt = ref(null)
 const loaded = ref(false)
@@ -33,6 +35,9 @@ const saving = ref(false)
 const drag = reactive({ id: null, x: 0, y: 0, title: '' })
 const display = reactive({ on: false, index: 0, clock: '', chrome: true, wakeNote: '', prompt: false })
 const readOnly = computed(() => Boolean(props.user.display))
+const isAdmin = computed(() => props.user.role === 'admin' && !props.user.display)
+const menu = reactive({ open: false, x: 0, y: 0, itemId: null, section: null })
+const quickAdd = reactive({ open: false, title: '', internal_url: '', external_url: '', group: '', text: '', color: TEXT_ICON_COLORS[0], busy: false, error: '' })
 const template = computed(() => templateFor(layout.value))
 
 const cardById = computed(() => Object.fromEntries(cards.value.map((card) => [card.card_id, card])))
@@ -55,6 +60,8 @@ let chromeTimer = null
 let autosaveTimer = null
 let wakeLock = null
 let lastDropKey = ''
+let pendingTimer = null
+let pendingTries = 0
 
 function urlFor(card) {
   return card ? pickUrl(card, window.location.hostname) : ''
@@ -67,6 +74,31 @@ function sizeOf(item) {
 function fieldsFor(item) {
   const fields = live.value[item.id]?.fields || []
   return fields.slice(0, template.value.fields ?? FIELD_COUNT[sizeOf(item)] ?? 0)
+}
+
+function runOf(item) {
+  return runState(containers.value[item.id])
+}
+
+function usageOf(item) {
+  return sizeOf(item) === 's' ? [] : usageParts(containers.value[item.id])
+}
+
+function textIconOf(item) {
+  return textIcon(cardById.value[item.id])
+}
+
+// CPU and memory are sampled after the page first asks; look again shortly.
+function scheduleFollowUp() {
+  window.clearTimeout(pendingTimer)
+  const waiting = Object.values(containers.value).some((entry) => entry.state === 'pending')
+  if (!waiting) {
+    pendingTries = 0
+    return
+  }
+  if (pendingTries >= 4) return
+  pendingTries += 1
+  pendingTimer = window.setTimeout(() => load({ withLayout: false }), 4000)
 }
 
 function stateOf(item) {
@@ -92,6 +124,8 @@ async function load({ withLayout = true } = {}) {
     groups.value = data.groups || []
     cards.value = data.cards || []
     live.value = data.live || {}
+    containers.value = data.containers || {}
+    scheduleFollowUp()
     if (withLayout) {
       savedAt.value = saved?.updated_at ?? null
       layout.value = mergeLayout(saved?.layout, groups.value, cards.value)
@@ -212,6 +246,96 @@ function setTemplate(id) {
 function setCarousel(seconds) {
   layout.value = { ...layout.value, carousel_seconds: Number(seconds) }
   autosave()
+}
+
+const menuCard = computed(() => (menu.itemId ? cardById.value[menu.itemId] || null : null))
+
+// Right-click (or long-press) on a card: open or copy its addresses. On empty
+// space administrators can add a card; everyone else keeps the browser menu.
+function onContextMenu(event) {
+  if (editing.value || display.on || drag.id) return
+  const tile = event.target.closest?.('[data-tile]')
+  if (!tile && !isAdmin.value) return
+  event.preventDefault()
+  const width = 230
+  const height = tile ? 260 : 64
+  menu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8))
+  menu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8))
+  menu.itemId = tile?.dataset.id || null
+  menu.section = event.target.closest?.('[data-section]')?.dataset.section || null
+  menu.open = true
+  nextTick(() => document.querySelector('.tile-menu button, .tile-menu a')?.focus())
+}
+
+function closeMenu() {
+  menu.open = false
+}
+
+function onOutsidePointer(event) {
+  if (menu.open && !event.target.closest?.('.tile-menu')) closeMenu()
+}
+
+function onGlobalKey(event) {
+  if (event.key !== 'Escape') return
+  if (menu.open) closeMenu()
+  else if (quickAdd.open) quickAdd.open = false
+}
+
+function openAddress(url) {
+  closeMenu()
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+async function copyAddress(url) {
+  closeMenu()
+  message.value = (await copyText(url)) ? '地址已复制。' : '浏览器不允许复制，请长按或手动选择地址。'
+}
+
+function hideFromMenu() {
+  layout.value = updateItem(layout.value, menu.itemId, { hidden: true })
+  closeMenu()
+  autosave()
+  message.value = '已从你的桌面隐藏，可以在“编辑布局”里恢复。'
+}
+
+function startQuickAdd() {
+  const group = menu.section && menu.section !== UNGROUPED ? menu.section : ''
+  closeMenu()
+  Object.assign(quickAdd, { open: true, title: '', internal_url: '', external_url: '', group, text: '', color: TEXT_ICON_COLORS[0], busy: false, error: '' })
+  nextTick(() => document.querySelector('.quick-add input')?.focus())
+}
+
+async function submitQuickAdd() {
+  const title = quickAdd.title.trim()
+  const internal = quickAdd.internal_url.trim()
+  const external = quickAdd.external_url.trim()
+  const text = quickAdd.text.trim()
+  if (!title) {
+    quickAdd.error = '请填写名称。'
+    return
+  }
+  if (!internal && !external) {
+    quickAdd.error = '至少填写一个地址。'
+    return
+  }
+  quickAdd.busy = true
+  quickAdd.error = ''
+  try {
+    await apiRequest('/api/navigation/cards', {
+      method: 'POST',
+      body: {
+        title, group_id: quickAdd.group || null, internal_url: internal || null, external_url: external || null,
+        settings: text ? { text_icon: { text, color: quickAdd.color } } : {},
+      },
+    })
+    quickAdd.open = false
+    message.value = '卡片已添加。'
+    await load({ withLayout: false })
+  } catch (failure) {
+    if (!handleFailure(failure)) quickAdd.error = failure.message
+  } finally {
+    quickAdd.busy = false
+  }
 }
 
 // Pointer-based dragging works for mouse, pen and touch. Dragging starts from
@@ -363,6 +487,9 @@ onMounted(async () => {
   }, REFRESH_MS)
   document.addEventListener('visibilitychange', onVisibility)
   document.addEventListener('fullscreenchange', onFullscreenChange)
+  document.addEventListener('pointerdown', onOutsidePointer)
+  document.addEventListener('keydown', onGlobalKey)
+  window.addEventListener('scroll', closeMenu, true)
   mobileQuery.addEventListener('change', onDeviceChange)
   // Wall screens: fullscreen and wake lock need one tap to start.
   if (readOnly.value) display.prompt = true
@@ -374,6 +501,10 @@ onBeforeUnmount(() => {
   window.clearInterval(refreshTimer)
   window.clearTimeout(autosaveTimer)
   window.clearTimeout(chromeTimer)
+  window.clearTimeout(pendingTimer)
+  document.removeEventListener('pointerdown', onOutsidePointer)
+  document.removeEventListener('keydown', onGlobalKey)
+  window.removeEventListener('scroll', closeMenu, true)
   document.removeEventListener('visibilitychange', onVisibility)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   mobileQuery.removeEventListener('change', onDeviceChange)
@@ -421,7 +552,7 @@ onBeforeUnmount(() => {
 
     <p v-if="loaded && !cards.length && !error" class="desktop-empty">还没有可以显示的服务。管理员可以在管理后台的“导航卡片”里添加，或从容器一键生成。</p>
 
-    <div class="desktop-sections">
+    <div class="desktop-sections" @contextmenu="onContextMenu">
     <section v-for="section in shownSections" :key="section.id" class="desktop-section" :data-section="section.id">
       <div class="desktop-section-head">
         <button type="button" class="section-toggle" :aria-expanded="!section.collapsed" @click="collapse(section.id)">
@@ -434,13 +565,18 @@ onBeforeUnmount(() => {
       </div>
       <div v-show="!section.collapsed || display.on" class="tile-grid">
         <component :is="!editing && urlFor(cardById[item.id]) ? 'a' : 'div'" v-for="item in section.items" :key="item.id"
-          class="tile" :class="[`size-${sizeOf(item)}`, { selected: selectedId === item.id, ghosted: drag.id === item.id }]"
+          class="tile" :class="[`size-${sizeOf(item)}`, { selected: selectedId === item.id, ghosted: drag.id === item.id, gone: containers[item.id]?.state === 'removed' }]"
           :href="!editing ? urlFor(cardById[item.id]) || undefined : undefined" target="_blank" rel="noopener noreferrer"
           :tabindex="editing ? 0 : undefined" :role="editing ? 'button' : undefined" :aria-pressed="editing ? selectedId === item.id : undefined"
           data-tile :data-id="item.id" @click="onTileClick($event, item)" @keydown="onTileKey($event, item)">
-          <img v-if="!template.textOnly" class="tile-icon" :src="iconUrl(cardById[item.id]?.icon_ref)" alt="" loading="lazy" draggable="false" @error="onIconError" />
+          <span v-if="!template.textOnly" class="tile-icon-wrap">
+            <span v-if="textIconOf(item)" class="tile-icon text-icon" translate="no" :data-len="textIconOf(item).text.length" :style="{ '--text-icon': textIconOf(item).color }">{{ textIconOf(item).text }}</span>
+            <img v-else class="tile-icon" :src="iconUrl(cardById[item.id]?.icon_ref)" alt="" loading="lazy" draggable="false" @error="onIconError" />
+            <i v-if="runOf(item)" class="tile-run" role="img" :data-tone="runOf(item).tone" :title="runOf(item).label" :aria-label="runOf(item).label"></i>
+          </span>
           <div class="tile-text">
-            <strong>{{ cardById[item.id]?.title }}</strong>
+            <strong><i v-if="template.textOnly && runOf(item)" class="tile-run inline" role="img" :data-tone="runOf(item).tone" :title="runOf(item).label" :aria-label="runOf(item).label"></i>{{ cardById[item.id]?.title }}</strong>
+            <span v-if="usageOf(item).length" class="tile-usage"><span v-for="part in usageOf(item)" :key="part.key"><span>{{ part.label }}</span> <b translate="no">{{ part.value }}</b></span></span>
             <span v-if="stateOf(item) && sizeOf(item) !== 's'" class="tile-state" :data-tone="stateOf(item).tone">{{ stateOf(item).label }}</span>
           </div>
           <i v-if="stateOf(item) && sizeOf(item) === 's'" class="tile-dot" :data-tone="stateOf(item).tone" :title="stateOf(item).label"></i>
@@ -458,7 +594,8 @@ onBeforeUnmount(() => {
       <div class="desktop-section-head"><span class="section-toggle">已隐藏 <small>{{ hiddenItems.length }}</small></span></div>
       <ul class="hidden-list">
         <li v-for="item in hiddenItems" :key="item.id">
-          <img class="tile-icon" :src="iconUrl(cardById[item.id]?.icon_ref)" alt="" @error="onIconError" />
+          <span v-if="textIconOf(item)" class="tile-icon text-icon" translate="no" :data-len="textIconOf(item).text.length" :style="{ '--text-icon': textIconOf(item).color }">{{ textIconOf(item).text }}</span>
+          <img v-else class="tile-icon" :src="iconUrl(cardById[item.id]?.icon_ref)" alt="" @error="onIconError" />
           <span>{{ cardById[item.id]?.title }}</span>
           <button type="button" class="ghost small" @click="restore(item)">恢复</button>
         </li>
@@ -488,6 +625,45 @@ onBeforeUnmount(() => {
         <button type="button" class="ghost small" @click="selectedId = null">关闭</button>
       </div>
     </aside>
+
+    <div v-if="menu.open" class="tile-menu" role="menu" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
+      <template v-if="menuCard">
+        <strong translate="no">{{ menuCard.title }}</strong>
+        <button v-if="menuCard.internal_url" type="button" role="menuitem" @click="openAddress(menuCard.internal_url)">打开内网地址</button>
+        <button v-if="menuCard.external_url" type="button" role="menuitem" @click="openAddress(menuCard.external_url)">打开外网地址</button>
+        <button v-if="menuCard.internal_url" type="button" role="menuitem" @click="copyAddress(menuCard.internal_url)">复制内网地址</button>
+        <button v-if="menuCard.external_url" type="button" role="menuitem" @click="copyAddress(menuCard.external_url)">复制外网地址</button>
+        <button v-if="!readOnly" type="button" role="menuitem" @click="hideFromMenu">从我的桌面隐藏</button>
+        <a v-if="isAdmin" role="menuitem" href="/admin/navigation" @click="closeMenu">在管理后台编辑</a>
+      </template>
+      <button v-if="isAdmin" type="button" role="menuitem" @click="startQuickAdd">添加卡片</button>
+    </div>
+
+    <div v-if="quickAdd.open" class="quick-add-backdrop" @click.self="quickAdd.open = false">
+      <form class="quick-add" aria-label="添加卡片" @submit.prevent="submitQuickAdd">
+        <h3>添加卡片</h3>
+        <label>名称<input v-model="quickAdd.title" maxlength="120" autocomplete="off" /></label>
+        <label>内网地址<input v-model="quickAdd.internal_url" type="url" inputmode="url" placeholder="http://192.168.1.10:8096" /></label>
+        <label>外网地址<input v-model="quickAdd.external_url" type="url" inputmode="url" placeholder="https://media.example.com" /></label>
+        <label>分组
+          <select v-model="quickAdd.group">
+            <option v-for="option in groupOptions" :key="option.id" :value="option.id === UNGROUPED ? '' : option.id">{{ option.name }}</option>
+          </select>
+        </label>
+        <div class="quick-add-icon">
+          <label>文字图标（可选，最多 4 个字）<input v-model="quickAdd.text" maxlength="4" placeholder="影视" /></label>
+          <div class="swatches" role="group" aria-label="图标颜色">
+            <button v-for="color in TEXT_ICON_COLORS" :key="color" type="button" :aria-pressed="quickAdd.color === color" :aria-label="`颜色 ${color}`" :style="{ background: color }" @click="quickAdd.color = color"></button>
+          </div>
+        </div>
+        <p v-if="quickAdd.error" class="error-box">{{ quickAdd.error }}</p>
+        <p class="desktop-hint">图标、可见范围和集成可以之后在管理后台的“导航卡片”里设置。</p>
+        <div class="quick-add-actions">
+          <button type="button" class="ghost" @click="quickAdd.open = false">取消</button>
+          <button type="submit" class="primary" :disabled="quickAdd.busy">{{ quickAdd.busy ? '正在添加' : '添加' }}</button>
+        </div>
+      </form>
+    </div>
 
     <div v-if="drag.id" class="drag-ghost" :style="{ left: `${drag.x}px`, top: `${drag.y}px` }">{{ drag.title }}</div>
 

@@ -57,6 +57,6 @@ def install_remote_nodes(app, settings):
     app.state.remote_nodes_installation = {
         "key_safety_hooks": key_hooks,
         "task_audit_hooks": task_hooks,
-        "agent_version": "1.0.0",
+        "agent_version": "1.1.0",
     }
     return {"installed": True, "key_safety_hooks": key_hooks, "task_audit_hooks": task_hooks}

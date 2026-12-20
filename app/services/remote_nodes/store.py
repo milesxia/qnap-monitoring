@@ -12,6 +12,9 @@ from typing import Any
 
 from app.services.integration_engine.security import SecretBox
 
+# Finished Agent jobs are kept this long; their results are read within seconds.
+JOB_RETENTION_SECONDS = 3600
+
 
 class RemoteNodeError(RuntimeError):
     def __init__(self, code: str, message: str, status_code: int = 400):
@@ -388,6 +391,10 @@ class RemoteNodeStore:
         job_id = str(uuid.uuid4())
         expires = now + max(15, min(ttl_seconds, 120))
         with self.connect() as db:
+            # Results are read within seconds; old finished jobs (container lists
+            # polled for the home page can be large) would only grow the database.
+            db.execute("DELETE FROM remote_agent_jobs WHERE node_id=? AND status NOT IN ('queued','running') AND created_at<?",
+                       (node_id, now - JOB_RETENTION_SECONDS))
             db.execute("INSERT INTO remote_agent_jobs(job_id,node_id,job_type,payload_json,status,created_at,expires_at) VALUES(?,?,?,?,'queued',?,?)",
                        (job_id, node_id, job_type, _json(payload), now, expires))
         return {"job_id": job_id, "node_id": node_id, "job_type": job_type, "status": "queued", "expires_at": expires}

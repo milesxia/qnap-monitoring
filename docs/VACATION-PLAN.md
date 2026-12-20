@@ -59,7 +59,7 @@
 - [x] 版本号、CHANGELOG、DOCKERHUB.md、README、英文、全部本地验证、alpha.4 发布包、存档、汇报（12-20 完成；英文检查和标签检查覆盖了首页设置的每个页签和后台首页设置页）
 
 ### 第二段 → 11.0.0-alpha.5
-- [ ] 卡片：状态点、CPU 和内存、文字图标、复制内网/外网地址、右键添加卡片（状态点要同时支持：本机容器卡片 container_id、关联的普通卡片 settings.container、远程节点卡片、settings.auto.removed“已不在”）
+- [x] 卡片（12-20 完成：本机、关联卡片、SSH 和 Agent 节点的容器状态点与 CPU/内存，只在有人打开首页时采样；Agent 1.1.0 才有远程 CPU/内存；顺带修了 Agent 任务记录不清理、例行读取刷审计日志、Agent 的 docker.list 不认自定义 docker 路径）：状态点、CPU 和内存、文字图标、复制内网/外网地址、右键添加卡片（状态点要同时支持：本机容器卡片 container_id、关联的普通卡片 settings.container、远程节点卡片、settings.auto.removed“已不在”）
 - [ ] 顶部标语、时间、日期、搜索栏；底部分组快捷栏（标语已有；Docker-Panel 的 showTime、searchEnginesJson 等在 home_settings.imported）
 - [ ] 桌面和手机分开的壁纸、网址壁纸；图标形状、圆角、透明度；内置浏览器或小窗打开；明暗切换（放进首页设置的“外观”；Docker-Panel 导入的 iconShape、cardRadius、手机壁纸已存在 home_settings.imported，要一并能应用）
 - [ ] 节点图表和节点监控卡片；Agent 到期提醒

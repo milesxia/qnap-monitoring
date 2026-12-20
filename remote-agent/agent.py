@@ -27,7 +27,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 DEFAULT_CONFIG = Path(os.environ.get("QNAP_AGENT_CONFIG", "/etc/qnap-monitoring-agent/agent.json"))
 MAX_RESULT = 900_000
 
@@ -211,8 +211,11 @@ def _execute_job(job, config):
         raw = _run([docker_bin, "info", "--format", "{{json .}}"], timeout=20, limit=250_000)
         return {"docker_info": json.loads(raw or "{}")}
     if job_type == "docker.list":
-        raw = _run(["docker", "ps", "-a", "--no-trunc", "--format", "{{json .}}"], timeout=20, limit=800_000)
+        raw = _run([docker_bin, "ps", "-a", "--no-trunc", "--format", "{{json .}}"], timeout=20, limit=800_000)
         return {"items": _json_lines(raw)}
+    if job_type == "docker.stats":
+        raw = _run([docker_bin, "stats", "--no-stream", "--no-trunc", "--format", "{{json .}}"], timeout=40, limit=400_000)
+        return {"stats": _json_lines(raw)}
     if job_type == "docker.inspect":
         container = _safe_id(payload.get("container"))
         raw = _run([docker_bin, "inspect", container], timeout=20, limit=800_000)
@@ -287,7 +290,7 @@ def _telemetry(config):
 
 def _heartbeat(config):
     payload = {"version": VERSION, "platform": platform.system(), "architecture": platform.machine(),
-               "capabilities": ["docker.info", "docker.list", "docker.inspect", "docker.logs", "docker.action", "compose.list", "compose.action"],
+               "capabilities": ["docker.info", "docker.list", "docker.stats", "docker.inspect", "docker.logs", "docker.action", "compose.list", "compose.action"],
                "telemetry": _telemetry(config)}
     return _request(config["panel_url"], "POST", "/api/remote-agent/" + config["agent_id"] + "/heartbeat", _json_bytes(payload), config)
 
@@ -320,7 +323,7 @@ def enroll(args):
             raise AgentError("Panel URL must use HTTPS; private IP HTTP is allowed only with --allow-http-private")
     payload = {"token": args.token, "hostname": socket.gethostname(), "platform": platform.system(),
                "architecture": platform.machine(), "version": VERSION,
-               "capabilities": ["docker.info", "docker.list", "docker.inspect", "docker.logs", "docker.action", "compose.list", "compose.action"],
+               "capabilities": ["docker.info", "docker.list", "docker.stats", "docker.inspect", "docker.logs", "docker.action", "compose.list", "compose.action"],
                "telemetry": {}}
     result = _request(panel, "POST", "/api/remote-agent/enroll", _json_bytes(payload), None)
     config = {"panel_url": panel, "agent_id": result["agent_id"], "agent_secret": result["agent_secret"],

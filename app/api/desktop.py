@@ -1,6 +1,7 @@
 """The service desktop: visible cards with live integration data, and per-user layouts."""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -87,7 +88,40 @@ def desktop(request: Request, user=Depends(current_user)):
     from app.services import protected_containers
     if not protected_containers.is_admin(user):
         cards = protected_containers.filter_cards(cards, request.app.state.app_db, getattr(request.app.state, "docker_engine", None))
-    return {"groups": groups, "cards": cards, "live": _live(request, cards, user)}
+    return {"groups": groups, "cards": cards, "live": _live(request, cards, user),
+            "containers": _containers(request, cards)}
+
+
+def _containers(request: Request, cards: list[dict[str, Any]]) -> dict[str, Any]:
+    service = getattr(request.app.state, "container_status", None)
+    if service is None:
+        return {}
+    try:
+        return service.for_cards(cards)
+    except Exception:
+        return {}
+
+
+def install_container_status(app: Any) -> None:
+    """Start the container status sampler with the app; it idles until the home page asks."""
+    from app.services.container_status import ContainerStatus
+
+    previous = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application):
+        async with previous(application):
+            state = application.state
+            service = ContainerStatus(lambda: getattr(state, "docker_engine", None),
+                                      lambda: getattr(state, "remote_node_manager", None))
+            state.container_status = service
+            service.start()
+            try:
+                yield
+            finally:
+                await service.stop()
+
+    app.router.lifespan_context = lifespan
 
 
 @router.get("/api/layouts/{page}")

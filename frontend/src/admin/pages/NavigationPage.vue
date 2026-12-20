@@ -4,6 +4,7 @@ import { apiGet, apiPost, apiRequest } from '../../lib/api.js'
 import { confirmAction } from '../../lib/confirm.js'
 import { formatRelative } from '../../lib/format.js'
 import { iconUrl, onIconError } from '../../lib/icons.js'
+import { TEXT_ICON_COLORS, textIcon } from '../../lib/cardExtras.js'
 import { ROLE_NAMES, useSession } from '../../lib/session.js'
 import { notify } from '../../lib/toast.js'
 import AdminDialog from '../components/AdminDialog.vue'
@@ -25,7 +26,7 @@ const users = ref([])
 const instances = ref([])
 const loaded = ref(false)
 const error = ref('')
-const form = reactive({ open: false, card: null, candidate: null, title: '', group_id: '', internal_url: '', external_url: '', icon_ref: '', hidden: false, restricted: false, allowed: [], instance_id: '', busy: false, error: '' })
+const form = reactive({ open: false, card: null, candidate: null, title: '', group_id: '', internal_url: '', external_url: '', icon_ref: '', text_icon: '', text_color: TEXT_ICON_COLORS[0], hidden: false, restricted: false, allowed: [], instance_id: '', busy: false, error: '' })
 const groupForm = reactive({ open: false, group: null, name: '', busy: false, error: '' })
 const discovery = reactive({ items: [], filter: 'pending', loading: false, loaded: false, error: '', note: '' })
 
@@ -98,6 +99,8 @@ function openCard(card = null, candidate = null, groupId = '') {
     restricted: allowed.length > 0,
     allowed,
     instance_id: card?.settings?.integration_instance_id || '',
+    text_icon: textIcon(card)?.text || '',
+    text_color: textIcon(card)?.color || TEXT_ICON_COLORS[0],
   })
   if (candidate && !form.group_id && candidate.group_name) {
     form.group_id = groups.value.find((group) => group.name.toLowerCase() === candidate.group_name.toLowerCase())?.group_id || ''
@@ -125,12 +128,15 @@ async function submitCard() {
   }
   // settings is replaced as a whole on update, so carry the existing keys.
   const settings = { ...(form.card?.settings || {}), allowed_user_ids: form.restricted ? form.allowed : [], integration_instance_id: form.instance_id || '' }
+  const text = form.text_icon.trim()
+  if (text) settings.text_icon = { text, color: form.text_color }
+  else delete settings.text_icon
   try {
     if (form.card) {
       await apiRequest(`/api/navigation/cards/${form.card.card_id}`, { method: 'PATCH', body: { ...fields, settings, expected_updated_at: form.card.updated_at } })
     } else if (form.candidate) {
       const result = await apiPost(`/api/navigation/discovery-state/candidates/${form.candidate.candidate_id}/accept`, { ...fields, manual_lock: true })
-      if ((form.restricted || form.instance_id) && result?.card) {
+      if ((form.restricted || form.instance_id || text) && result?.card) {
         await apiRequest(`/api/navigation/cards/${result.card.card_id}`, { method: 'PATCH', body: { settings: { ...(result.card.settings || {}), ...settings } } })
       }
       loadCandidates()
@@ -312,7 +318,8 @@ onMounted(load)
         </div>
         <ul class="remote-list nav-list">
           <li v-for="(card, index) in section.cards" :key="card.card_id" :class="{ dimmed: card.hidden }">
-            <img class="nav-icon" :src="iconUrl(card.icon_ref)" alt="" loading="lazy" @error="onIconError" />
+            <span v-if="textIcon(card)" class="nav-icon text-icon" translate="no" :data-len="textIcon(card).text.length" :style="{ '--text-icon': textIcon(card).color }">{{ textIcon(card).text }}</span>
+            <img v-else class="nav-icon" :src="iconUrl(card.icon_ref)" alt="" loading="lazy" @error="onIconError" />
             <div class="grow">
               <strong>{{ card.title }}</strong>
               <span v-if="card.hidden" class="chip">已隐藏</span>
@@ -391,6 +398,15 @@ onMounted(load)
         </label>
         <div class="form-field wide">图标<IconPicker v-model="form.icon_ref" :suggestion="form.external_url || form.internal_url" /></div>
         <div class="form-field wide">
+          <label class="text-icon-field">文字图标（可选，最多 4 个字；填了就代替上面的图片）
+            <input v-model="form.text_icon" class="admin-input" maxlength="4" placeholder="影视" />
+          </label>
+          <div class="swatches" role="group" aria-label="图标颜色">
+            <button v-for="color in TEXT_ICON_COLORS" :key="color" type="button" :aria-pressed="form.text_color === color" :aria-label="`颜色 ${color}`" :style="{ background: color }" @click="form.text_color = color"></button>
+            <span v-if="form.text_icon.trim()" class="nav-icon text-icon" translate="no" :data-len="Array.from(form.text_icon.trim()).length" :style="{ '--text-icon': form.text_color }">{{ form.text_icon.trim() }}</span>
+          </div>
+        </div>
+        <div class="form-field wide">
           <span>谁能看到</span>
           <div class="admin-segmented" role="group" aria-label="谁能看到">
             <button type="button" :aria-pressed="!form.restricted" @click="form.restricted = false">所有人</button>
@@ -429,6 +445,12 @@ onMounted(load)
 .nav-list li { align-items: flex-start; }
 .nav-list li.dimmed { opacity: .55; }
 .nav-icon { flex: none; width: 36px; height: 36px; object-fit: contain; border-radius: 8px; }
+.text-icon { display: inline-flex; align-items: center; justify-content: center; overflow: hidden; background: var(--text-icon, #2563eb); color: #fff; font-size: 14px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.text-icon[data-len="3"], .text-icon[data-len="4"] { font-size: 10px; }
+.text-icon-field { display: grid; gap: 6px; }
+.swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.swatches button { width: 24px; height: 24px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
+.swatches button[aria-pressed="true"] { border-color: var(--skin-text, currentColor); }
 .nav-list .chip { margin-left: 6px; }
 .access-list { margin-top: 8px; }
 .rule-chip { min-height: 28px; padding: 0 10px; border: 1px solid var(--skin-border); border-radius: 999px; background: transparent; color: var(--skin-muted); font-size: 13px; }
