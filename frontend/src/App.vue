@@ -1687,13 +1687,13 @@ onBeforeUnmount(() => {
                 <div class="panel-title"><h2>一键 Dashboard 模板</h2><span>{{ allDashboardTemplates.length }} 套</span></div>
                 <p class="muted">P 系列是整套视觉方案，会同时切换配色、组件形态、密度与布局；D 系列只调整区块排列、组件形态和密度，保留你的皮肤、主题色和壁纸。</p>
               </div>
-              <span class="dashboard-template-state" :class="{ dirty: dashboardTemplateDirty }">{{ displayDashboardTemplate?.code }} · {{ displayDashboardTemplate?.name }}{{ dashboardTemplateDirty ? ' · 已自定义' : '' }}</span>
+              <span class="dashboard-template-state" :class="{ dirty: dashboardTemplateDirty }"><span translate="no">{{ displayDashboardTemplate?.code }}</span> · <span>{{ displayDashboardTemplate?.name }}</span>{{ dashboardTemplateDirty ? ' · 已自定义' : '' }}</span>
             </div>
             <div class="dashboard-template-grid">
               <article v-for="item in allDashboardTemplates" :key="item.id" class="dashboard-template-card" :class="{ active: dashboardTemplate===item.id && !templatePreview, previewing: templatePreview===item.id }">
                 <button type="button" class="dashboard-template-card__main" @click="previewDashboardTemplate(item.id)">
                   <span class="dashboard-template-preview" :data-template-preview="item.thumb ? item.code.toLowerCase() : (item.preview || 'custom')"><i v-for="n in 6" :key="n" :style="thumbStyle(item.thumb?.[n - 1])"></i></span>
-                  <span class="dashboard-template-card__copy"><strong>{{ item.code }} {{ item.name }}</strong><small>{{ item.description }}</small></span>
+                  <span class="dashboard-template-card__copy"><strong><span translate="no">{{ item.code }}</span> <span>{{ item.name }}</span></strong><small>{{ item.description }}</small></span>
                   <span class="dashboard-template-card__meta"><b>{{ item.custom ? '我的模板' : '内置模板' }}</b><span>{{ item.inspiration }}</span></span>
                 </button>
                 <div class="dashboard-template-card__actions">
@@ -1731,7 +1731,7 @@ onBeforeUnmount(() => {
             <section class="panel"><div class="panel-title"><h2>运行模式</h2><span>{{ mode.toUpperCase() }}</span></div><p class="muted">Lite 与 Full 使用完全相同的 QNAP 采集器。Lite 只是不写历史；Full 才把同一批指标写入 SQLite 历史数据库。</p><div class="mode-switch large"><button :class="{selected: mode==='lite'}" @click="setMode('lite')">Lite</button><button :class="{selected: mode==='full'}" @click="setMode('full')">Full</button></div></section>
           </div>
           <section class="panel"><div class="panel-title"><h2>兼容原则</h2></div><p class="muted">不绑定具体 QNAP 型号，不写死硬盘、风扇、数据卷、PCIe 或 GPU 数量。QTS / QuTS hero 继续由原有脚本自动识别；设备不支持的指标自动留空或隐藏。</p></section>
-          <section class="panel"><div class="panel-title"><h2>旧版数据</h2></div><p class="muted">V9 不再使用 Grafana / Prometheus，但升级不会自动删除旧数据，便于回滚。</p><div class="legacy"><span>/data/grafana：{{ systemStatus?.legacy_data?.grafana_exists ? '存在' : '不存在' }}</span><span>/data/prometheus：{{ systemStatus?.legacy_data?.prometheus_exists ? '存在' : '不存在' }}</span></div></section>
+          <section class="panel"><div class="panel-title"><h2>旧版数据</h2></div><p class="muted">V9 不再使用 Grafana / Prometheus，但升级不会自动删除旧数据，便于回滚。</p><div class="legacy"><span>/data/grafana：<b>{{ systemStatus?.legacy_data?.grafana_exists ? '存在' : '不存在' }}</b></span><span>/data/prometheus：<b>{{ systemStatus?.legacy_data?.prometheus_exists ? '存在' : '不存在' }}</b></span></div></section>
         </div>
 
 

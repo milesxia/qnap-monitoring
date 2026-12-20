@@ -1,5 +1,16 @@
 # Changelog / 版本记录
 
+## 11.0.0-alpha.4
+
+- Docker-Panel backups import again: every 2.x release that writes backup format 4 (including 2.3.5) is accepted. Keys hidden in a card's address are removed and the link is kept; an unreadable icon is skipped instead of stopping the import; earlier Docker-Panel imports are recognised, so importing again updates them instead of duplicating. / Docker-Panel 备份又能导入了（2.x 的第 4 版格式，包括 2.3.5）；地址里的密钥会被去掉、链接保留；读不出的图标跳过；再次导入会更新而不是重复。
+- Optionally bring the backup's accounts and keys along: tick the box in the import window and the Docker-Panel integrations (QNAP, Emby, Transmission, MoviePilot and so on) become integration instances with their credentials stored encrypted, the matching cards are linked to them, and the Lucky address and token fill in the automatic address settings if none were set. Nothing secret is shown in the preview, the receipt or the audit log. / 导入窗口里可以勾选“同时导入账号和密钥”：集成实例加密保存并和卡片关联，Lucky 地址和令牌自动填好；预览、回执和审计日志里都不显示密钥。
+- Automatic container cards, like Docker-Panel: every container with a web port gets a card in the "容器" group, with its internal address filled in, a few minutes after it starts; containers on SSH and Agent nodes get their own groups. A card you delete is not recreated; a card whose container is gone is marked; a re-created container keeps its card. Settings (on/off, interval, group name, remote nodes) and "scan now" are in Navigation → Discovery and in Home settings. / 自动容器卡片：有网页端口的容器自动生成卡片（本机和远程节点），删掉的不再生成，容器没了会标出来。
+- Home layout: left/right or top/bottom, 4:6 / 5:5 / 6:4, swap the two sides; phones always stack. Saved per account. / 首页可选左右或上下、三种比例、交换两边，手机始终上下。
+- One "Home settings" panel: the gear on the home page opens it as a drawer over the live page (changes show immediately), and Admin → Home content → Home settings shows the same panel. Tabs: Appearance (language, layout, page title and slogan, theme and wallpaper, one-click Docker-Panel appearance), System dashboard, Navigation (automatic cards, automatic addresses and Lucky, hidden containers), My account, Device and mode, System info. User management stays in the admin area. / 统一的“首页设置”：首页齿轮打开抽屉式面板，后台“首页设置”是同一个面板。
+- Page title and slogan for the home page and the browser tab. / 首页标题和标语。
+- Fix: wall screens and viewers could see cards of protected containers through the service desktop. / 修复：展示屏和只读用户能在服务桌面看到受保护容器的卡片。
+- The panel may now be framed by its own pages only (`X-Frame-Options: SAMEORIGIN`, `frame-ancestors 'self'`), which the admin Home settings page needs. If your reverse proxy adds `X-Frame-Options: DENY`, that page stays blank; use the gear on the home page instead or relax the proxy rule. / 面板允许被自己的页面嵌入；反向代理若强制 DENY，后台“首页设置”会空白，可用首页齿轮代替。
+
 ## 11.0.0-alpha.3
 
 - Admin area laid out like Docker-Panel: container management (containers, Compose, scheduled restarts, images, networks and volumes), nodes, home-page content, configuration (mount check, proxy and mirrors, Docker settings, security), notifications, accounts and the run log. / 后台按 Docker-Panel 的结构重新整理。

@@ -6,7 +6,8 @@
 
 | 标签 | 说明 |
 |---|---|
-| `11.0.0-alpha.3`、`latest` | V11 第三个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.4`、`latest` | V11 第四个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.3` | V11 第三个预发布版 |
 | `11.0.0-alpha.2` | V11 第二个预发布版 |
 | `11.0.0-alpha.1` | V11 第一个预发布版（2026-12-14） |
 | `10.0.0-alpha.1` | V10，仍可拉取 |
@@ -14,7 +15,16 @@
 
 源码、英文说明和完整版本记录：<https://github.com/milesxia/qnap-monitoring>
 
-## 11.0.0-alpha.3 新内容
+## 11.0.0-alpha.4 新内容
+
+- **Docker-Panel 备份能导入了**：2.x 的第 4 版备份格式（包括 2.3.5）都能导入；地址里带的密钥会被去掉、链接保留；读不出的图标跳过；再次导入会更新已有卡片，不会重复。
+- **可选导入账号和密钥**：导入窗口里勾选后，Docker-Panel 的集成（威联通、Emby、Transmission、MoviePilot 等）变成集成实例并加密保存，对应卡片自动关联；Lucky 地址和令牌填进自动地址设置。预览、回执和审计日志里都不会出现密钥。
+- **自动容器卡片**：和 Docker-Panel 一样，有网页端口的容器启动后几分钟内自动出现在“容器”分组，内网地址自动填好；SSH 和 Agent 节点上的容器各自一个分组。删掉的卡片不会再生成，容器没了会标出来，重建的容器沿用原卡片。
+- **首页布局**：左右或上下，4:6 / 5:5 / 6:4，可以交换两边；手机始终上下排列。每个账号各自保存。
+- **统一的“首页设置”**：首页右上角齿轮打开抽屉式设置，改动在后面的首页上实时生效；后台“首页内容 → 首页设置”是同一个面板。外观、系统看板、导航（自动卡片、自动地址与 Lucky、隐藏容器）、账号、设备、系统信息都在这里；首页标题和标语也在这里设置。Docker-Panel 的外观（标题、标语、壁纸、卡片透明度）可以一键应用。
+- **修复**：展示屏和只读用户能在服务桌面看到受保护容器卡片的问题。
+
+## 11.0.0-alpha.3 内容
 
 - **后台按 Docker-Panel 的结构整理**：容器管理（容器、Compose、定时重启、镜像、网络与数据卷）、节点、首页内容、配置管理（挂载检查、代理与镜像源、Docker 设置、安全中心）、消息通知、账户与系统、运行日志。
 - **容器卡片**：启动、停止、重启、更新、编辑、删除。不是用 Compose 创建的容器，点“编辑”会生成 Compose 文件并接管它，新容器跑起来后才删除旧容器。
@@ -33,7 +43,7 @@
 - **20 套布局模板**：看板 D01–D10、服务桌面 S01–S10。
 - **主题与动态壁纸**：看板和后台分开设置；可上传图片或视频，或用内置的流动渐变、粒子、星空。
 - **通知**：Telegram、企业微信、钉钉、飞书、邮件。
-- **导入**：Sun-Panel、Docker-Panel、Homepage、Dashy、Homarr（旧版 JSON）、Heimdall、Flame；只导入名称、地址、描述和图标，不导入任何密码或 API 密钥。
+- **导入**：Sun-Panel、Docker-Panel、Homepage、Dashy、Homarr（旧版 JSON）、Heimdall、Flame；默认只导入名称、地址、描述和图标。Docker-Panel 备份里的集成账号和密钥只有在你勾选后才导入，并加密保存。
 - **中英双语界面**，按钮和标签在各种屏幕宽度下自适应。
 - **可安装成 App（PWA）**：通过 HTTPS 打开时可用。
 - **外网访问的安全加固**：首次启动随机生成管理员密码并强制修改、登录限流、打开网页终端和下载备份前再次输入密码、防篡改审计日志、加密备份。
@@ -49,7 +59,7 @@
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:11.0.0-alpha.3
+    image: milesxia/qnap-monitoring:11.0.0-alpha.4
     container_name: qnap-monitoring
     restart: unless-stopped
     # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged
@@ -109,9 +119,13 @@ services:
 
 带完整中英双语注释的版本见 GitHub 仓库里的 [`docker-compose.yml`](https://github.com/milesxia/qnap-monitoring/blob/main/docker-compose.yml)。
 
+## 从 11.0.0-alpha.3 升级
+
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.4`，重新创建容器即可，不用改挂载和环境变量。如果反向代理里强制加了 `X-Frame-Options: DENY`，后台“首页设置”页面会是空白，用首页齿轮打开同一个设置即可。
+
 ## 从 11.0.0-alpha.1 或 alpha.2 升级
 
-1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.3`。
+1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.4`。
 2. 要在面板里编辑 Compose 项目，在 `volumes` 里加上这两行（必须按原路径挂载）：
    ```yaml
    - /share/Container:/share/Container
@@ -124,7 +138,7 @@ services:
 
 1. 先在旧版里备份 `/share/Container/qnap-monitoring` 文件夹。
 2. 在 Container Station 里编辑应用程序：
-   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.3`；
+   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.4`；
    - `volumes` 里加上 `- /var/run/docker.sock:/var/run/docker.sock`；
    - `volumes` 里加上上面示例中的两行 Compose 目录挂载；
    - `environment` 里加上 `QNAP_DOCKER_ENABLED`、`QNAP_DOCKER_MUTATIONS_ENABLED`、`QNAP_REMOTE_MUTATIONS_ENABLED`、`QNAP_COMPOSE_ROOTS`、`QNAP_UPDATE_CHECK` 五项（值见上面）。

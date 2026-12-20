@@ -23,7 +23,7 @@ LANG = os.environ.get("QM_LANG", "en")
 CHROME = os.environ.get("QM_CHROME", "/usr/bin/google-chrome")
 VIEWPORTS = [(1440, 900), (1100, 800), (820, 1180), (390, 844)]
 ADMIN = ["/admin", "/admin/docker", "/admin/nodes", "/admin/compose", "/admin/navigation", "/admin/integrations",
-         "/admin/schedules", "/admin/images", "/admin/networks", "/admin/mounts", "/admin/proxy", "/admin/docker-settings", "/admin/notifications", "/admin/security", "/admin/users", "/admin/system", "/admin/logs"]
+         "/admin/schedules", "/admin/images", "/admin/networks", "/admin/mounts", "/admin/proxy", "/admin/docker-settings", "/admin/notifications", "/admin/security", "/admin/users", "/admin/system", "/admin/logs", "/admin/home-settings"]
 
 MEASURE = """() => {
   const vw = document.documentElement.clientWidth
@@ -103,6 +103,16 @@ def main() -> None:
             if settings.count():
                 settings.click()
                 measure("settings")
+                tabs = page.locator(".home-settings-drawer .settings-tabs button")
+                for index in range(tabs.count()):
+                    tabs.nth(index).click()
+                    measure(f"settings tab {index + 1}", wait=900)
+                # Top/bottom layout, swapped.
+                page.evaluate("""async () => fetch('/api/auth/appearance', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({preferences: {homeSplit: '40', homeDirection: 'column', homeSwap: true}})})""")
+                measure("home top/bottom swapped", "/", 2500)
+                page.evaluate("""async () => fetch('/api/auth/appearance', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({preferences: {homeSplit: '50', homeDirection: 'row', homeSwap: false}})})""")
             for route in ADMIN:
                 measure(route, route)
             page.goto(BASE + "/admin/navigation", wait_until="networkidle")

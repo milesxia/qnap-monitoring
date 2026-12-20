@@ -6,11 +6,12 @@
 
 > 这是社区项目，与威联通（QNAP Systems, Inc.）没有隶属或背书关系。QNAP、QTS、QuTS hero 是 QNAP Systems, Inc. 的商标。
 
-当前版本：**11.0.0-alpha.3**（预发布版）。镜像 `milesxia/qnap-monitoring:11.0.0-alpha.3`（同时有 `latest`），支持 linux/amd64 和 linux/arm64。
+当前版本：**11.0.0-alpha.4**（预发布版）。镜像 `milesxia/qnap-monitoring:11.0.0-alpha.4`（同时有 `latest`），支持 linux/amd64 和 linux/arm64。
 
 ## 功能
 
-- **首页一屏看全**：左边实时监控，右边服务卡片，两边各自滚动；比例可选 4:6、5:5、6:4；手机和竖屏平板上下排列。
+- **首页一屏看全**：实时监控和服务卡片左右或上下排列，两边各自滚动；比例可选 4:6、5:5、6:4，可以交换两边；手机和竖屏平板上下排列。右上角齿轮打开抽屉式“首页设置”，改动实时生效；后台也有同一个面板。
+- **自动容器卡片**：有网页端口的容器自动生成卡片并填好内网地址，本机和 SSH、Agent 节点都支持；删掉的卡片不会再生成，容器没了会标出来。
 - **系统看板**：
   - 覆盖 CPU、内存、温度、风扇、硬盘与存储池和共享文件夹、网络（含链路聚合）、PCIe 设备和 NVIDIA GPU。
   - Lite 模式只看实时数据；Full 模式同时记录历史，供“历史分析”使用。
@@ -31,7 +32,7 @@
   - 安全中心：防篡改的审计日志和加密备份。
 - **导入**：
   - 支持 Sun-Panel、Docker-Panel、Homepage、Dashy、Homarr（旧版 JSON）、Heimdall、Flame。
-  - 只导入名称、地址、描述和图标，不导入任何密码或 API 密钥。
+  - 默认只导入名称、地址、描述和图标；Docker-Panel 备份里的集成账号和密钥只有勾选后才导入，并加密保存。
 - **主题与动态壁纸**、中英双语界面；通过 HTTPS 打开时可以“安装”成 App（PWA）。
 
 ## 在威联通 NAS 上安装
@@ -105,6 +106,8 @@
 在 Container Station 里改镜像版本号，然后重新创建容器即可。数据目录会保留，并自动迁移到新版本。升级前请先下载一份加密备份。
 
 从 V10 升级时，还需要把 [`docker-compose.yml`](docker-compose.yml) 里新增的两部分加到你的应用程序里：Docker socket 挂载，以及新的环境变量。
+
+从 11.0.0-alpha.3 升级只需改镜像版本。如果反向代理强制加了 `X-Frame-Options: DENY`，后台“首页设置”页面会空白，用首页齿轮打开同一个设置即可。
 
 从 11.0.0-alpha.1 或 alpha.2 升级时，要在面板里编辑 Compose 项目，还需要加上 `docker-compose.yml` 里的两行 Compose 目录挂载（`/share/Container` 和 Container Station 的应用目录，按原路径挂载），并更新 `QNAP_COMPOSE_ROOTS`。版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 

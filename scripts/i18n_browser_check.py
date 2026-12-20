@@ -59,8 +59,21 @@ def main():
         visit("home (monitoring and service desktop)", "/", 3000)
         page.evaluate("localStorage.setItem('qm.dashboard.page', 'history')")
         visit("history", "/", 2500)
-        for route in ["/admin", "/admin/docker", "/admin/nodes", "/admin/compose", "/admin/navigation", "/admin/integrations", "/admin/schedules", "/admin/images", "/admin/networks", "/admin/mounts", "/admin/proxy", "/admin/docker-settings", "/admin/notifications", "/admin/security", "/admin/users", "/admin/system", "/admin/logs"]:
+        for route in ["/admin", "/admin/docker", "/admin/nodes", "/admin/compose", "/admin/navigation", "/admin/integrations", "/admin/schedules", "/admin/images", "/admin/networks", "/admin/mounts", "/admin/proxy", "/admin/docker-settings", "/admin/notifications", "/admin/security", "/admin/users", "/admin/system", "/admin/logs", "/admin/home-settings"]:
             visit(route, route, 2000)
+        # The admin Home settings page frames the home page; check what the frame shows.
+        frame = page.frame_locator("iframe.home-settings-frame")
+        frame.locator(".home-settings-drawer").wait_for(timeout=15000)
+        leftovers["/admin/home-settings (frame)"] = page.frames[-1].evaluate(LEFTOVER_JS)
+        # Every tab of the Home settings drawer on the home page.
+        page.goto(BASE + "/", wait_until="networkidle"); page.wait_for_timeout(1500)
+        page.locator(".settings-button").first.click(); page.wait_for_timeout(800)
+        for index in range(page.locator(".home-settings-drawer .settings-tabs button").count()):
+            tab = page.locator(".home-settings-drawer .settings-tabs button").nth(index)
+            label = tab.locator("strong").inner_text()
+            tab.click()
+            visit(f"home settings: {label}", None, 1200)
+        page.keyboard.press("Escape"); page.wait_for_timeout(300)
         page.goto(BASE + "/admin/navigation", wait_until="networkidle"); page.wait_for_timeout(1200)
         page.get_by_role("button", name="Import").click(); page.wait_for_timeout(800)
         visit("import drawer")
