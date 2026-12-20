@@ -121,7 +121,12 @@ const homeSwap = ref(false)
 // 首页设置 page shows the same drawer by framing "/?embed=home-settings".
 const embedSettings = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embed') === 'home-settings'
 const settingsOpen = ref(false)
-const homeInfo = reactive({ page_title: '', slogan: '', docker_panel_profile: null, applying: false, form: { page_title: '', slogan: '' } })
+const DEFAULT_HERO = { slogan: true, time: true, date: true, seconds: false, search: true }
+const homeInfo = reactive({
+  page_title: '', slogan: '', hero: { ...DEFAULT_HERO }, search_engines: [], default_engine: '', group_bar: false,
+  docker_panel_profile: null, applying: false, savingOptions: false,
+  form: { page_title: '', slogan: '', hero: { ...DEFAULT_HERO }, search_engines: [], default_engine: '', group_bar: false },
+})
 const settingsSection = ref('appearance')
 const settingsReturnPage = ref('home')
 const skinMenuOpen = ref(false)
@@ -410,22 +415,65 @@ function setHomeSwap(value) {
   saveAppearance()
 }
 
+function applyHomeData(data) {
+  homeInfo.page_title = data.page_title || ''
+  homeInfo.slogan = data.slogan || ''
+  homeInfo.hero = { ...DEFAULT_HERO, ...(data.hero || {}) }
+  homeInfo.search_engines = Array.isArray(data.search_engines) ? data.search_engines : []
+  homeInfo.default_engine = data.default_engine || homeInfo.search_engines[0]?.id || ''
+  homeInfo.group_bar = Boolean(data.group_bar)
+  homeInfo.form.page_title = homeInfo.page_title
+  homeInfo.form.slogan = homeInfo.slogan
+  homeInfo.form.hero = { ...homeInfo.hero }
+  homeInfo.form.search_engines = homeInfo.search_engines.map((engine) => ({ ...engine }))
+  homeInfo.form.default_engine = homeInfo.default_engine
+  homeInfo.form.group_bar = homeInfo.group_bar
+}
+
 async function loadHomeInfo() {
   try {
     const data = await api('/api/home/settings')
-    homeInfo.page_title = data.page_title || ''
-    homeInfo.slogan = data.slogan || ''
+    applyHomeData(data)
     homeInfo.docker_panel_profile = data.docker_panel_profile || null
-    homeInfo.form.page_title = homeInfo.page_title
-    homeInfo.form.slogan = homeInfo.slogan
   } catch {}
+}
+
+function addSearchEngine() {
+  if (homeInfo.form.search_engines.length >= 10) return
+  homeInfo.form.search_engines.push({ id: `engine-${Date.now().toString(36)}`, name: '', url: '' })
+}
+
+function removeSearchEngine(index) {
+  const [removed] = homeInfo.form.search_engines.splice(index, 1)
+  if (removed?.id === homeInfo.form.default_engine) homeInfo.form.default_engine = homeInfo.form.search_engines[0]?.id || ''
+}
+
+async function saveHomeOptions() {
+  const engines = homeInfo.form.search_engines.filter((engine) => engine.name.trim() || engine.url.trim())
+  if (engines.some((engine) => !engine.name.trim() || !/^https?:\/\/\S+$/i.test(engine.url.trim()) || !engine.url.includes('{query}'))) {
+    flash('每个搜索引擎都要有名称，地址以 http:// 或 https:// 开头并包含 {query}')
+    return
+  }
+  homeInfo.savingOptions = true
+  try {
+    const data = await api('/api/home/settings', { method: 'PUT', body: JSON.stringify({
+      hero: homeInfo.form.hero, group_bar: homeInfo.form.group_bar, default_engine: homeInfo.form.default_engine,
+      search_engines: engines.map(({ id, name, url }) => ({ id, name: name.trim(), url: url.trim() })),
+    }) })
+    applyHomeData(data)
+    flash('已保存首页的时间、搜索和分组栏')
+  } catch (error) {
+    flash(`保存失败：${error.message}`)
+  } finally {
+    homeInfo.savingOptions = false
+  }
 }
 
 async function saveHomeInfo() {
   try {
     const data = await api('/api/home/settings', { method: 'PUT', body: JSON.stringify({ page_title: homeInfo.form.page_title, slogan: homeInfo.form.slogan }) })
-    homeInfo.page_title = data.page_title
-    homeInfo.slogan = data.slogan
+    homeInfo.page_title = homeInfo.form.page_title = data.page_title
+    homeInfo.slogan = homeInfo.form.slogan = data.slogan
     flash('已保存页面标题和标语')
   } catch (error) {
     flash(`保存失败：${error.message}`)
@@ -436,8 +484,7 @@ async function applyDockerPanelAppearance() {
   homeInfo.applying = true
   try {
     const data = await api('/api/home/settings/apply-docker-panel', { method: 'POST', body: JSON.stringify({}) })
-    homeInfo.page_title = homeInfo.form.page_title = data.page_title
-    homeInfo.slogan = homeInfo.form.slogan = data.slogan
+    applyHomeData(data)
     reloadTheme()
     flash('已应用 Docker-Panel 的外观')
   } catch (error) {
@@ -1371,7 +1418,7 @@ onBeforeUnmount(() => {
       <header class="topbar">
         <div class="topbar-brand">
           <span class="brand-mark small">QM</span>
-          <div><h1>{{ homeInfo.page_title || summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p v-if="homeInfo.slogan" class="home-slogan">{{ homeInfo.slogan }}</p><p v-else>{{ summary?.device?.model || 'QNAP NAS' }} · QNAP Monitoring V11</p></div>
+          <div><h1>{{ homeInfo.page_title || summary?.device_name || summary?.device?.hostname || 'QNAP NAS' }}</h1><p v-if="homeInfo.slogan && homeInfo.hero.slogan" class="home-slogan">{{ homeInfo.slogan }}</p><p v-else>{{ summary?.device?.model || 'QNAP NAS' }} · QNAP Monitoring V11</p></div>
         </div>
         <div class="top-actions">
           <button type="button" class="top-nav-button" :class="{ active: page==='home' }" @click="page='home'">首页</button>
@@ -1594,7 +1641,7 @@ onBeforeUnmount(() => {
 
       </div>
       <div class="home-pane home-pane--desktop">
-        <ServiceDesktop :user="user" @signed-out="user = null" />
+        <ServiceDesktop :user="user" :home="homeInfo" @signed-out="user = null" />
       </div>
       </div>
 
@@ -1661,9 +1708,36 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="!isAdmin" class="muted">只有管理员可以修改。</p>
             <div v-if="isAdmin && homeInfo.docker_panel_profile" class="home-import-apply">
-              <div><strong>从 Docker-Panel 导入的外观</strong><p class="muted">把导入的页面标题、标语、电脑壁纸和卡片透明度用到首页。壁纸会成为你自己的首页壁纸，手机壁纸先保存在壁纸库里。</p></div>
+              <div><strong>从 Docker-Panel 导入的外观</strong><p class="muted">把导入的页面标题、标语、时间和搜索栏设置、搜索引擎、底部分组栏、电脑壁纸和卡片透明度用到首页。壁纸会成为你自己的首页壁纸，手机壁纸先保存在壁纸库里。</p></div>
               <button type="button" class="ghost" :disabled="homeInfo.applying" @click="applyDockerPanelAppearance">{{ homeInfo.applying ? '正在应用' : '一键应用' }}</button>
             </div>
+          </section>
+          <section class="panel home-hero-panel">
+            <div class="panel-title"><h2>时间、搜索和分组栏</h2><span>所有人看到的都一样</span></div>
+            <p class="muted">时间、日期和搜索栏显示在服务卡片上方；分组栏固定在服务卡片下方，点一下跳到对应分组。</p>
+            <div class="hero-toggles">
+              <label><input v-model="homeInfo.form.hero.time" type="checkbox" :disabled="!isAdmin" /> 时间</label>
+              <label><input v-model="homeInfo.form.hero.seconds" type="checkbox" :disabled="!isAdmin || !homeInfo.form.hero.time" /> 显示秒</label>
+              <label><input v-model="homeInfo.form.hero.date" type="checkbox" :disabled="!isAdmin" /> 日期</label>
+              <label><input v-model="homeInfo.form.hero.search" type="checkbox" :disabled="!isAdmin" /> 搜索栏</label>
+              <label><input v-model="homeInfo.form.hero.slogan" type="checkbox" :disabled="!isAdmin" /> 标题下的标语</label>
+              <label><input v-model="homeInfo.form.group_bar" type="checkbox" :disabled="!isAdmin" /> 底部分组栏</label>
+            </div>
+            <div class="engine-list">
+              <strong>搜索引擎</strong>
+              <div v-for="(engine, index) in homeInfo.form.search_engines" :key="engine.id" class="engine-row">
+                <label class="engine-default" title="设为默认"><input v-model="homeInfo.form.default_engine" type="radio" name="default-engine" :value="engine.id" :disabled="!isAdmin" :aria-label="`默认：${engine.name || index + 1}`" /></label>
+                <input v-model="engine.name" :disabled="!isAdmin" maxlength="20" placeholder="名称" aria-label="名称" translate="no" />
+                <input v-model="engine.url" :disabled="!isAdmin" maxlength="300" placeholder="https://example.com/search?q={query}" aria-label="搜索地址" translate="no" />
+                <button v-if="isAdmin" type="button" class="ghost small" @click="removeSearchEngine(index)">删除</button>
+              </div>
+              <p class="muted">圆点选的是默认搜索引擎。地址里用 {query} 代表要搜索的文字，例如 https://www.bing.com/search?q={query}。</p>
+            </div>
+            <div v-if="isAdmin" class="hero-actions">
+              <button type="button" class="ghost" :disabled="homeInfo.form.search_engines.length >= 10" @click="addSearchEngine">添加搜索引擎</button>
+              <button type="button" class="primary" :disabled="homeInfo.savingOptions" @click="saveHomeOptions">{{ homeInfo.savingOptions ? '正在保存' : '保存' }}</button>
+            </div>
+            <p v-else class="muted">只有管理员可以修改。</p>
           </section>
           <ThemeEditor :can-admin="canOperate" />
           <section class="panel">

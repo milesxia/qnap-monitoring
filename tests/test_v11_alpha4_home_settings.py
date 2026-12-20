@@ -26,7 +26,13 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4
 def backup():
     return {"app": "Docker-Panel", "version": "v2.3.5", "schemaVersion": 4, "exportedAt": "2026-12-14T00:00:00Z",
             "data": {"settings": {"pageTitle": "我的面板", "slogan": "TS-673a", "cardOpacity": 0.48, "cardRadius": 14,
-                                  "iconShape": "circle", "showTime": True,
+                                  "iconShape": "circle", "showTime": True, "showSlogan": False, "showSearchBar": True,
+                                  "navMode": "bottom", "defaultSearchEngine": "google",
+                                  "titlePrefsJson": json.dumps({"showSeconds": True}),
+                                  "searchEnginesJson": json.dumps([
+                                      {"id": "baidu", "name": "百度", "url": "https://www.baidu.com/s?wd={query}"},
+                                      {"id": "google", "name": "Google", "url": "https://www.google.com/search?q={query}"},
+                                      {"id": "evil", "name": "Bad", "url": "javascript:alert({query})"}]),
                                   "backgroundUrl": "/uploads/backgrounds/desktop/d.jpg",
                                   "mobileBackgroundUrl": "/uploads/backgrounds/mobile/m.png"},
                      "groups": [{"id": "g1", "name": "常用", "layoutJson": "{}", "shortcuts": [
@@ -68,10 +74,32 @@ class HomeSettingsTests(unittest.TestCase):
 
     def test_title_and_slogan(self):
         self.assertEqual(self.viewer.put("/api/home/settings", json={"page_title": "x"}).status_code, 403)
+        defaults = self.viewer.get("/api/home/settings").json()
+        self.assertEqual(defaults["hero"], {"slogan": True, "time": True, "date": True, "seconds": False, "search": True})
+        self.assertEqual([item["id"] for item in defaults["search_engines"]], ["bing", "baidu", "google"])
+        self.assertEqual(defaults["default_engine"], "bing")
+        self.assertFalse(defaults["group_bar"])
         saved = self.admin.put("/api/home/settings", json={"page_title": "  家里的 NAS\n", "slogan": "每天备份"}).json()
-        self.assertEqual(saved, {"page_title": "家里的 NAS", "slogan": "每天备份"})
+        self.assertEqual((saved["page_title"], saved["slogan"]), ("家里的 NAS", "每天备份"))
         seen = self.viewer.get("/api/home/settings").json()
-        self.assertEqual(seen, {"page_title": "家里的 NAS", "slogan": "每天备份"}, "viewers see only the public part")
+        self.assertEqual(set(seen), {"page_title", "slogan", "hero", "search_engines", "default_engine", "group_bar"},
+                         "viewers see only the public part")
+        self.assertEqual(seen["page_title"], "家里的 NAS")
+
+    def test_clock_search_and_group_bar(self):
+        body = {"hero": {"seconds": True, "search": False}, "group_bar": True, "default_engine": "ddg",
+                "search_engines": [{"name": "DuckDuckGo", "url": "https://duckduckgo.com/?q={query}"},
+                                   {"id": "nas", "name": "站内", "url": "http://192.168.1.2:8080/search?q={query}"}]}
+        saved = self.admin.put("/api/home/settings", json=body).json()
+        self.assertEqual(saved["hero"], {"slogan": True, "time": True, "date": True, "seconds": True, "search": False})
+        self.assertTrue(saved["group_bar"])
+        self.assertEqual([item["id"] for item in saved["search_engines"]], ["duckduckgo-com", "nas"])
+        self.assertEqual(saved["default_engine"], "duckduckgo-com", "an unknown default falls back to the first engine")
+        for bad in ({"name": "X", "url": "https://example.com/search"}, {"name": "X", "url": "javascript:alert({query})"},
+                    {"name": "X", "url": "ftp://example.com/{query}"}):
+            response = self.admin.put("/api/home/settings", json={"search_engines": [bad]})
+            self.assertEqual(response.status_code, 422, bad)
+        self.assertEqual(self.viewer.put("/api/home/settings", json={"group_bar": False}).status_code, 403)
 
     def test_apply_docker_panel_appearance(self):
         self.assertEqual(self.admin.post("/api/home/settings/apply-docker-panel", json={}).status_code, 404)
@@ -98,6 +126,11 @@ class HomeSettingsTests(unittest.TestCase):
         self.assertEqual(len(wallpapers), 2)
         stored = json.loads(self.db.get_setting("home_settings"))
         self.assertEqual(stored["imported"]["iconShape"], "circle")
+        public = self.viewer.get("/api/home/settings").json()
+        self.assertEqual(public["hero"], {"slogan": False, "time": True, "date": True, "seconds": True, "search": True})
+        self.assertEqual([item["id"] for item in public["search_engines"]], ["baidu", "google"], "unsafe engines are dropped")
+        self.assertEqual(public["default_engine"], "google")
+        self.assertTrue(public["group_bar"])
         self.assertEqual(self.viewer.get("/api/home/settings").json()["page_title"], "我的面板")
 
 

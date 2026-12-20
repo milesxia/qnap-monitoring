@@ -9,7 +9,7 @@ import { CAROUSEL_CHOICES, DESKTOP_TEMPLATES, UNGROUPED, buildView, effectiveSiz
 import './desktop.css'
 import './desktopTemplates.css'
 
-const props = defineProps({ user: { type: Object, required: true } })
+const props = defineProps({ user: { type: Object, required: true }, home: { type: Object, default: () => ({}) } })
 const emit = defineEmits(['signed-out'])
 
 const SIZE_NAMES = { s: '小', m: '中', l: '大', w: '宽' }
@@ -37,6 +37,13 @@ const display = reactive({ on: false, index: 0, clock: '', chrome: true, wakeNot
 const readOnly = computed(() => Boolean(props.user.display))
 const isAdmin = computed(() => props.user.role === 'admin' && !props.user.display)
 const menu = reactive({ open: false, x: 0, y: 0, itemId: null, section: null })
+const hero = computed(() => ({ slogan: true, time: true, date: true, seconds: false, search: true, ...(props.home?.hero || {}) }))
+const engines = computed(() => (Array.isArray(props.home?.search_engines) ? props.home.search_engines : []))
+const showHero = computed(() => hero.value.time || hero.value.date || (hero.value.search && engines.value.length && !display.on))
+const showGroupBar = computed(() => Boolean(props.home?.group_bar) && view.value.length > 1 && !editing.value && !display.on)
+const now = ref(new Date())
+const search = reactive({ query: '', engine: '', open: false, active: -1 })
+const activeSection = ref('')
 const quickAdd = reactive({ open: false, title: '', internal_url: '', external_url: '', group: '', text: '', color: TEXT_ICON_COLORS[0], busy: false, error: '' })
 const template = computed(() => templateFor(layout.value))
 
@@ -61,6 +68,7 @@ let autosaveTimer = null
 let wakeLock = null
 let lastDropKey = ''
 let pendingTimer = null
+let heroTimer = null
 let pendingTries = 0
 
 function urlFor(card) {
@@ -99,6 +107,70 @@ function scheduleFollowUp() {
   if (pendingTries >= 4) return
   pendingTries += 1
   pendingTimer = window.setTimeout(() => load({ withLayout: false }), 4000)
+}
+
+const heroTime = computed(() => now.value.toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit', ...(hero.value.seconds ? { second: '2-digit' } : {}), hour12: false }))
+const heroDate = computed(() => now.value.toLocaleDateString(uiLocale(), { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }))
+
+function restartHeroClock() {
+  window.clearInterval(heroTimer)
+  now.value = new Date()
+  heroTimer = window.setInterval(() => { now.value = new Date() }, hero.value.seconds ? 1000 : 10000)
+}
+
+const chosenEngine = computed(() => engines.value.find((engine) => engine.id === search.engine)
+  || engines.value.find((engine) => engine.id === props.home?.default_engine) || engines.value[0] || null)
+
+function pickEngine(id) {
+  search.engine = id
+  try { localStorage.setItem('qm.search.engine', id) } catch {}
+}
+
+// Typing also finds cards by name; Enter searches the web unless a card is picked.
+const cardMatches = computed(() => {
+  const words = search.query.trim().toLowerCase()
+  if (!words) return []
+  const shown = new Set(view.value.flatMap((section) => section.items.map((item) => item.id)))
+  return cards.value.filter((card) => shown.has(card.card_id) && String(card.title || '').toLowerCase().includes(words)).slice(0, 6)
+})
+
+function onSearchKey(event) {
+  if (!cardMatches.value.length) return
+  const count = cardMatches.value.length
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    search.open = true
+    search.active = search.active + 1 >= count ? -1 : search.active + 1
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    search.open = true
+    search.active = search.active - 1 < -1 ? count - 1 : search.active - 1
+  } else if (event.key === 'Escape') {
+    search.open = false
+    search.active = -1
+  }
+}
+
+function closeMatchesSoon() {
+  // Let a click on a match land before the list goes away.
+  window.setTimeout(() => { search.open = false }, 150)
+}
+
+function submitSearch() {
+  const picked = search.open ? cardMatches.value[search.active] : null
+  if (picked) {
+    const url = urlFor(picked)
+    if (url) window.open(url, '_blank', 'noopener,noreferrer')
+    return
+  }
+  const words = search.query.trim()
+  if (!words || !chosenEngine.value) return
+  window.open(chosenEngine.value.url.replaceAll('{query}', encodeURIComponent(words)), '_blank', 'noopener,noreferrer')
+}
+
+function jumpTo(id) {
+  activeSection.value = id
+  document.querySelector(`.desktop-section[data-section="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function stateOf(item) {
@@ -480,7 +552,11 @@ function onDeviceChange(event) {
 
 watch(() => layout.value.carousel_seconds, restartCarousel)
 
+watch(() => hero.value.seconds, restartHeroClock)
+
 onMounted(async () => {
+  try { search.engine = localStorage.getItem('qm.search.engine') || '' } catch {}
+  restartHeroClock()
   await load()
   refreshTimer = window.setInterval(() => {
     if (document.visibilityState === 'visible' && !drag.id) load({ withLayout: false })
@@ -502,6 +578,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(autosaveTimer)
   window.clearTimeout(chromeTimer)
   window.clearTimeout(pendingTimer)
+  window.clearInterval(heroTimer)
   document.removeEventListener('pointerdown', onOutsidePointer)
   document.removeEventListener('keydown', onGlobalKey)
   window.removeEventListener('scroll', closeMenu, true)
@@ -540,6 +617,32 @@ onBeforeUnmount(() => {
         </template>
       </div>
     </header>
+    <section v-if="showHero" class="desktop-hero" :class="{ big: display.on }">
+      <div v-if="hero.time || hero.date" class="hero-clock">
+        <strong v-if="hero.time" translate="no">{{ heroTime }}</strong>
+        <span v-if="hero.date" translate="no">{{ heroDate }}</span>
+      </div>
+      <form v-if="hero.search && engines.length && !display.on" class="hero-search" role="search" @submit.prevent="submitSearch">
+        <select v-if="engines.length > 1" :value="chosenEngine?.id" aria-label="搜索引擎" translate="no" @change="pickEngine($event.target.value)">
+          <option v-for="engine in engines" :key="engine.id" :value="engine.id">{{ engine.name }}</option>
+        </select>
+        <div class="hero-search-field">
+          <input v-model="search.query" type="search" enterkeyhint="search" autocomplete="off" :placeholder="`搜索网页或卡片（${chosenEngine?.name || ''}）`" aria-label="搜索"
+            @focus="search.open = true" @input="search.open = true; search.active = -1" @keydown="onSearchKey" @blur="closeMatchesSoon" />
+          <ul v-if="search.open && cardMatches.length" class="hero-matches" role="listbox" aria-label="匹配的卡片">
+            <li v-for="(match, index) in cardMatches" :key="match.card_id" role="option" :aria-selected="search.active === index">
+              <a :href="urlFor(match) || undefined" target="_blank" rel="noopener noreferrer" :class="{ active: search.active === index }" @mousedown.prevent>
+                <span v-if="textIcon(match)" class="hero-match-icon text-icon" translate="no" :data-len="textIcon(match).text.length" :style="{ '--text-icon': textIcon(match).color }">{{ textIcon(match).text }}</span>
+                <img v-else class="hero-match-icon" :src="iconUrl(match.icon_ref)" alt="" @error="onIconError" />
+                <span translate="no">{{ match.title }}</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+        <button type="submit" class="primary">搜索</button>
+      </form>
+    </section>
+
     <p v-if="message && !display.on" class="desktop-message" role="status">{{ message }}</p>
     <p v-if="error" class="error-box">{{ error }}</p>
 
@@ -603,6 +706,10 @@ onBeforeUnmount(() => {
       <p class="desktop-hint">隐藏只影响你自己的桌面，不会停止数据采集和告警。</p>
     </section>
     </div>
+
+    <nav v-if="showGroupBar" class="group-bar" aria-label="分组">
+      <button v-for="section in view" :key="section.id" type="button" :class="{ active: activeSection === section.id }" @click="jumpTo(section.id)">{{ section.name }}</button>
+    </nav>
 
     <aside v-if="editing && selected" class="tile-inspector" aria-label="卡片设置">
       <strong>{{ cardById[selected.id]?.title }}</strong>
