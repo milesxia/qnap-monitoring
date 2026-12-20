@@ -159,6 +159,15 @@ class ContainerStatus:
             result[card_id] = {"node_id": node, **entry}
         return result
 
+    def want_node(self, node_id: str) -> None:
+        """Keep sampling an SSH node (its host figures come with the container list)."""
+        now = self._clock()
+        with self._lock:
+            fresh = node_id not in self._wanted_nodes
+            self._wanted_nodes[node_id] = now
+        if fresh:
+            self._wake.set()
+
     def _local_entry(self, container_id: str, name: str) -> dict[str, Any] | None:
         with self._lock:
             found = None

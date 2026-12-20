@@ -7,6 +7,7 @@ import { waitForAgentJob } from '../../lib/jobs.js'
 import { useSession } from '../../lib/session.js'
 import { notify } from '../../lib/toast.js'
 import AdminDialog from '../components/AdminDialog.vue'
+import MiniChart from '../components/MiniChart.vue'
 import SshCredentialFields from '../components/SshCredentialFields.vue'
 import StepUpDialog from '../components/StepUpDialog.vue'
 
@@ -28,8 +29,11 @@ const listError = ref('')
 const refreshing = ref(false)
 const showRevoked = ref(false)
 const current = ref(null)
-const view = ref('containers')
+const view = ref('monitor')
 const remote = reactive({ loading: false, error: '', containers: [], compose: [], info: null })
+const monitor = reactive({ hours: 6, points: [], latest: null, loading: false, error: '' })
+const credentialDays = ref(365)
+const CREDENTIAL_CHOICES = [{ days: 90, name: '90 天' }, { days: 180, name: '180 天' }, { days: 365, name: '365 天' }, { days: 0, name: '不提醒' }]
 const busy = ref({})
 const logView = reactive({ open: false, title: '', text: '', loading: false })
 const addOpen = ref(false)
@@ -99,6 +103,71 @@ function nodeState(node) {
   return node.status === 'online' ? { tone: 'ok', label: '在线' } : { tone: 'warn', label: '离线' }
 }
 
+// Agent secrets: how long until the reminder period runs out.
+function credentialNote(node) {
+  if (node.transport !== 'agent' || node.revoked_at || node.credential_days_left === null || node.credential_days_left === undefined) return null
+  const left = node.credential_days_left
+  if (left <= 0) return { tone: 'error', label: `密钥已到期 ${-left} 天` }
+  if (left <= 14) return { tone: 'warn', label: `密钥 ${left} 天后到期` }
+  return { tone: 'muted', label: `密钥还有 ${left} 天到期` }
+}
+
+const chartTimes = computed(() => monitor.points.map((point) => point.at))
+const percentOf = (used, total) => monitor.points.map((point) => (point[used] !== null && point[total] ? Math.round((point[used] / point[total]) * 1000) / 10 : null))
+const cpuSeries = computed(() => [{ name: 'CPU', color: '#3b82f6', values: monitor.points.map((point) => point.cpu) }])
+const memorySeries = computed(() => [{ name: '内存', color: '#a855f7', values: percentOf('mem_used', 'mem_total') }, { name: '硬盘', color: '#f59e0b', values: percentOf('disk_used', 'disk_total') }])
+const networkSeries = computed(() => [{ name: '下载', color: '#22c55e', values: monitor.points.map((point) => point.rx_rate) }, { name: '上传', color: '#0ea5e9', values: monitor.points.map((point) => point.tx_rate) }])
+const percentText = (value) => `${Math.round(value)}%`
+const rateText = (value) => `${formatBytes(value)}/s`
+
+async function loadMonitor() {
+  const node = current.value
+  if (!node) return
+  monitor.loading = true
+  monitor.error = ''
+  try {
+    const data = await apiGet(`/api/nodes/${node.node_id}/metrics?hours=${monitor.hours}`)
+    monitor.points = data?.points || []
+    monitor.latest = data?.latest || null
+  } catch (failure) {
+    monitor.error = failure.message
+  } finally {
+    monitor.loading = false
+  }
+}
+
+function setHours(hours) {
+  monitor.hours = hours
+  loadMonitor()
+}
+
+async function addMonitorCard(node) {
+  try {
+    await apiPost('/api/navigation/cards', { title: node.name, settings: { node_monitor: { node_id: node.node_id } } })
+    notify(`已把“${node.name}”的监控卡片加到首页`)
+  } catch (failure) {
+    notify(`添加失败：${failure.message}`)
+  }
+}
+
+async function loadNodeSettings() {
+  try {
+    credentialDays.value = (await apiGet('/api/node-settings'))?.credential_days ?? 365
+  } catch {
+    // Viewers cannot read it; the default applies.
+  }
+}
+
+async function saveCredentialDays(days) {
+  try {
+    credentialDays.value = (await apiRequest('/api/node-settings', { method: 'PUT', body: { credential_days: Number(days) } })).credential_days
+    notify(Number(days) ? `Agent 密钥用满 ${days} 天前会提醒` : '已关闭 Agent 密钥到期提醒')
+    await loadNodes()
+  } catch (failure) {
+    notify(`保存失败：${failure.message}`)
+  }
+}
+
 function nodeAddress(node) {
   if (node.transport === 'ssh') return `${node.username}@${node.host}:${node.port}`
   return [node.host, node.agent_platform, node.agent_arch].filter(Boolean).join('  ')
@@ -133,7 +202,8 @@ async function loadNodes() {
 
 function openNode(node) {
   current.value = node
-  view.value = 'containers'
+  view.value = 'monitor'
+  Object.assign(monitor, { points: [], latest: null, error: '' })
   Object.assign(remote, { containers: [], compose: [], info: null, error: '' })
   Object.assign(files, { path: '', root: '', items: [], preview: null, uploading: false })
   loadView()
@@ -142,6 +212,10 @@ function openNode(node) {
 async function loadView() {
   const node = current.value
   if (!node || node.revoked_at) return
+  if (view.value === 'monitor') {
+    await loadMonitor()
+    return
+  }
   if (node.transport === 'ssh' && !node.host_key_fingerprint) {
     remote.error = '先核对并信任这台主机的 SSH 指纹，才能读取它的数据。'
     return
@@ -518,8 +592,11 @@ function onKey(event) {
 
 onMounted(() => {
   loadNodes()
+  if (isAdmin.value) loadNodeSettings()
   timer = window.setInterval(() => {
-    if (document.visibilityState === 'visible') loadNodes()
+    if (document.visibilityState !== 'visible') return
+    loadNodes()
+    if (current.value && view.value === 'monitor') loadMonitor()
   }, REFRESH_MS)
   window.addEventListener('keydown', onKey)
 })
@@ -541,6 +618,14 @@ onBeforeUnmount(() => {
         <button type="button" class="admin-button" :disabled="refreshing" @click="loadNodes">刷新</button>
       </div>
     </section>
+    <section v-if="isAdmin && nodes.some((node) => node.transport === 'agent' && !node.revoked_at)" class="page-strip credential-strip">
+      <label class="form-field inline">Agent 密钥使用多久后提醒轮换
+        <select class="admin-select" :value="credentialDays" @change="saveCredentialDays($event.target.value)">
+          <option v-for="choice in CREDENTIAL_CHOICES" :key="choice.days" :value="choice.days">{{ choice.name }}</option>
+        </select>
+      </label>
+      <span class="admin-hint">到期前 14 天起每天通过消息通知提醒一次（需要在“消息通知”里为“Agent 凭据即将过期”选好渠道）；到期后 Agent 仍能连接。</span>
+    </section>
     <p v-if="listError" class="admin-error">{{ listError }}</p>
 
     <div class="admin-table-wrap">
@@ -549,7 +634,7 @@ onBeforeUnmount(() => {
         <tbody>
           <tr v-for="node in visibleNodes" :key="node.node_id" class="selectable" :aria-selected="current?.node_id === node.node_id" @click="openNode(node)">
             <td><strong>{{ node.name }}</strong></td>
-            <td><span class="tone-label" :data-tone="nodeState(node).tone">{{ nodeState(node).label }}</span><span v-if="node.last_error_code && !node.revoked_at" class="cell-sub">{{ node.last_error_code }}</span></td>
+            <td><span class="tone-label" :data-tone="nodeState(node).tone">{{ nodeState(node).label }}</span><span v-if="node.last_error_code && !node.revoked_at" class="cell-sub">{{ node.last_error_code }}</span><span v-if="credentialNote(node) && credentialNote(node).tone !== 'muted'" class="tone-label credential-chip" :data-tone="credentialNote(node).tone">{{ credentialNote(node).label }}</span></td>
             <td>{{ node.transport === 'ssh' ? 'SSH' : 'Agent' }}</td>
             <td class="hide-narrow mono">{{ nodeAddress(node) }}</td>
             <td class="hide-narrow">{{ formatRelative(node.last_seen_at) }}</td>
@@ -578,25 +663,46 @@ onBeforeUnmount(() => {
           <button v-if="canOperate && current.transport === 'ssh'" type="button" class="admin-button small" @click="diagnose(current)">诊断连接</button>
           <button v-if="isAdmin && current.transport === 'ssh'" type="button" class="admin-button small" @click="openCredentials(current)">更新凭据</button>
           <button v-if="isAdmin && current.transport === 'agent'" type="button" class="admin-button small" @click="rotateSecret(current)">轮换 Agent 密钥</button>
+          <button v-if="isAdmin" type="button" class="admin-button small" @click="addMonitorCard(current)">加到首页</button>
           <button v-if="isAdmin" type="button" class="admin-button small" @click="toggleMutations(current)">{{ current.mutations_enabled ? '关闭写操作' : '允许写操作' }}</button>
           <button v-if="isAdmin" type="button" class="admin-button small danger" @click="revokeNode(current)">吊销节点</button>
         </div>
         <dl class="kv">
           <dt>接入方式</dt><dd>{{ current.transport === 'ssh' ? 'SSH' : `Agent ${current.agent_version || ''}` }}</dd>
           <template v-if="current.transport === 'ssh'"><dt>主机指纹</dt><dd class="mono">{{ current.host_key_fingerprint || '尚未信任' }}</dd></template>
+          <template v-if="current.transport === 'agent'"><dt>Agent 密钥</dt><dd>已使用 {{ current.credential_age_days ?? 0 }} 天<span v-if="credentialNote(current)">，<span class="tone-label" :data-tone="credentialNote(current).tone">{{ credentialNote(current).label }}</span></span></dd></template>
           <dt>允许目录</dt><dd class="mono">{{ (current.file_roots || []).join(', ') || '—' }}</dd>
           <dt>添加于</dt><dd>{{ formatDateTime(current.created_at) }}</dd>
           <template v-if="current.revoked_at"><dt>吊销于</dt><dd>{{ formatDateTime(current.revoked_at) }}</dd></template>
         </dl>
         <template v-if="!current.revoked_at">
           <div class="admin-segmented drawer-section" role="tablist" aria-label="节点数据">
+            <button type="button" role="tab" :aria-selected="view === 'monitor'" @click="setView('monitor')">监控</button>
             <button type="button" role="tab" :aria-selected="view === 'containers'" @click="setView('containers')">容器</button>
             <button type="button" role="tab" :aria-selected="view === 'compose'" @click="setView('compose')">Compose</button>
             <button type="button" role="tab" :aria-selected="view === 'info'" @click="setView('info')">主机信息</button>
             <button v-if="current.transport === 'ssh'" type="button" role="tab" :aria-selected="view === 'files'" @click="setView('files')">文件</button>
           </div>
           <div class="drawer-section">
-            <p v-if="remote.loading" class="admin-empty">{{ current.transport === 'agent' ? '已向 Agent 发出请求，等待它取回任务…' : '正在通过 SSH 读取…' }}</p>
+            <template v-if="view === 'monitor'">
+              <div class="admin-segmented monitor-range" role="group" aria-label="时间范围">
+                <button v-for="hours in [1, 6, 24]" :key="hours" type="button" :aria-pressed="monitor.hours === hours" @click="setHours(hours)">{{ hours }} 小时</button>
+              </div>
+              <p v-if="monitor.error" class="admin-error">{{ monitor.error }}</p>
+              <dl v-if="monitor.latest" class="kv monitor-latest">
+                <dt>CPU</dt><dd>{{ monitor.latest.cpu === null ? (monitor.latest.load1 !== null ? `负载 ${monitor.latest.load1}` : '—') : `${monitor.latest.cpu}%` }}</dd>
+                <dt>内存</dt><dd>{{ monitor.latest.mem_percent === null ? '—' : `${monitor.latest.mem_percent}%（共 ${formatBytes(monitor.latest.mem_total)}）` }}</dd>
+                <dt>硬盘</dt><dd>{{ monitor.latest.disk_percent === null ? '—' : `${monitor.latest.disk_percent}%（共 ${formatBytes(monitor.latest.disk_total)}）` }}</dd>
+                <dt>网络</dt><dd>{{ monitor.latest.rx_rate === null ? '—' : `↓ ${rateText(monitor.latest.rx_rate)}  ↑ ${rateText(monitor.latest.tx_rate)}` }}</dd>
+              </dl>
+              <div class="monitor-charts">
+                <MiniChart title="CPU" :times="chartTimes" :series="cpuSeries" :max="100" :format="percentText" />
+                <MiniChart title="内存和硬盘" :times="chartTimes" :series="memorySeries" :max="100" :format="percentText" />
+                <MiniChart title="网络" :times="chartTimes" :series="networkSeries" :format="rateText" />
+              </div>
+              <p class="admin-hint">{{ current.transport === 'agent' ? 'Agent 每 30 秒报告一次，保留 48 小时。Agent 1.1.0 起才有 CPU 使用率，旧版只显示负载。' : 'SSH 节点只在有人看这里或首页上它的卡片时读取（每 30 秒一次），因为 QTS 会把每次 SSH 登录记进系统日志。' }}</p>
+            </template>
+            <p v-else-if="remote.loading" class="admin-empty">{{ current.transport === 'agent' ? '已向 Agent 发出请求，等待它取回任务…' : '正在通过 SSH 读取…' }}</p>
             <p v-else-if="remote.error" class="admin-error">{{ remote.error }}</p>
             <template v-else-if="view === 'containers'">
               <ul class="remote-list">
@@ -802,3 +908,12 @@ onBeforeUnmount(() => {
     </AdminDialog>
   </div>
 </template>
+
+<style>
+.credential-strip { align-items: center; gap: 8px 16px; }
+.credential-strip .form-field.inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.credential-chip { margin-left: 6px; }
+.monitor-range { margin-bottom: 12px; }
+.monitor-latest { margin-bottom: 12px; }
+.monitor-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 10px; }
+</style>

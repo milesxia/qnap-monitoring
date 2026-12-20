@@ -62,7 +62,7 @@
 - [x] 卡片（12-20 完成：本机、关联卡片、SSH 和 Agent 节点的容器状态点与 CPU/内存，只在有人打开首页时采样；Agent 1.1.0 才有远程 CPU/内存；顺带修了 Agent 任务记录不清理、例行读取刷审计日志、Agent 的 docker.list 不认自定义 docker 路径）：状态点、CPU 和内存、文字图标、复制内网/外网地址、右键添加卡片（状态点要同时支持：本机容器卡片 container_id、关联的普通卡片 settings.container、远程节点卡片、settings.auto.removed“已不在”）
 - [x] 顶部标语、时间、日期、搜索栏；底部分组快捷栏（12-20 完成：首页设置“外观”里统一设置；搜索栏同时查卡片和网页；搜索引擎可增删、可设默认；Docker-Panel 的时间、搜索、引擎和底部导航一键应用）（标语已有；Docker-Panel 的 showTime、searchEnginesJson 等在 home_settings.imported）
 - [x] 桌面和手机分开的壁纸、网址壁纸；图标形状、圆角、透明度；内置浏览器或小窗打开；明暗切换（12-20 完成：主题编辑器里的网址壁纸、手机壁纸、卡片圆角、图标形状；首页设置里选打开方式；右上角深浅切换，记住上次的深色皮肤；Docker-Panel 的图标形状、圆角和手机壁纸一键应用）（放进首页设置的“外观”；Docker-Panel 导入的 iconShape、cardRadius、手机壁纸已存在 home_settings.imported，要一并能应用）
-- [ ] 节点图表和节点监控卡片；Agent 到期提醒
+- [x] 节点图表和节点监控卡片；Agent 到期提醒（12-20 完成：节点页“监控”页签有 CPU、内存和硬盘、网络三张图，1/6/24 小时；Agent 每次心跳记录，SSH 节点只在有人看时读取；“加到首页”生成节点监控卡片；Agent 密钥 90/180/365 天提醒轮换，到期前 14 天每天通知；顺带修了 Agent 上线、离线通知从来没发出去的问题）
 - [ ] Telegram 交互按钮；企业微信回调
 - [ ] 新集成：CloudDrive2、NextEmby、NovaEmby、哪吒、OpenList、群晖 DSM；qBittorrent 删除种子
 - [ ] ECharts 按需加载；进程合并

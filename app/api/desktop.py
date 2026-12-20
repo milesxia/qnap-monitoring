@@ -89,7 +89,43 @@ def desktop(request: Request, user=Depends(current_user)):
     if not protected_containers.is_admin(user):
         cards = protected_containers.filter_cards(cards, request.app.state.app_db, getattr(request.app.state, "docker_engine", None))
     return {"groups": groups, "cards": cards, "live": _live(request, cards, user),
-            "containers": _containers(request, cards)}
+            "containers": _containers(request, cards), "nodes": _nodes(request, cards)}
+
+
+def _nodes(request: Request, cards: list[dict[str, Any]]) -> dict[str, Any]:
+    """Node monitor cards: the node's state, newest figures and the last hour of CPU and memory."""
+    import time
+    from app.services.remote_nodes.metrics import summary
+    manager = getattr(request.app.state, "remote_node_manager", None)
+    sampler = getattr(request.app.state, "container_status", None)
+    result: dict[str, Any] = {}
+    for card in cards:
+        monitor = (card.get("settings") or {}).get("node_monitor") if isinstance(card.get("settings"), dict) else None
+        node_id = monitor.get("node_id") if isinstance(monitor, dict) else None
+        if not isinstance(node_id, str) or not node_id:
+            continue
+        if manager is None:
+            result[card["card_id"]] = {"missing": True}
+            continue
+        try:
+            node = manager.get_node(node_id)
+            points = manager.store.metrics(node_id, int(time.time()) - 3600)
+        except Exception:
+            result[card["card_id"]] = {"missing": True}
+            continue
+        if node.get("transport") != "agent" and sampler is not None:
+            sampler.want_node(node_id)
+
+        def percent(point, used, total):
+            return round(point[used] / point[total] * 100, 1) if point.get(used) is not None and point.get(total) else None
+
+        result[card["card_id"]] = {
+            "node_id": node_id, "name": node.get("name"), "status": node.get("status"), "transport": node.get("transport"),
+            "latest": summary(points),
+            "cpu": [point.get("cpu") for point in points[-40:]],
+            "memory": [percent(point, "mem_used", "mem_total") for point in points[-40:]],
+        }
+    return result
 
 
 def _containers(request: Request, cards: list[dict[str, Any]]) -> dict[str, Any]:

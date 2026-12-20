@@ -263,6 +263,12 @@ def _telemetry(config):
     except (AttributeError, OSError):
         pass
     try:
+        first = Path("/proc/stat").read_text().splitlines()[0].split()
+        ticks = [int(value) for value in first[1:9]]
+        result["cpu_times"] = [sum(ticks), ticks[3] + ticks[4]]
+    except Exception:
+        pass
+    try:
         values = {}
         for line in Path("/proc/meminfo").read_text().splitlines():
             key, value = line.split(":", 1)

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, apiGet, apiRequest } from '../lib/api.js'
-import { formatField, formatRelative } from '../lib/format.js'
+import { formatBytes, formatField, formatRelative } from '../lib/format.js'
 import { iconUrl, onIconError } from '../lib/icons.js'
 import { uiLocale } from '../i18n/index.js'
 import { TEXT_ICON_COLORS, copyText, runState, textIcon, usageParts } from '../lib/cardExtras.js'
@@ -23,6 +23,7 @@ const groups = ref([])
 const cards = ref([])
 const live = ref({})
 const containers = ref({})
+const nodes = ref({})
 const layout = ref(emptyLayout())
 const savedAt = ref(null)
 const loaded = ref(false)
@@ -86,7 +87,44 @@ function fieldsFor(item) {
 }
 
 function runOf(item) {
+  const node = nodes.value[item.id]
+  if (node) {
+    if (node.missing) return { tone: 'muted', label: '节点已不存在' }
+    return node.status === 'online' ? { tone: 'ok', label: '在线' } : { tone: 'error', label: '离线' }
+  }
   return runState(containers.value[item.id])
+}
+
+// Node monitor cards: the newest figures, more of them on bigger cards.
+function nodeFields(item) {
+  const node = nodes.value[item.id]
+  const latest = node?.latest
+  if (!latest) return []
+  const percent = (value) => (value === null || value === undefined ? '—' : `${Math.round(value)}%`)
+  const fields = [
+    { key: 'cpu', label: 'CPU', value: latest.cpu === null && latest.load1 !== null ? String(latest.load1) : percent(latest.cpu) },
+    { key: 'memory', label: '内存', value: percent(latest.mem_percent) },
+    { key: 'disk', label: '硬盘', value: percent(latest.disk_percent) },
+    { key: 'network', label: '网络', value: latest.rx_rate === null ? '—' : `↓${formatBytes(latest.rx_rate)}/s ↑${formatBytes(latest.tx_rate)}/s` },
+  ]
+  const size = sizeOf(item)
+  return size === 's' ? [] : size === 'm' ? fields.slice(0, 2) : fields
+}
+
+function sparkPath(values) {
+  const count = values?.length || 0
+  if (count < 2) return ''
+  let path = ''
+  let drawing = false
+  values.forEach((value, index) => {
+    if (typeof value !== 'number') {
+      drawing = false
+      return
+    }
+    path += `${drawing ? 'L' : 'M'}${((index / (count - 1)) * 100).toFixed(1)},${(24 - Math.min(100, Math.max(0, value)) * 0.24).toFixed(1)} `
+    drawing = true
+  })
+  return path.trim()
 }
 
 function usageOf(item) {
@@ -198,6 +236,7 @@ async function load({ withLayout = true } = {}) {
     cards.value = data.cards || []
     live.value = data.live || {}
     containers.value = data.containers || {}
+    nodes.value = data.nodes || {}
     scheduleFollowUp()
     if (withLayout) {
       savedAt.value = saved?.updated_at ?? null
@@ -712,6 +751,16 @@ onBeforeUnmount(() => {
             <span v-if="stateOf(item) && sizeOf(item) !== 's'" class="tile-state" :data-tone="stateOf(item).tone">{{ stateOf(item).label }}</span>
           </div>
           <i v-if="stateOf(item) && sizeOf(item) === 's'" class="tile-dot" :data-tone="stateOf(item).tone" :title="stateOf(item).label"></i>
+          <template v-if="nodes[item.id]">
+            <span v-if="nodes[item.id].missing" class="tile-state">节点已不存在</span>
+            <dl v-else-if="nodeFields(item).length" class="tile-fields node-fields">
+              <div v-for="field in nodeFields(item)" :key="field.key"><dt>{{ field.label }}</dt><dd translate="no">{{ field.value }}</dd></div>
+            </dl>
+            <svg v-if="!nodes[item.id].missing && ['l', 'w'].includes(sizeOf(item))" class="tile-spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
+              <path class="cpu" :d="sparkPath(nodes[item.id].cpu)" vector-effect="non-scaling-stroke" />
+              <path class="memory" :d="sparkPath(nodes[item.id].memory)" vector-effect="non-scaling-stroke" />
+            </svg>
+          </template>
           <dl v-if="fieldsFor(item).length" class="tile-fields">
             <div v-for="field in fieldsFor(item)" :key="field.key"><dt>{{ field.label }}</dt><dd>{{ formatField(field) }}</dd></div>
           </dl>

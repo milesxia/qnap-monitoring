@@ -4,6 +4,8 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
+import math
 import os
 import re
 import secrets
@@ -14,7 +16,14 @@ from typing import Any
 from .protocol import redact_text, safe_agent_payload, validate_job, verify
 from .ssh import SSHConnection, probe_host_key, safe_container_id, safe_project_name, sftp_list, sftp_read, sftp_upload
 from .keys import SSHKeyVault
+from .metrics import HOST_ARGV, RETENTION_SECONDS, HostSampler, parse_df, parse_proc, raw_from_agent, summary
 from .store import RemoteNodeError, RemoteNodeStore
+
+LOG = logging.getLogger("qnap.remote.nodes")
+# How long an Agent secret is used before reminders start (0 = never); set in the Nodes page.
+CREDENTIAL_DAYS_KEY = "remote_agent_credential_days"
+CREDENTIAL_DAYS = (0, 90, 180, 365)
+EXPIRY_NOTICE_DAYS = 14
 
 
 # Read-only Agent jobs polled in the background; successes are not audited.
@@ -29,6 +38,8 @@ class RemoteNodeManager:
         self.app = app
         self._worker: asyncio.Task | None = None
         self._stop = asyncio.Event()
+        self.sampler = HostSampler()
+        self._housekeeping_at = 0
 
     async def start(self):
         if self._worker is None or self._worker.done():
@@ -57,6 +68,17 @@ class RemoteNodeManager:
                             self.store.set_status(node["node_id"], "offline", "agent_heartbeat_timeout")
                             self.audit(actor="system:agent-monitor", role="system", action="agent.offline",
                                        target=node["node_id"], result="offline", detail={"node_id": node["node_id"]})
+                            self.notify("agent.offline", {"name": node["name"], "message": "Agent 超过 2 分钟没有心跳，已标记为离线。"})
+                service = getattr(getattr(self.app, "state", None), "notification_manager", None)
+                if service is not None:
+                    service.ensure_worker()
+                if now - self._housekeeping_at >= 3600:
+                    self._housekeeping_at = now
+                    try:
+                        self.store.prune_metrics(now - RETENTION_SECONDS)
+                        self._check_credential_age()
+                    except Exception:
+                        LOG.exception("Remote node housekeeping failed")
 
     @staticmethod
     def _validate_roots(values: list[str] | None, default: list[str]) -> list[str]:
@@ -174,13 +196,117 @@ class RemoteNodeManager:
             file_roots=file_roots, compose_roots=compose_roots)
 
     def list_nodes(self):
-        return self.store.list_nodes()
+        return [self._with_credential_age(node) for node in self.store.list_nodes()]
 
     def get_node(self, node_id: str):
         node = self.store.get_node(node_id)
         if node is None:
             raise RemoteNodeError("node_not_found", "Remote node was not found", 404)
+        return self._with_credential_age(node)
+
+    # ---- Agent credential age -------------------------------------------
+    def credential_days(self) -> int:
+        db = getattr(getattr(self.app, "state", None), "app_db", None)
+        try:
+            value = int((db.get_setting(CREDENTIAL_DAYS_KEY, "365") if db is not None else "365") or 365)
+        except (TypeError, ValueError):
+            value = 365
+        return value if value in CREDENTIAL_DAYS else 365
+
+    def set_credential_days(self, days: int) -> int:
+        if days not in CREDENTIAL_DAYS:
+            raise RemoteNodeError("credential_days_invalid", "Choose 90, 180 or 365 days, or 0 to turn reminders off", 422)
+        db = getattr(getattr(self.app, "state", None), "app_db", None)
+        if db is None:
+            raise RemoteNodeError("settings_unavailable", "Settings are not available", 503)
+        db.set_setting(CREDENTIAL_DAYS_KEY, str(days))
+        return days
+
+    def _with_credential_age(self, node: dict) -> dict:
+        if node.get("transport") != "agent":
+            return node
+        now = int(time.time())
+        rotated = int(node.get("agent_secret_rotated_at") or node.get("created_at") or now)
+        node["credential_age_days"] = max(0, (now - rotated) // 86400)
+        days = self.credential_days()
+        if days:
+            expires = rotated + days * 86400
+            node["credential_expires_at"] = expires
+            node["credential_days_left"] = math.ceil((expires - now) / 86400)
+        else:
+            node["credential_expires_at"] = None
+            node["credential_days_left"] = None
         return node
+
+    def _check_credential_age(self) -> None:
+        now = int(time.time())
+        for node in self.list_nodes():
+            left = node.get("credential_days_left")
+            if node.get("transport") != "agent" or not node.get("enabled") or node.get("revoked_at") or left is None:
+                continue
+            if left > EXPIRY_NOTICE_DAYS or now - int(node.get("expiry_warned_at") or 0) < 86400:
+                continue
+            message = (f"Agent 密钥还有 {left} 天到期，请在“节点”页面轮换密钥并更新 Agent 的配置。" if left > 0
+                       else f"Agent 密钥已经到期 {-left} 天，请在“节点”页面轮换密钥并更新 Agent 的配置。")
+            self.notify("agent.expiry_warning", {"name": node["name"], "message": message})
+            self.store.set_expiry_warned(node["node_id"], now)
+            self.audit(actor="system:agent-monitor", role="system", action="agent.expiry_warning", target=node["node_id"],
+                       result="warned", detail={"node_id": node["node_id"], "expires_at": node.get("credential_expires_at")})
+
+    # ---- notifications --------------------------------------------------
+    def notify(self, event_type: str, payload: dict) -> None:
+        """Queue a notification; delivery follows the notification rules."""
+        state = getattr(self.app, "state", None)
+        if state is None:
+            return
+        try:
+            from app.services.notification_manager import NotificationManager, redact
+            service = getattr(state, "notification_manager", None)
+            if service is None:
+                from app.config import settings
+                service = NotificationManager(settings.app_db, settings.data_dir)
+                state.notification_manager = service
+            service.store.enqueue_event(event_type, redact(payload))
+            service.ensure_worker()
+        except Exception:
+            LOG.exception("Could not queue the %s notification", event_type)
+
+    # ---- host metrics -------------------------------------------------
+    def _record(self, node_id: str, raw: dict) -> None:
+        try:
+            self.store.add_metrics(node_id, self.sampler.sample(node_id, raw))
+        except Exception:
+            LOG.exception("Could not store metrics for node %s", node_id)
+
+    def _read_host(self, connection, node: dict) -> dict:
+        host = connection.exec_argv(HOST_ARGV, timeout=10, max_bytes=300_000)
+        raw = parse_proc(host["stdout"]) if host["exit_code"] == 0 else {}
+        roots = node.get("compose_roots") or ["/"]
+        df = connection.exec_argv(["df", "-kP", str(roots[0])], timeout=10, max_bytes=8_000)
+        raw["disk"] = parse_df(df["stdout"]) if df["exit_code"] == 0 else None
+        return raw
+
+    def host_sample(self, node_id: str) -> None:
+        node = self.get_node(node_id)
+        if node["transport"] == "agent":
+            return
+        with self._ssh(node_id) as connection:
+            raw = self._read_host(connection, node)
+        self._record(node_id, raw)
+
+    def node_metrics(self, node_id: str, hours: int = 6, refresh: bool = True) -> dict:
+        node = self.get_node(node_id)
+        hours = max(1, min(int(hours), 48))
+        now = int(time.time())
+        if refresh and node["transport"] != "agent":
+            recent = self.store.metrics(node_id, now - 30, limit=1)
+            if not recent:
+                try:
+                    self.host_sample(node_id)
+                except RemoteNodeError as exc:
+                    LOG.debug("Host sample for %s failed: %s", node_id, exc.code)
+        points = self.store.metrics(node_id, now - hours * 3600)
+        return {"node_id": node_id, "transport": node["transport"], "hours": hours, "points": points, "latest": summary(points)}
 
     def probe_node_host_key(self, node_id: str) -> dict:
         node = self.get_node(node_id)
@@ -270,6 +396,11 @@ class RemoteNodeManager:
         if node["transport"] == "agent":
             raise RemoteNodeError("agent_uses_jobs", "Agent nodes report container status through jobs", 409)
         with self._ssh(node_id) as connection:
+            # Host figures first: they are wanted even where Docker is missing.
+            try:
+                self._record(node_id, self._read_host(connection, node))
+            except RemoteNodeError:
+                pass
             raw = self._run(connection, self._docker_argv(node, "ps", "-a", "--no-trunc", "--format", "{{json .}}"), timeout=20, max_bytes=1_000_000)
             usage = connection.exec_argv(self._docker_argv(node, "stats", "--no-stream", "--no-trunc", "--format", "{{json .}}"),
                                          timeout=25, max_bytes=500_000)
@@ -473,9 +604,13 @@ class RemoteNodeManager:
             architecture=str(payload.get("architecture") or "unknown"),
             capabilities=list(payload.get("capabilities") or [])[:100],
             telemetry=safe_agent_payload(payload.get("telemetry") or {}))
+        telemetry = payload.get("telemetry") if isinstance(payload.get("telemetry"), dict) else {}
+        self._record(node_id, raw_from_agent(telemetry))
         if before is None or before.get("status") != "online":
             self.audit(actor="remote-agent:" + node_id, role="system", action="agent.online",
                        target=node_id, result="online", detail={"node_id": node_id, "agent_version": str(payload.get("version") or "")[:80]})
+            if before is not None and before.get("status") == "offline":
+                self.notify("agent.online", {"name": before.get("name", node_id), "message": "Agent 恢复连接。"})
         return {"ok": True, "server_time": int(time.time()), "poll_seconds": 5}
 
     def agent_next_job(self, node_id: str) -> dict | None:

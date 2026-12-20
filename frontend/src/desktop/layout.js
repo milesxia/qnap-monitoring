@@ -36,6 +36,8 @@ export function emptyLayout() {
 }
 
 function defaultSize(card) {
+  // Node monitor cards start large enough for their figures and chart.
+  if (card?.settings?.node_monitor?.node_id) return 'l'
   return card?.settings?.integration_instance_id ? 'm' : 's'
 }
 

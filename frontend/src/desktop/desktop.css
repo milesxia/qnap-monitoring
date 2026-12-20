@@ -161,3 +161,10 @@ body.qm-display-mode .topbar, body.qm-display-mode .mobile-bottom-nav, body.qm-d
 .card-viewer header a, .card-viewer header button { flex: none; }
 .card-viewer iframe { width: 100%; height: 100%; border: 0; background: #fff; }
 .card-viewer-note { margin: 0; padding: 6px 12px; background: var(--skin-surface-strong, var(--skin-surface)); color: var(--skin-muted); font-size: 12px; }
+
+/* Node monitor cards. */
+.tile-spark { width: 100%; height: 34px; margin-top: auto; }
+.tile-spark path { fill: none; stroke-width: 1.6; stroke-linejoin: round; }
+.tile-spark .cpu { stroke: #3b82f6; }
+.tile-spark .memory { stroke: #a855f7; }
+.node-fields dd { font-variant-numeric: tabular-nums; }

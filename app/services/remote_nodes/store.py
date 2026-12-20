@@ -135,6 +135,20 @@ class RemoteNodeStore:
                 FOREIGN KEY(node_id) REFERENCES remote_nodes(node_id) ON DELETE CASCADE
             );
             CREATE INDEX IF NOT EXISTS idx_remote_agent_jobs_queue ON remote_agent_jobs(node_id,status,created_at);
+            CREATE TABLE IF NOT EXISTS remote_node_metrics (
+                node_id TEXT NOT NULL,
+                at INTEGER NOT NULL,
+                cpu REAL,
+                load1 REAL,
+                mem_total INTEGER,
+                mem_used INTEGER,
+                disk_total INTEGER,
+                disk_used INTEGER,
+                rx_rate REAL,
+                tx_rate REAL,
+                PRIMARY KEY(node_id, at),
+                FOREIGN KEY(node_id) REFERENCES remote_nodes(node_id) ON DELETE CASCADE
+            );
             """)
             # Additive migrations for databases created by earlier T07 repair previews.
             columns = {row[1] for row in db.execute("PRAGMA table_info(remote_nodes)")}
@@ -143,10 +157,14 @@ class RemoteNodeStore:
                 "pending_agent_secret_expires": "INTEGER NOT NULL DEFAULT 0",
                 "revoked_at": "INTEGER NOT NULL DEFAULT 0",
                 "docker_binary": "TEXT NOT NULL DEFAULT 'docker'",
+                # When the Agent's secret was set (enrolment or the last rotation).
+                "agent_secret_rotated_at": "INTEGER NOT NULL DEFAULT 0",
+                "expiry_warned_at": "INTEGER NOT NULL DEFAULT 0",
             }
             for name, definition in additions.items():
                 if name not in columns:
                     db.execute(f"ALTER TABLE remote_nodes ADD COLUMN {name} {definition}")
+            db.execute("UPDATE remote_nodes SET agent_secret_rotated_at=created_at WHERE transport='agent' AND agent_secret_rotated_at=0")
             db.execute("PRAGMA user_version=1")
         self.path.chmod(0o600)
 
@@ -196,11 +214,11 @@ class RemoteNodeStore:
             db.execute("""INSERT INTO remote_nodes(
                 node_id,name,transport,host,port,username,agent_secret_encrypted,agent_version,
                 agent_platform,agent_arch,capabilities_json,telemetry_json,status,last_seen_at,
-                created_at,updated_at
-            ) VALUES(?,?, 'agent', ?, 0, '', ?,?,?,?,?,?,'online',?,?,?)""", (
+                created_at,updated_at,agent_secret_rotated_at
+            ) VALUES(?,?, 'agent', ?, 0, '', ?,?,?,?,?,?,'online',?,?,?,?)""", (
                 node_id, row["node_name"], str(hostname)[:120], encrypted, str(version)[:80], str(platform)[:120],
                 str(architecture)[:80], _json([str(x)[:80] for x in capabilities[:100]]),
-                _json(telemetry or {}), now, now, now,
+                _json(telemetry or {}), now, now, now, now,
             ))
             db.commit()
         return {"node_id": node_id, "agent_id": node_id, "agent_secret": agent_secret,
@@ -313,6 +331,32 @@ class RemoteNodeStore:
                 raise RemoteNodeError("agent_unavailable", "The Agent node was revoked or changed", 409)
         return self.get_node(node_id)
 
+    def set_expiry_warned(self, node_id: str, when: int) -> None:
+        with self.connect() as db:
+            db.execute("UPDATE remote_nodes SET expiry_warned_at=? WHERE node_id=?", (int(when), node_id))
+
+    # ---- host metrics ---------------------------------------------------
+    def add_metrics(self, node_id: str, sample: dict, *, min_gap: int = 25) -> bool:
+        at = int(sample.get("at") or time.time())
+        fields = ("cpu", "load1", "mem_total", "mem_used", "disk_total", "disk_used", "rx_rate", "tx_rate")
+        with self.connect() as db:
+            last = db.execute("SELECT MAX(at) FROM remote_node_metrics WHERE node_id=?", (node_id,)).fetchone()[0]
+            if last is not None and at - int(last) < min_gap:
+                return False
+            db.execute(f"INSERT OR REPLACE INTO remote_node_metrics(node_id,at,{','.join(fields)}) VALUES(?,?{',?' * len(fields)})",
+                       (node_id, at, *[sample.get(name) for name in fields]))
+        return True
+
+    def metrics(self, node_id: str, since: int, limit: int = 3000) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute("SELECT * FROM remote_node_metrics WHERE node_id=? AND at>=? ORDER BY at DESC LIMIT ?",
+                              (node_id, int(since), int(limit))).fetchall()
+        return [dict(row) for row in reversed(rows)]
+
+    def prune_metrics(self, older_than: int) -> int:
+        with self.connect() as db:
+            return db.execute("DELETE FROM remote_node_metrics WHERE at<?", (int(older_than),)).rowcount
+
     def set_status(self, node_id: str, status: str, error_code: str = "") -> None:
         with self.connect() as db:
             db.execute("UPDATE remote_nodes SET status=?,last_error_code=?,updated_at=? WHERE node_id=?",
@@ -344,8 +388,9 @@ class RemoteNodeStore:
         now = int(time.time())
         with self.connect() as db:
             db.execute("""UPDATE remote_nodes SET agent_secret_encrypted=pending_agent_secret_encrypted,
-                pending_agent_secret_encrypted='',pending_agent_secret_expires=0,updated_at=? WHERE node_id=?""",
-                (now, node_id))
+                pending_agent_secret_encrypted='',pending_agent_secret_expires=0,agent_secret_rotated_at=?,
+                expiry_warned_at=0,updated_at=? WHERE node_id=?""",
+                (now, now, node_id))
 
     def set_pending_agent_secret(self, node_id: str, secret: str, ttl_seconds: int = 900) -> int:
         now = int(time.time())

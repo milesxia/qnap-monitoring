@@ -85,3 +85,8 @@ test('templates with a fixed size override each tile, others keep the own size',
   assert.equal(effectiveSize({ template: 's04' }, item), 'm')
   assert.equal(effectiveSize({ template: 's09' }, { id: 'x', size: 's' }), 'l')
 })
+
+test('node monitor cards start large', () => {
+  const layout = mergeLayout(null, [], [{ card_id: 'node', title: 'Backup NAS', settings: { node_monitor: { node_id: 'n1' } } }])
+  assert.equal(layout.items[0].size, 'l')
+})

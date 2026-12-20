@@ -126,6 +126,35 @@ def get_node(node_id: str, request: Request, user=Depends(require_role("viewer")
         _raise(exc)
 
 
+@router.get("/api/nodes/{node_id}/metrics")
+def node_metrics(node_id: str, request: Request, hours: int = 6, user=Depends(require_role("operator"))):
+    """CPU, memory, disk and network history; SSH nodes are read now if the last sample is old."""
+    try:
+        return manager(request).node_metrics(node_id, hours)
+    except RemoteNodeError as exc:
+        _raise(exc)
+
+
+class NodeSettingsInput(BaseModel):
+    credential_days: int
+
+
+@router.get("/api/node-settings")
+def get_node_settings(request: Request, user=Depends(require_role("operator"))):
+    return {"credential_days": manager(request).credential_days()}
+
+
+@router.put("/api/node-settings")
+def put_node_settings(body: NodeSettingsInput, request: Request, user=Depends(require_role("admin"))):
+    mgr = manager(request)
+    try:
+        days = mgr.set_credential_days(body.credential_days)
+    except RemoteNodeError as exc:
+        _raise(exc)
+    _audit(mgr, user, "remote_node.settings", "agent_credentials", "success", {"credential_days": days})
+    return {"credential_days": days}
+
+
 @router.patch("/api/nodes/{node_id}")
 def update_node(node_id: str, body: SSHNodeUpdate, request: Request, user=Depends(require_role("admin"))):
     mgr = manager(request)
