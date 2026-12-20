@@ -1,8 +1,11 @@
-"""Docker-Panel portable backup parser for the observed schemaVersion 4 format.
+"""Docker-Panel portable backup parser for the schemaVersion 4 format (v2.x).
 
-Only navigation records and non-secret migration metadata are parsed. Credential
-values are deliberately excluded; service credentials must be re-entered into
-QNAP Monitoring's encrypted IntegrationStore after import.
+Navigation records and non-secret migration metadata are parsed into the import
+plan. Service credentials (integration accounts and API keys, the Lucky
+OpenToken) are kept apart under ``private_credentials``: the staged document is
+sealed in the import vault, the credentials never enter a preview or plan, and
+they are only used when the administrator ticks "also import accounts and keys"
+at commit time, after which they are removed from the staged document.
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ import hashlib
 import json
 import re
 from pathlib import PurePosixPath
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from typing import Any
 
 from .common import SecurityError, normalized_url
@@ -26,6 +30,9 @@ MAX_SETTINGS_BYTES = 256 * 1024
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@-]{0,159}\Z")
 _ALLOWED_RASTER = {"image/png", "image/jpeg", "image/webp"}
 _SECRET_KEY = re.compile(r"(?i)(password|passwd|secret|token|credential|authorization|cookie|session|apikey|api_key|open.?token|private.?key)")
+_VERSION = re.compile(r"v?2\.\d{1,3}(?:\.\d{1,3})?(?:[-+][A-Za-z0-9.]{1,40})?\Z")
+NAMESPACE = "docker-panel:schema4"
+_SECRET_PARAM = re.compile(r"(?i)(password|passwd|secret|token|api_?key|apikey|authorization|signature)")
 _SECRET_QUERY = re.compile(r"(?i)([?&](?:token|api[_-]?key|apikey|password|passwd|secret|authorization|signature|sid|open.?token)=)[^&#\s]+")
 
 
@@ -100,13 +107,39 @@ def _scrub(value: Any, depth: int = 0) -> Any:
     return str(value)[:500]
 
 
-def _safe_url(value: Any, field: str, warnings: list[dict]) -> str:
+def _strip_secret_params(raw: str) -> str:
+    """Drop query/fragment parameters whose names look like credentials."""
+    parts = urlsplit(raw)
+
+    def clean(text: str) -> str:
+        pairs = parse_qsl(text, keep_blank_values=True, max_num_fields=100)
+        kept = [(k, v) for k, v in pairs if not (_SECRET_PARAM.search(k) or k.casefold() in {"sid", "auth", "key"})]
+        return urlencode(kept)
+
+    fragment = parts.fragment
+    if "?" in fragment:
+        head, tail = fragment.rsplit("?", 1)
+        tail = clean(tail)
+        fragment = f"{head}?{tail}" if tail else head
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, clean(parts.query), fragment))
+
+
+def _safe_url(value: Any, field: str, warnings: list[dict], title: str = "", stripped: list[str] | None = None) -> str:
     raw = _str(value, field, 2048)
     if not raw:
         return ""
     try:
         return normalized_url(raw) or ""
-    except SecurityError:
+    except SecurityError as exc:
+        if exc.code == "secret_in_url" and stripped is not None:
+            try:
+                cleaned = normalized_url(_strip_secret_params(raw)) or ""
+            except (SecurityError, ValueError):
+                cleaned = ""
+            if cleaned:
+                if title and title not in stripped:
+                    stripped.append(title)
+                return cleaned
         _warn(warnings, "docker_panel.invalid_or_secret_url", "One or more source URLs were not imported because they were invalid or contained embedded credentials; the redacted source value remains in migration metadata.")
         return ""
 
@@ -182,6 +215,8 @@ def _layout_json(raw: Any, group_name: str, warnings: list[dict]) -> dict:
     except (json.JSONDecodeError, RecursionError):
         _warn(warnings, "docker_panel.layout_invalid", f"The layout for group {group_name} was invalid and was not applied.")
         return {}
+    if value == {} or value == []:
+        return {}
     if not isinstance(value, dict) or value.get("version") != 1 or not isinstance(value.get("profiles", []), list):
         _warn(warnings, "docker_panel.layout_version", f"The layout version for group {group_name} is not supported; card positions were left at their defaults.")
         return {}
@@ -219,10 +254,12 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
     if value.get("app") != "Docker-Panel":
         _fail("docker_panel.invalid_marker", "The file does not contain the Docker-Panel backup marker")
     version = _str(value.get("version"), "version", 40, required=True)
-    if version not in {"v2.3.0", "v2.3.1", "2.3.0", "2.3.1"}:
-        return {"unsupported": True, "reason": "Only Docker-Panel v2.3.0/v2.3.1 backups with schemaVersion 4 are currently recognized."}
-    if type(value.get("schemaVersion")) is not int or value["schemaVersion"] != 4:
-        return {"unsupported": True, "reason": "The Docker-Panel export was recognized, but only schemaVersion 4 is currently supported. A schema-specific sample is required for other versions."}
+    schema = value.get("schemaVersion")
+    if not _VERSION.fullmatch(version.strip()):
+        return {"unsupported": True, "reason": f"Docker-Panel {version} backups are not supported; Docker-Panel 2.x backups (format 4) can be imported."}
+    if type(schema) is not int or schema != 4:
+        return {"unsupported": True, "reason": f"This Docker-Panel {version} backup uses format {schema}; only format 4 can be imported."}
+    version = version.strip()
     data = value.get("data")
     if not isinstance(data, dict):
         _fail("docker_panel.invalid_data", "The Docker-Panel backup data section is missing")
@@ -237,6 +274,8 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
     seen_cards: set[str] = set()
     card_types: dict[str, int] = {}
     group_metadata: list[dict] = []
+    stripped_urls: list[str] = []
+    oversized_icons: list[str] = []
     total_cards = 0
 
     for group in raw_groups:
@@ -279,7 +318,8 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
                     icons[icon_ref] = {"icon_ref": icon_ref, "mime_type": asset["mime_type"],
                                        "content_base64": base64.b64encode(asset["raw"]).decode("ascii")}
                 elif asset:
-                    _warn(warnings, "docker_panel.icon_size_skipped", "A custom icon exceeded the existing T05 icon size limit and was retained only as source metadata.")
+                    if title not in oversized_icons:
+                        oversized_icons.append(title)
                 else:
                     _warn(warnings, "docker_panel.icon_asset_missing", "A custom icon reference had no matching uploaded asset and was retained only as source metadata.")
             elif icon_path.startswith(("/integration-icons/", "/builtin-icons/")) or icon_path == "container":
@@ -297,8 +337,8 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
             mobile_position = layout.get("mobile", {}).get(card_id, {})
             desktop_layout = {**desktop_position, "visible": desktop_visible}
             mobile_layout = {**mobile_position, "visible": mobile_visible}
-            internal_url = _safe_url(shortcut.get("internalUrl"), "shortcut.internalUrl", warnings)
-            external_url = _safe_url(shortcut.get("externalUrl"), "shortcut.externalUrl", warnings)
+            internal_url = _safe_url(shortcut.get("internalUrl"), "shortcut.internalUrl", warnings, title, stripped_urls)
+            external_url = _safe_url(shortcut.get("externalUrl"), "shortcut.externalUrl", warnings, title, stripped_urls)
             try:
                 widgets = json.loads(shortcut.get("monitorWidgetsJson") or "[]")
             except (json.JSONDecodeError, TypeError):
@@ -343,12 +383,19 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
                 "source_metadata": source_metadata,
             })
 
+    if stripped_urls:
+        warnings.append({"code": "docker_panel.url_secret_removed", "cards": stripped_urls[:50],
+                         "message": "Access keys were removed from these cards' addresses; add them again on the card if the link needs them: " + ", ".join(stripped_urls[:50])})
+    if oversized_icons:
+        warnings.append({"code": "docker_panel.icon_size_skipped", "cards": oversized_icons[:50],
+                         "message": "These cards' custom icons are larger than 512 KB and were not imported: " + ", ".join(oversized_icons[:50])})
     if not cards:
         _warn(warnings, "docker_panel.empty_cards", "The Docker-Panel backup contains no shortcuts.")
     if any(item.get("container_id") for card in cards for item in [card.get("source_metadata", {}).get("docker_panel", {})]):
         _warn(warnings, "docker_panel.container_rebind_required", "Container IDs belong to the source Docker engine and are not copied; container cards retain source identity metadata and must be rebound to target containers.")
 
     integrations = []
+    private_credentials: dict[str, list[dict]] = {"integrations": [], "lucky": []}
     for item in data.get("integrations", [])[:500]:
         if not isinstance(item, dict):
             continue
@@ -359,6 +406,11 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
         if kind == "moviepilot" and image_evidence:
             mapping[kind] = "moviepilot_v3"
         credential_fields = [key for key in ("username", "password", "apiKey", "token", "secret") if item.get(key) not in (None, "")]
+        secrets = {}
+        for key, target in (("username", "username"), ("password", "password"), ("apiKey", "api_key"), ("token", "token")):
+            raw_value = item.get(key)
+            if isinstance(raw_value, str) and raw_value and len(raw_value) <= 4096:
+                secrets[target] = raw_value
         integrations.append({
             "source_id": _str(item.get("id"), "integration.id", 160),
             "type": kind, "name": _str(item.get("name"), "integration.name", 120),
@@ -370,8 +422,15 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
             "provider_suggestion": mapping.get(kind), "credentials_present": bool(credential_fields),
             "credential_fields": credential_fields,
         })
+        entry = integrations[-1]
+        if secrets and entry["provider_suggestion"] and entry["base_url"] and entry["source_id"]:
+            private_credentials["integrations"].append({
+                "source_id": entry["source_id"], "provider_id": entry["provider_suggestion"],
+                "name": entry["name"] or kind, "base_url": entry["base_url"], "enabled": entry["enabled"],
+                "credentials": secrets,
+            })
     if integrations:
-        _warn(warnings, "docker_panel.integration_reconnect_required", "Integration names and non-secret connection metadata were preserved. Passwords, API keys and tokens were not imported; recreate or reconnect each service in the QNAP Monitoring Integration Center.")
+        _warn(warnings, "docker_panel.integration_reconnect_required", "The backup has integrations with accounts or API keys. Tick 'also import accounts and keys' to create them in the Integration Center; otherwise only their names and addresses are kept.")
 
     notifications = []
     for item in data.get("notifications", [])[:200]:
@@ -395,8 +454,12 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
                       "source_base_url": _scrub(item.get("baseUrl")),
                       "enabled": _bool(item.get("enabled"), "lucky.enabled", False),
                       "token_configured": bool(item.get("openToken"))})
+        token = item.get("openToken")
+        if isinstance(token, str) and token and len(token) <= 4096 and lucky[-1]["base_url"]:
+            private_credentials["lucky"].append({"source_id": lucky[-1]["source_id"], "base_url": lucky[-1]["base_url"],
+                                                 "enabled": lucky[-1]["enabled"], "token": token})
     if lucky:
-        _warn(warnings, "docker_panel.lucky_reconnect_required", "Lucky connection addresses were preserved as metadata, but Lucky tokens must be re-entered in QNAP Monitoring.")
+        _warn(warnings, "docker_panel.lucky_reconnect_required", "The backup has a Lucky connection. Tick 'also import accounts and keys' to use it for external addresses; otherwise enter the Lucky OpenToken again.")
 
     nodes = []
     for item in data.get("nodes", [])[:200]:
@@ -418,9 +481,9 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
         if normalized not in upload_map:
             _warn(warnings, "docker_panel.background_missing", "A configured background image was not present in the backup's uploads section.")
     if settings_safe:
-        _warn(warnings, "docker_panel.appearance_preserved_for_t081", "Docker-Panel settings and background files were saved as a migration profile. They are not applied over the current QNAP Monitoring theme automatically; T08.1 will provide explicit theme/background selection.")
+        _warn(warnings, "docker_panel.appearance_saved", "The page title, slogan, wallpapers and card style were saved; apply them under Home settings → Appearance.")
 
-    source_namespace = f"docker-panel:{version}:schema4"
+    source_namespace = NAMESPACE
     source_profile = {
         "source_app": "Docker-Panel", "source_version": version, "schema_version": 4,
         "settings": settings_safe,
@@ -438,8 +501,10 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
             "background_assets": len(source_assets), "agent_credentials": len(data.get("agentCredentials", [])) if isinstance(data.get("agentCredentials", []), list) else 0,
         },
     }
+    source_profile["summary"]["credentials_available"] = len(private_credentials["integrations"]) + len(private_credentials["lucky"])
     return {
         "source_namespace": source_namespace, "identifier_kind": "source",
         "groups": groups, "cards": cards, "icons": list(icons.values()),
         "source_profile": source_profile, "source_assets": source_assets,
+        "private_credentials": private_credentials,
     }

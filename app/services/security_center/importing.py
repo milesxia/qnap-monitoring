@@ -113,11 +113,26 @@ class ImportManager:
                             preview_id TEXT PRIMARY KEY,preview_digest TEXT NOT NULL,commit_id TEXT NOT NULL UNIQUE,
                             actor TEXT NOT NULL,created_at INTEGER NOT NULL,receipt_json TEXT NOT NULL)""")
                         self._create_profile_schema(c)
+                    self._migrate_docker_panel_namespace(c)
                     c.commit()
                 except Exception:
                     c.rollback()
                     raise
             self._schema_ready = True
+
+    @staticmethod
+    def _migrate_docker_panel_namespace(c):
+        """Docker-Panel imports used a per-version namespace (docker-panel:v2.3.1:schema4).
+        Re-key them to the shared schema-4 namespace so importing a newer Docker-Panel
+        backup updates the same cards instead of adding duplicates."""
+        from .docker_panel import NAMESPACE
+        rows = c.execute("SELECT source_key,source_id FROM security_import_sources WHERE source_namespace LIKE 'docker-panel:%:schema4'").fetchall()
+        for row in rows:
+            new_key = digest([NAMESPACE, row["source_id"]])
+            if c.execute("SELECT 1 FROM security_import_sources WHERE source_key=?", (new_key,)).fetchone():
+                c.execute("DELETE FROM security_import_sources WHERE source_key=?", (row["source_key"],))
+            else:
+                c.execute("UPDATE security_import_sources SET source_key=?,source_namespace=? WHERE source_key=?", (new_key, NAMESPACE, row["source_key"]))
 
     def stage(self, batch_id, actor, filename, raw):
         self.store.batch(batch_id,actor)
@@ -282,8 +297,10 @@ class ImportManager:
             for icon in doc["icons"]:
                 try:
                     content,mime=sanitize_icon(base64.b64decode(icon["content_base64"],validate=True),icon["mime_type"])
-                except Exception as exc:
-                    raise SecurityError("unsafe_import_icon", "An embedded image could not be accepted by the T05 icon module",422) from exc
+                except Exception:
+                    # One unreadable icon must not block the whole import: the card keeps no icon.
+                    warnings.append({"code":"icon_skipped","message":"An embedded icon could not be read and was skipped; the card was imported without it."})
+                    continue
                 sha_icon=digest(content)
                 ref=icons_by_hash.get(sha_icon)
                 if ref is None:
@@ -596,6 +613,60 @@ class ImportManager:
         except Exception:
             receipt["audit_status"]="receipt_retained_in_app_db"
         return receipt
+
+    def take_credentials(self, preview_id, actor):
+        """Return the Docker-Panel credentials staged with this committed preview and
+        remove them from the staged documents, so they are used at most once."""
+        preview = self.store.preview(preview_id, actor)
+        batch = self.store.files(preview["batch_id"], actor, documents=True)
+        collected = {"integrations": [], "lucky": []}
+        with self.store.connection() as stage_db:
+            stage_db.execute("BEGIN IMMEDIATE")
+            for item in batch["files"]:
+                parsed = item.get("parsed") or {}
+                changed = False
+                for doc in parsed.get("documents", []):
+                    private = doc.pop("private_credentials", None)
+                    if isinstance(private, dict):
+                        changed = True
+                        for kind in collected:
+                            collected[kind].extend(entry for entry in private.get(kind, []) if isinstance(entry, dict))
+                if changed:
+                    stage_db.execute("UPDATE sc_files SET document_encrypted=? WHERE file_id=?", (self.store.vault.seal(parsed), item["file_id"]))
+            stage_db.commit()
+        return collected
+
+    def discard_credentials(self, preview_id, actor):
+        try:
+            self.take_credentials(preview_id, actor)
+        except SecurityError:
+            pass
+
+    def bind_integrations(self, mapping):
+        """Point imported Docker-Panel cards at the integration instances created for them."""
+        from .docker_panel import NAMESPACE
+        if not mapping:
+            return 0
+        self._ensure_schema()
+        bound = 0
+        with self.connection() as c:
+            c.execute("BEGIN IMMEDIATE")
+            rows = c.execute("SELECT s.card_id,s.metadata_json,n.settings_json FROM security_import_sources s JOIN navigation_cards n ON n.card_id=s.card_id WHERE s.source_namespace=?", (NAMESPACE,)).fetchall()
+            for row in rows:
+                try:
+                    metadata = json.loads(row["metadata_json"])
+                    settings = json.loads(row["settings_json"] or "{}")
+                except ValueError:
+                    continue
+                source_ids = [entry.get("docker_panel", {}).get("integration_id") for entry in metadata if isinstance(entry, dict)]
+                target = next((mapping[item] for item in source_ids if item in mapping), None)
+                if not target or not isinstance(settings, dict) or settings.get("integration_instance_id"):
+                    continue
+                settings["integration_instance_id"] = target
+                c.execute("UPDATE navigation_cards SET settings_json=?,updated_at=MAX(updated_at+1,?) WHERE card_id=?", (json_bytes(settings).decode(), int(time.time()), row["card_id"]))
+                bound += 1
+            c.commit()
+        return bound
 
     def list_profiles(self, actor):
         self._ensure_schema()

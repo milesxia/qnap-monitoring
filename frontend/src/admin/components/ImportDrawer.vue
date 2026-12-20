@@ -26,7 +26,37 @@ const KIND_NAMES = { unsupported_file: '无法识别的文件', group_match: '�
 const FIELD_NAMES = { title: '名称', group_id: '分组', icon_ref: '图标', internal_url: '内网地址', external_url: '外网地址', description: '描述' }
 const OPTION_NAMES = { skip: '跳过', new: '新建一张卡片', merge: '当作同一个服务合并', separate: '分别保留为不同的服务', preserve: '放进现有（已改名的）分组' }
 const ACTIONS = { new: '新增', merge: '更新', skip: '不变' }
-const WARNINGS = { remote_icon_reference: '部分图标使用外部网址，浏览器会直接从那个网址加载。' }
+const WARNINGS = {
+  remote_icon_reference: '部分图标使用外部网址，浏览器会直接从那个网址加载。',
+  icon_skipped: '有图标无法读取，已跳过，对应的卡片没有图标。',
+  'docker_panel.url_secret_removed': '这些卡片的地址里带有访问密钥，已去掉密钥部分，需要的话请在卡片里补上：',
+  'docker_panel.icon_size_skipped': '这些卡片的自定义图标超过 512 KB，没有导入：',
+  'docker_panel.container_rebind_required': '容器卡片按地址导入；扫描到本机对应的容器后会自动关联，显示运行状态。',
+  'docker_panel.integration_reconnect_required': '备份里有带账号或 API 密钥的集成。勾选下面的“同时导入账号和密钥”会直接在集成中心建好；不勾选只保留名称和地址。',
+  'docker_panel.notification_reconnect_required': 'Docker-Panel 的备份里没有通知渠道的密钥，请在通知中心重新设置 Telegram 或企业微信。',
+  'docker_panel.lucky_reconnect_required': '备份里有 Lucky 连接。勾选下面的“同时导入账号和密钥”会用它生成外网地址；不勾选需要重新填写 Lucky OpenToken。',
+  'docker_panel.nodes_not_imported': '远程节点不导入，请在“远程节点”里重新添加。',
+  'docker_panel.appearance_saved': '页面标题、标语、壁纸和卡片样式已保存，可以在“首页设置 → 外观”里一键应用。',
+  'docker_panel.layout_version': '有分组的卡片排列格式不认识，这些卡片用默认位置。',
+  'docker_panel.layout_invalid': '有分组的卡片排列数据损坏，这些卡片用默认位置。',
+  'docker_panel.invalid_or_secret_url': '有地址格式不正确，没有导入。',
+  'docker_panel.icon_asset_missing': '有卡片引用的图标在备份里找不到，没有导入。',
+  'docker_panel.background_missing': '设置里引用的壁纸在备份里找不到。',
+  'docker_panel.empty_cards': '这份备份里没有卡片。',
+}
+const FILE_ISSUES = {
+  unsupported_format: (file) => file.format === 'docker-panel.backup' ? '这个 Docker-Panel 备份的版本或格式暂不支持：可以导入 Docker-Panel 2.x 导出的备份（格式 4）。' : '',
+}
+
+// Card names are shown in their own element so the sentence itself stays translatable.
+function warningText(item) {
+  return { text: WARNINGS[item.code] || item.message, names: WARNINGS[item.code] && item.cards?.length ? item.cards.join('、') : '' }
+}
+
+function issueText(file, issue) {
+  const special = FILE_ISSUES[issue.code]?.(file)
+  return special ? { text: special, names: '' } : warningText(issue)
+}
 
 const batchId = ref('')
 const files = ref([])
@@ -37,7 +67,9 @@ const busy = ref(false)
 const error = ref('')
 const receipt = ref(null)
 
-const warnings = computed(() => (preview.value?.warnings || []).map((item) => WARNINGS[item.code] || item.message))
+const warnings = computed(() => (preview.value?.warnings || []).map(warningText))
+const credentialsAvailable = computed(() => (preview.value?.source_profile_summaries || []).reduce((total, item) => total + (item.credentials_available || 0), 0))
+const importCredentials = ref(false)
 const pending = computed(() => preview.value?.unresolved?.length || 0)
 
 function formatName(file) {
@@ -134,6 +166,7 @@ async function commit() {
   try {
     receipt.value = await apiPost(`/api/security/imports/previews/${preview.value.preview_id}/commit`, {
       preview_digest: preview.value.preview_digest, confirmation: preview.value.confirmation,
+      import_credentials: Boolean(importCredentials.value && credentialsAvailable.value),
     })
     notify('导入完成')
     emit('imported')
@@ -150,7 +183,7 @@ async function commit() {
     <header>
       <div class="grow">
         <h2>导入导航</h2>
-        <span class="cell-sub">从其他导航面板迁移服务卡片和分组。只导入名称、地址、描述和图标，不导入任何账号、密码或 API 密钥；导入前会自动备份当前导航。</span>
+        <span class="cell-sub">从其他导航面板迁移服务卡片和分组。默认只导入名称、地址、描述和图标；Docker-Panel 备份可以选择同时导入服务的账号和密钥（加密保存）。导入前会自动备份当前导航。</span>
       </div>
       <button type="button" class="admin-button" @click="emit('close')">关闭</button>
     </header>
@@ -163,6 +196,17 @@ async function commit() {
           <dt>未改动</dt><dd>{{ receipt.summary?.skipped || 0 }} 张卡片</dd>
           <dt v-if="receipt.backup?.backup_id">导入前备份</dt><dd v-if="receipt.backup?.backup_id" class="mono">{{ receipt.backup.backup_id }}</dd>
         </dl>
+        <template v-if="receipt.credentials">
+          <h3>账号和密钥</h3>
+          <dl class="kv">
+            <dt>新建集成</dt><dd>{{ receipt.credentials.integrations_created.map((item) => item.name).join('、') || '无' }}</dd>
+            <dt v-if="receipt.credentials.integrations_reused.length">已有，沿用</dt><dd v-if="receipt.credentials.integrations_reused.length">{{ receipt.credentials.integrations_reused.map((item) => item.name).join('、') }}</dd>
+            <dt v-if="receipt.credentials.integrations_failed.length">没能建立</dt><dd v-if="receipt.credentials.integrations_failed.length">{{ receipt.credentials.integrations_failed.map((item) => `${item.name}（${item.code}）`).join('、') }}</dd>
+            <dt>Lucky</dt><dd>{{ ({ configured: '已设置', kept: '已有设置，没有覆盖', failed: '设置失败' })[receipt.credentials.lucky?.status] || '备份里没有' }}</dd>
+            <dt>绑定到卡片</dt><dd>{{ receipt.credentials.cards_bound }} 张</dd>
+          </dl>
+          <p v-if="receipt.credentials.integrations_failed.length" class="cell-sub">没能建立的集成可以在集成中心手动添加，常见原因是地址需要 HTTPS 或者格式不对。</p>
+        </template>
         <p class="cell-sub">新卡片的图标如果没有自动匹配上，可以在卡片列表里逐个修改。</p>
         <button type="button" class="admin-button primary" @click="emit('close')">完成</button>
       </section>
@@ -187,7 +231,7 @@ async function commit() {
                 <small class="cell-sub">{{ formatBytes(file.size) }}</small>
                 <button type="button" class="admin-button small" @click="removeFile(file)">移除</button>
               </div>
-              <p v-for="issue in file.issues" :key="issue.code" class="cell-sub">{{ issue.message }}</p>
+              <p v-for="issue in file.issues" :key="issue.code" class="cell-sub"><span>{{ issueText(file, issue).text }}</span> <span translate="no">{{ issueText(file, issue).names }}</span></p>
             </li>
           </ul>
         </section>
@@ -202,7 +246,7 @@ async function commit() {
               <dt>需要选择</dt><dd>{{ pending }} 项</dd>
             </dl>
             <ul v-if="warnings.length" class="imp-warnings">
-              <li v-for="message in warnings" :key="message">{{ message }}</li>
+              <li v-for="item in warnings" :key="item.text + item.names"><span>{{ item.text }}</span> <span translate="no">{{ item.names }}</span></li>
             </ul>
             <div v-for="conflict in preview.conflicts" :key="conflict.id" class="imp-conflict" :class="{ open: !conflict.selected }">
               <strong>{{ conflictTitle(conflict) }}</strong>
@@ -223,6 +267,10 @@ async function commit() {
         <section v-if="preview" class="drawer-section">
           <h3>3. 确认导入</h3>
           <p v-if="pending" class="cell-sub">上面还有 {{ pending }} 项需要选择，选完后才能导入。</p>
+          <label v-if="credentialsAvailable" class="imp-option">
+            <input v-model="importCredentials" type="checkbox" />
+            <span>同时导入账号和密钥（{{ credentialsAvailable }} 项：集成的账号或 API 密钥、Lucky OpenToken），加密保存，并把集成绑定到对应的卡片。通知渠道的密钥不在 Docker-Panel 备份里，需要在通知中心重新填写。</span>
+          </label>
           <button type="button" class="admin-button primary" :disabled="!preview.ready || busy" @click="commit">{{ busy ? '正在处理' : '确认导入' }}</button>
         </section>
       </template>

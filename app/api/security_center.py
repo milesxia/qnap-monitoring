@@ -77,6 +77,7 @@ class CommitInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     preview_digest: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
     confirmation: str = Field(min_length=1, max_length=96)
+    import_credentials: bool = False
 
 
 class BackupInput(BaseModel):
@@ -171,8 +172,34 @@ def preview(batch_id: UUID, body: PreviewInput, request: Request,
 @router.post("/imports/previews/{preview_id}/commit")
 def commit(preview_id: UUID, body: CommitInput, request: Request,
            user=Depends(require_role("admin"))):
-    return center_for(request, imports=True).imports.commit(str(preview_id), actor_for(user),
-                                                          body.preview_digest, body.confirmation)
+    manager = center_for(request, imports=True).imports
+    actor = actor_for(user)
+    receipt = manager.commit(str(preview_id), actor, body.preview_digest, body.confirmation)
+    if receipt.get("replayed"):
+        return receipt
+    if not body.import_credentials:
+        manager.discard_credentials(str(preview_id), actor)
+        return receipt
+    # Accounts and keys from a Docker-Panel backup go straight into the encrypted
+    # integration store and Lucky setting; only counts and names are returned.
+    from app.services.security_center.credential_import import import_credentials
+    from app.storage.address_policy_db import AddressPolicyStore
+    state = request.app.state
+    address_store = getattr(state, "address_policy_store", None)
+    if address_store is None:
+        address_store = AddressPolicyStore(manager.app_db)
+        state.address_policy_store = address_store
+    collected = manager.take_credentials(str(preview_id), actor)
+    outcome = import_credentials(collected, getattr(state, "integration_manager", None), address_store)
+    bound = manager.bind_integrations(outcome.pop("mapping"))
+    credentials = {**outcome, "cards_bound": bound}
+    try:
+        request.app.state.app_db.audit(user, "navigation_import_credentials", {
+            "integrations_created": len(outcome["integrations_created"]), "integrations_reused": len(outcome["integrations_reused"]),
+            "integrations_failed": len(outcome["integrations_failed"]), "lucky": (outcome["lucky"] or {}).get("status"), "cards_bound": bound})
+    except Exception:
+        pass
+    return {**receipt, "credentials": credentials}
 
 
 @router.get("/imports/profiles")

@@ -53,8 +53,12 @@ class DockerPanelInteropTests(unittest.TestCase):
         self.assertEqual(doc["source_profile"]["summary"]["integrations"], 1)
         self.assertEqual(len(doc["source_assets"]), 1)
 
-    def test_credentials_are_never_in_parsed_document(self):
+    def test_credentials_are_only_in_the_private_section(self):
+        # The staged document is sealed in the import vault; credentials sit only under
+        # private_credentials, which never reaches a preview or plan.
         parsed = parse_upload("docker-panel-backup.json", json.dumps(self.fixture()).encode())
+        private = parsed["documents"][0].pop("private_credentials")
+        self.assertIn("DO_NOT_IMPORT_API_KEY", json.dumps(private))
         serialized = json.dumps(parsed, ensure_ascii=False)
         self.assertNotIn("DO_NOT_IMPORT_PASSWORD", serialized)
         self.assertNotIn("DO_NOT_IMPORT_API_KEY", serialized)
@@ -64,7 +68,7 @@ class DockerPanelInteropTests(unittest.TestCase):
     def test_unsupported_schema_is_reported_not_guessed(self):
         parsed = parse_upload("docker-panel-backup.json", json.dumps(self.fixture(schema=5)).encode())
         self.assertFalse(parsed["supported"])
-        self.assertIn("schemaVersion 4", parsed["unsupported_reason"])
+        self.assertIn("only format 4", parsed["unsupported_reason"])
 
     def test_docker_panel_provider_is_health_only(self):
         provider = get_provider("docker_panel")
