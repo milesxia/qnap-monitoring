@@ -59,9 +59,9 @@ def _remove(path: Path) -> None:
 def store(data_dir: Path, content: bytes) -> dict[str, Any]:
     """Keep the uploaded archive privately until it is checked or discarded."""
     if not content:
-        raise BackupError("empty_archive", "The uploaded file is empty.")
+        raise BackupError("empty_archive", "上传的文件是空的。")
     if len(content) > MAX_ARCHIVE_BYTES:
-        raise BackupError("size_limit", "The backup is larger than the restore limit.")
+        raise BackupError("size_limit", "这份备份超过了恢复的大小上限。")
     folder = _folder(data_dir)
     _remove(folder / REQUEST)
     _write_private(folder / ARCHIVE, content)
@@ -72,10 +72,10 @@ def check(data_dir: Path, password: str) -> dict[str, Any]:
     """Decrypt and verify the staged archive; the password is not stored."""
     target = _folder(data_dir) / ARCHIVE
     if not target.is_file():
-        raise BackupError("nothing_staged", "Upload the backup again.")
+        raise BackupError("nothing_staged", "请重新上传备份。")
     summary = inspect_native(target, password)
     if summary["purpose"] != "backup":
-        raise BackupError("not_a_backup", "This archive is not a regular backup.")
+        raise BackupError("not_a_backup", "这不是常规的备份文件。")
     return {
         "sha256": summary["sha256"],
         "created_at": summary.get("created_at"),
@@ -96,11 +96,11 @@ def schedule(data_dir: Path, password: str, sha256: str) -> dict[str, Any]:
     folder = _folder(data_dir)
     archive = folder / ARCHIVE
     if not _HEX64.fullmatch(str(sha256 or "")):
-        raise BackupError("restore_confirmation_required", "Confirm the archive SHA256.")
+        raise BackupError("restore_confirmation_required", "请确认备份的 SHA256。")
     if not archive.is_file():
-        raise BackupError("nothing_staged", "Upload the backup again.")
+        raise BackupError("nothing_staged", "请重新上传备份。")
     if hashlib.sha256(archive.read_bytes()).hexdigest() != sha256:
-        raise BackupError("restore_archive_changed", "The staged archive differs from the confirmed SHA256.")
+        raise BackupError("restore_archive_changed", "暂存的备份和确认的 SHA256 不一致。")
     inspect_native(archive, password)
     _write_private(folder / REQUEST, json.dumps({"sha256": sha256, "password": password, "requested_at": int(time.time())}).encode())
     return {"scheduled": True}
@@ -126,7 +126,7 @@ def run_pending(data_dir: Path) -> dict[str, Any] | None:
     except BackupError as exc:
         outcome = {"status": "failed", "finished_at": int(time.time()), "code": exc.code, "message": exc.message}
     except Exception as exc:  # never keep the web process from starting
-        outcome = {"status": "failed", "finished_at": int(time.time()), "code": type(exc).__name__, "message": "Restore failed."}
+        outcome = {"status": "failed", "finished_at": int(time.time()), "code": type(exc).__name__, "message": "恢复失败。"}
     finally:
         _remove(request_path)
         _remove(archive)

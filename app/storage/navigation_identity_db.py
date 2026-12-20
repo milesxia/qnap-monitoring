@@ -29,7 +29,7 @@ def _valid_container_id(value: Any) -> str:
 
     text = str(value or "").strip().lower()
     if not re.fullmatch(r"[a-f0-9]{12,64}", text):
-        raise NavigationIdentityError("invalid_container_id", "A Docker container ID must contain 12-64 hexadecimal characters", 422)
+        raise NavigationIdentityError("invalid_container_id", "Docker 容器 ID 必须是 12 到 64 位十六进制字符。", 422)
     return text
 
 
@@ -38,7 +38,7 @@ def _valid_identity_key(value: Any) -> str:
 
     text = str(value or "").strip().casefold()
     if not re.fullmatch(r"[a-z0-9][a-z0-9_.:/-]{0,190}", text):
-        raise NavigationIdentityError("invalid_identity_key", "Identity key must contain 1-191 safe characters", 422)
+        raise NavigationIdentityError("invalid_identity_key", "身份标识必须是 1 到 191 个安全字符。", 422)
     return text
 
 
@@ -128,7 +128,7 @@ class NavigationIdentityStore:
         except Exception as exc:
             raise NavigationIdentityError(
                 "database_backup_failed",
-                "The application database could not be backed up; navigation identity migration was not started",
+                "程序数据库没能备份，没有开始导航身份迁移。",
                 503,
             ) from exc
         finally:
@@ -256,7 +256,7 @@ class NavigationIdentityStore:
     ) -> dict[str, Any]:
         key = _valid_identity_key(identity_key)
         if identity_source not in {"app_label", "compose", "manual", "container_metadata"}:
-            raise NavigationIdentityError("invalid_identity_source", "Unsupported identity source", 422)
+            raise NavigationIdentityError("invalid_identity_source", "不支持的身份来源。", 422)
         with self._lock, self._connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             card = conn.execute(
@@ -264,21 +264,21 @@ class NavigationIdentityStore:
                 (card_id,),
             ).fetchone()
             if card is None:
-                raise NavigationIdentityError("card_not_found", "Navigation card was not found", 404)
+                raise NavigationIdentityError("card_not_found", "没有找到这张导航卡片。", 404)
             if card["card_type"] != "container" or not card["container_id"]:
-                raise NavigationIdentityError("container_card_required", "Only a container navigation card can have a Docker identity", 422)
+                raise NavigationIdentityError("container_card_required", "只有容器导航卡片可以有 Docker 身份。", 422)
             current_id = _valid_container_id(card["container_id"])
             if expected_container_id and current_id != _valid_container_id(expected_container_id):
-                raise NavigationIdentityError("container_binding_conflict", "The card is no longer bound to the expected container", 409)
+                raise NavigationIdentityError("container_binding_conflict", "这张卡片已经不再绑定原来的容器。", 409)
             by_card = conn.execute("SELECT * FROM navigation_container_identities WHERE card_id=?", (card_id,)).fetchone()
             by_key = conn.execute(
                 "SELECT * FROM navigation_container_identities WHERE node_id=? AND identity_key=?",
                 (card["node_id"], key),
             ).fetchone()
             if by_card and by_card["identity_key"] != key:
-                raise NavigationIdentityError("identity_key_conflict", "This card is already bound to a different stable identity", 409)
+                raise NavigationIdentityError("identity_key_conflict", "这张卡片已经绑定了另一个固定身份。", 409)
             if by_key and by_key["card_id"] != card_id:
-                raise NavigationIdentityError("identity_already_bound", "This stable identity is already bound to another navigation card", 409)
+                raise NavigationIdentityError("identity_already_bound", "这个固定身份已经绑定了另一张导航卡片。", 409)
             now = _now()
             if by_card:
                 conn.execute(
@@ -340,7 +340,7 @@ class NavigationIdentityStore:
         key = _valid_identity_key(identity_key) if identity_key else None
         source = identity_source or "manual"
         if source not in {"app_label", "compose", "manual", "container_metadata"}:
-            raise NavigationIdentityError("invalid_identity_source", "Unsupported identity source", 422)
+            raise NavigationIdentityError("invalid_identity_source", "不支持的身份来源。", 422)
         with self._lock, self._connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             card = conn.execute(
@@ -348,26 +348,26 @@ class NavigationIdentityStore:
                 (card_id,),
             ).fetchone()
             if card is None:
-                raise NavigationIdentityError("card_not_found", "Navigation card was not found", 404)
+                raise NavigationIdentityError("card_not_found", "没有找到这张导航卡片。", 404)
             if card["card_type"] != "container":
-                raise NavigationIdentityError("container_card_required", "Only container navigation cards can be rebound", 422)
+                raise NavigationIdentityError("container_card_required", "只有容器导航卡片可以重新绑定。", 422)
             current_id = _valid_container_id(card["container_id"])
             if current_id == new_id:
                 conn.commit()
                 return {"status": "unchanged", "card_id": card_id, "container_id": new_id}
             if current_id != old_id:
-                raise NavigationIdentityError("container_binding_conflict", "The card changed since the update began; refresh before rebinding", 409)
+                raise NavigationIdentityError("container_binding_conflict", "开始更新之后卡片被改过了，请刷新后再重新绑定。", 409)
             duplicate = conn.execute(
                 "SELECT card_id FROM navigation_cards WHERE node_id=? AND card_type='container' AND container_id=? AND card_id<>?",
                 (card["node_id"], new_id, card_id),
             ).fetchone()
             if duplicate:
-                raise NavigationIdentityError("new_container_already_bound", "The new container is already linked to another navigation card", 409)
+                raise NavigationIdentityError("new_container_already_bound", "新容器已经关联了另一张导航卡片。", 409)
             mapping = conn.execute("SELECT * FROM navigation_container_identities WHERE card_id=?", (card_id,)).fetchone()
             if mapping and mapping["current_container_id"] != old_id:
-                raise NavigationIdentityError("identity_binding_conflict", "The saved stable identity no longer points to the expected old container", 409)
+                raise NavigationIdentityError("identity_binding_conflict", "保存的固定身份已经不指向原来的旧容器。", 409)
             if mapping and key and mapping["identity_key"] != key:
-                raise NavigationIdentityError("identity_key_conflict", "The replacement container has a different stable identity", 409)
+                raise NavigationIdentityError("identity_key_conflict", "新容器的固定身份不一样。", 409)
             effective_key = mapping["identity_key"] if mapping else key
             if effective_key:
                 other = conn.execute(
@@ -375,7 +375,7 @@ class NavigationIdentityStore:
                     (card["node_id"], effective_key, card_id),
                 ).fetchone()
                 if other:
-                    raise NavigationIdentityError("identity_already_bound", "This stable identity is already bound to another navigation card", 409)
+                    raise NavigationIdentityError("identity_already_bound", "这个固定身份已经绑定了另一张导航卡片。", 409)
             now = _now()
             updated_at = max(now, int(card["updated_at"] or 0) + 1)
             # Only container_id and updated_at change. card_id, URLs, Lucky mapping,

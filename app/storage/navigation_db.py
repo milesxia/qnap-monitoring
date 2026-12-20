@@ -99,7 +99,7 @@ def _contains_sensitive_key(value: Any) -> bool:
 
 def _safe_url_source(value: Any) -> str:
     if value not in {"manual", "auto", "lucky"}:
-        raise NavigationError("invalid_url_source", "url_source must be manual, auto, or lucky", 422)
+        raise NavigationError("invalid_url_source", "url_source 只能是 manual、auto 或 lucky。", 422)
     return value
 
 
@@ -110,9 +110,9 @@ def _safe_icon_ref(value: Any) -> str | None:
     if text.lower().startswith(("http://", "https://")):
         return validate_http_url(text, "icon_ref")
     if not re.fullmatch(r"[A-Za-z0-9._:/-]+", text):
-        raise NavigationError("invalid_icon_ref", "icon_ref must be a safe icon identifier or HTTP(S) URL", 422)
+        raise NavigationError("invalid_icon_ref", "icon_ref 必须是安全的图标标识或 HTTP(S) 地址。", 422)
     if ".." in text.split("/"):
-        raise NavigationError("invalid_icon_ref", "icon_ref must not contain path traversal", 422)
+        raise NavigationError("invalid_icon_ref", "icon_ref 里不能有 ..。", 422)
     return text
 
 
@@ -126,7 +126,7 @@ def _json_object(value: Any, field: str, maximum: int = MAX_JSON_BYTES) -> str:
     if not isinstance(value, dict):
         raise NavigationError("invalid_" + field, f"{field} must be an object", 422)
     if field == "settings" and _contains_sensitive_key(value):
-        raise NavigationError("sensitive_navigation_setting", "Secrets and credentials must not be stored in navigation settings", 422)
+        raise NavigationError("sensitive_navigation_setting", "导航设置里不能保存密钥或凭据。", 422)
     try:
         encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     except (TypeError, ValueError) as exc:
@@ -311,35 +311,35 @@ class NavigationStore:
         try:
             order = max(-100000, min(100000, int(sort_order)))
         except (TypeError, ValueError):
-            raise NavigationError("invalid_sort_order", "sort_order must be an integer", 422)
+            raise NavigationError("invalid_sort_order", "sort_order 必须是整数。", 422)
         now = _now()
         group_id = str(uuid.uuid4())
         try:
             with self._lock, self._connection() as conn:
                 existing = conn.execute("SELECT 1 FROM navigation_groups WHERE name=? COLLATE NOCASE", (safe_name,)).fetchone()
                 if existing is not None:
-                    raise NavigationError("group_name_conflict", "A group with this name already exists", 409)
+                    raise NavigationError("group_name_conflict", "已经有同名的分组。", 409)
                 conn.execute(
                     "INSERT INTO navigation_groups(group_id,name,sort_order,visibility,created_at,updated_at) VALUES(?,?,?,?,?,?)",
                     (group_id, safe_name, order, 1 if bool(visibility) else 0, now, now),
                 )
                 conn.commit()
         except sqlite3.IntegrityError as exc:
-            raise NavigationError("group_name_conflict", "A group with this name already exists", 409) from exc
+            raise NavigationError("group_name_conflict", "已经有同名的分组。", 409) from exc
         return self.get_group(group_id)
 
     def get_group(self, group_id: str) -> dict[str, Any]:
         with self._lock, self._connection() as conn:
             row = conn.execute("SELECT * FROM navigation_groups WHERE group_id=?", (group_id,)).fetchone()
         if row is None:
-            raise NavigationError("group_not_found", "Navigation group was not found", 404)
+            raise NavigationError("group_not_found", "没有找到这个导航分组。", 404)
         return self._group(row)
 
     def update_group(self, group_id: str, changes: dict[str, Any]) -> dict[str, Any]:
         allowed = {"name", "sort_order", "visibility"}
         unknown = set(changes) - allowed
         if unknown:
-            raise NavigationError("unsupported_group_fields", "Unsupported group fields", 422, {"fields": sorted(unknown)})
+            raise NavigationError("unsupported_group_fields", "分组里有不支持的字段。", 422, {"fields": sorted(unknown)})
         if not changes:
             return self.get_group(group_id)
         assignments: list[str] = []
@@ -353,7 +353,7 @@ class NavigationStore:
             try:
                 values.append(max(-100000, min(100000, int(changes["sort_order"]))))
             except (TypeError, ValueError):
-                raise NavigationError("invalid_sort_order", "sort_order must be an integer", 422)
+                raise NavigationError("invalid_sort_order", "sort_order 必须是整数。", 422)
             assignments.append("sort_order=?")
         if "visibility" in changes:
             assignments.append("visibility=?")
@@ -365,28 +365,28 @@ class NavigationStore:
             with self._lock, self._connection() as conn:
                 current = conn.execute("SELECT updated_at FROM navigation_groups WHERE group_id=?", (group_id,)).fetchone()
                 if current is None:
-                    raise NavigationError("group_not_found", "Navigation group was not found", 404)
+                    raise NavigationError("group_not_found", "没有找到这个导航分组。", 404)
                 if "name" in changes:
                     duplicate = conn.execute(
                         "SELECT 1 FROM navigation_groups WHERE name=? COLLATE NOCASE AND group_id<>?",
                         (new_name, group_id),
                     ).fetchone()
                     if duplicate is not None:
-                        raise NavigationError("group_name_conflict", "A group with this name already exists", 409)
+                        raise NavigationError("group_name_conflict", "已经有同名的分组。", 409)
                 values[-2] = max(int(values[-2]), int(current["updated_at"]) + 1)
                 cursor = conn.execute(f"UPDATE navigation_groups SET {','.join(assignments)} WHERE group_id=?", values)
                 if cursor.rowcount == 0:
-                    raise NavigationError("group_not_found", "Navigation group was not found", 404)
+                    raise NavigationError("group_not_found", "没有找到这个导航分组。", 404)
                 conn.commit()
         except sqlite3.IntegrityError as exc:
-            raise NavigationError("group_name_conflict", "A group with this name already exists", 409) from exc
+            raise NavigationError("group_name_conflict", "已经有同名的分组。", 409) from exc
         return self.get_group(group_id)
 
     def delete_group(self, group_id: str) -> dict[str, Any]:
         with self._lock, self._connection() as conn:
             row = conn.execute("SELECT group_id FROM navigation_groups WHERE group_id=?", (group_id,)).fetchone()
             if row is None:
-                raise NavigationError("group_not_found", "Navigation group was not found", 404)
+                raise NavigationError("group_not_found", "没有找到这个导航分组。", 404)
             affected = conn.execute("SELECT COUNT(*) FROM navigation_cards WHERE group_id=?", (group_id,)).fetchone()[0]
             conn.execute("UPDATE navigation_cards SET group_id=NULL, updated_at=? WHERE group_id=?", (_now(), group_id))
             conn.execute("DELETE FROM navigation_groups WHERE group_id=?", (group_id,))
@@ -413,7 +413,7 @@ class NavigationStore:
         with self._lock, self._connection() as conn:
             row = conn.execute("SELECT * FROM navigation_cards WHERE card_id=?", (card_id,)).fetchone()
         if row is None:
-            raise NavigationError("card_not_found", "Navigation card was not found", 404)
+            raise NavigationError("card_not_found", "没有找到这张导航卡片。", 404)
         return self._card(row)
 
     def _validate_group(self, conn: sqlite3.Connection, group_id: str | None) -> None:
@@ -421,7 +421,7 @@ class NavigationStore:
             return
         row = conn.execute("SELECT 1 FROM navigation_groups WHERE group_id=?", (group_id,)).fetchone()
         if row is None:
-            raise NavigationError("group_not_found", "Navigation group was not found", 404)
+            raise NavigationError("group_not_found", "没有找到这个导航分组。", 404)
 
     def create_card(self, payload: dict[str, Any]) -> dict[str, Any]:
         allowed = {
@@ -431,32 +431,32 @@ class NavigationStore:
         }
         unknown = set(payload) - allowed
         if unknown:
-            raise NavigationError("unsupported_card_fields", "Unsupported card fields", 422, {"fields": sorted(unknown)})
+            raise NavigationError("unsupported_card_fields", "卡片里有不支持的字段。", 422, {"fields": sorted(unknown)})
         card_type = payload.get("card_type", "custom")
         if card_type not in {"container", "custom"}:
-            raise NavigationError("invalid_card_type", "card_type must be container or custom", 422)
+            raise NavigationError("invalid_card_type", "card_type 只能是 container 或 custom。", 422)
         container_id = payload.get("container_id")
         if card_type == "container":
             if not isinstance(container_id, str) or not re.fullmatch(r"[a-fA-F0-9]{12,64}", container_id):
-                raise NavigationError("invalid_container_id", "container_id must be a 12-64 character Docker ID", 422)
+                raise NavigationError("invalid_container_id", "container_id 必须是 12 到 64 位的 Docker ID。", 422)
             container_id = container_id.lower()
         elif container_id is not None:
-            raise NavigationError("invalid_container_id", "Custom cards cannot reference a Docker container", 422)
+            raise NavigationError("invalid_container_id", "自定义卡片不能关联 Docker 容器。", 422)
         title = _bounded_text(payload.get("title"), "title", MAX_TITLE, required=True)
         node_id = _bounded_text(payload.get("node_id", "local"), "node_id", 64, required=True)
         if node_id != "local" and not _known_remote_node(node_id):
-            raise NavigationError("unsupported_navigation_node", "The node is not a registered remote node", 422)
+            raise NavigationError("unsupported_navigation_node", "这个节点不是已注册的远程节点。", 422)
         group_id = _bounded_text(payload.get("group_id"), "group_id", 64)
         icon_ref = _safe_icon_ref(payload.get("icon_ref"))
         internal_url = validate_http_url(payload.get("internal_url"), "internal_url")
         external_url = validate_http_url(payload.get("external_url"), "external_url")
         url_source = payload.get("url_source", "manual")
         if url_source not in {"manual", "auto", "lucky"}:
-            raise NavigationError("invalid_url_source", "url_source must be manual, auto, or lucky", 422)
+            raise NavigationError("invalid_url_source", "url_source 只能是 manual、auto 或 lucky。", 422)
         try:
             sort_order = max(-100000, min(100000, int(payload.get("sort_order", 0))))
         except (TypeError, ValueError):
-            raise NavigationError("invalid_sort_order", "sort_order must be an integer", 422)
+            raise NavigationError("invalid_sort_order", "sort_order 必须是整数。", 422)
         desktop_json = _json_object(payload.get("desktop_layout"), "desktop_layout", 8192)
         mobile_json = _json_object(payload.get("mobile_layout"), "mobile_layout", 8192)
         settings_json = _json_object(payload.get("settings"), "settings", MAX_JSON_BYTES)
@@ -468,7 +468,7 @@ class NavigationStore:
                 if card_type == "container":
                     existing = conn.execute("SELECT 1 FROM navigation_cards WHERE node_id=? AND container_id=? AND card_type='container'", (node_id, container_id)).fetchone()
                     if existing is not None:
-                        raise NavigationError("container_card_exists", "A navigation card already exists for this container and node", 409)
+                        raise NavigationError("container_card_exists", "这个节点的这个容器已经有导航卡片了。", 409)
                 conn.execute(
                     """INSERT INTO navigation_cards(
                         card_id,node_id,container_id,card_type,title,group_id,icon_ref,internal_url,external_url,
@@ -483,21 +483,21 @@ class NavigationStore:
                 )
                 conn.commit()
         except sqlite3.IntegrityError as exc:
-            raise NavigationError("container_card_exists", "A navigation card already exists for this container and node", 409) from exc
+            raise NavigationError("container_card_exists", "这个节点的这个容器已经有导航卡片了。", 409) from exc
         return self.get_card(card_id)
 
     def rebind_container(self, card_id: str, container_id: str) -> dict[str, Any]:
         """Point a container card at the re-created container with the same name."""
         if not re.fullmatch(r"[a-fA-F0-9]{12,64}", container_id or ""):
-            raise NavigationError("invalid_container_id", "container_id must be a 12-64 character Docker ID", 422)
+            raise NavigationError("invalid_container_id", "container_id 必须是 12 到 64 位的 Docker ID。", 422)
         with self._lock, self._connection() as conn:
             row = conn.execute("SELECT node_id FROM navigation_cards WHERE card_id=? AND card_type='container'", (card_id,)).fetchone()
             if row is None:
-                raise NavigationError("card_not_found", "Navigation card was not found", 404)
+                raise NavigationError("card_not_found", "没有找到这张导航卡片。", 404)
             clash = conn.execute("SELECT 1 FROM navigation_cards WHERE node_id=? AND container_id=? AND card_type='container' AND card_id<>?",
                                  (row["node_id"], container_id.lower(), card_id)).fetchone()
             if clash:
-                raise NavigationError("container_card_exists", "Another card already uses this container", 409)
+                raise NavigationError("container_card_exists", "已经有另一张卡片在用这个容器。", 409)
             conn.execute("UPDATE navigation_cards SET container_id=?, updated_at=MAX(updated_at+1, ?) WHERE card_id=?", (container_id.lower(), _now(), card_id))
         return self.get_card(card_id)
 
@@ -508,7 +508,7 @@ class NavigationStore:
         }
         unknown = set(changes) - allowed
         if unknown:
-            raise NavigationError("unsupported_card_fields", "Unsupported card fields", 422, {"fields": sorted(unknown)})
+            raise NavigationError("unsupported_card_fields", "卡片里有不支持的字段。", 422, {"fields": sorted(unknown)})
         if not changes:
             return self.get_card(card_id)
         mapping = {
@@ -542,15 +542,15 @@ class NavigationStore:
             self._validate_group(conn, changes.get("group_id")) if "group_id" in changes else None
             row = conn.execute("SELECT updated_at FROM navigation_cards WHERE card_id=?", (card_id,)).fetchone()
             if row is None:
-                raise NavigationError("card_not_found", "Navigation card was not found", 404)
+                raise NavigationError("card_not_found", "没有找到这张导航卡片。", 404)
             if expected_updated_at is not None and int(row["updated_at"]) != int(expected_updated_at):
-                raise NavigationError("card_conflict", "Navigation card changed since it was loaded; refresh before saving", 409, {"current_updated_at": int(row["updated_at"])})
+                raise NavigationError("card_conflict", "读取之后导航卡片被改过了，请刷新后再保存。", 409, {"current_updated_at": int(row["updated_at"])})
             values[-2] = max(int(values[-2]), int(row["updated_at"]) + 1)
             try:
                 conn.execute(f"UPDATE navigation_cards SET {','.join(assignments)} WHERE card_id=?", values)
                 conn.commit()
             except sqlite3.IntegrityError as exc:
-                raise NavigationError("card_conflict", "Navigation card conflicts with an existing record", 409) from exc
+                raise NavigationError("card_conflict", "导航卡片和已有的记录冲突。", 409) from exc
         return self.get_card(card_id)
 
     def delete_card(self, card_id: str) -> dict[str, Any]:
@@ -558,5 +558,5 @@ class NavigationStore:
             cursor = conn.execute("DELETE FROM navigation_cards WHERE card_id=?", (card_id,))
             conn.commit()
             if cursor.rowcount == 0:
-                raise NavigationError("card_not_found", "Navigation card was not found", 404)
+                raise NavigationError("card_not_found", "没有找到这张导航卡片。", 404)
         return {"deleted": True, "card_id": card_id}

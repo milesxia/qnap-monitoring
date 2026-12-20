@@ -11,7 +11,7 @@ from .store import RemoteNodeError
 
 def canonical_body(raw: bytes) -> bytes:
     if len(raw) > 1_000_000:
-        raise RemoteNodeError("agent_request_too_large", "Agent request exceeded the 1 MiB limit", 413)
+        raise RemoteNodeError("agent_request_too_large", "Agent 请求超过 1 MiB 的上限。", 413)
     return raw
 
 
@@ -82,12 +82,12 @@ def validate_job(job_type: str, payload: dict) -> dict:
         "compose.list", "compose.action",
     }
     if job_type not in allowed:
-        raise RemoteNodeError("agent_job_type_unsupported", "The requested Agent operation is not supported", 422)
+        raise RemoteNodeError("agent_job_type_unsupported", "不支持请求的 Agent 操作。", 422)
     data = payload if isinstance(payload, dict) else {}
     if job_type == "docker.inspect" or job_type == "docker.logs":
         identifier = str(data.get("container") or "")
         if not identifier or len(identifier) > 128 or not __import__("re").fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", identifier):
-            raise RemoteNodeError("agent_container_invalid", "The container identifier is invalid", 422)
+            raise RemoteNodeError("agent_container_invalid", "容器标识不正确。", 422)
         data = {"container": identifier}
         if job_type == "docker.logs":
             try:
@@ -99,16 +99,16 @@ def validate_job(job_type: str, payload: dict) -> dict:
         action = str(data.get("action") or "")
         identifier = str(data.get("container") or "")
         if action not in {"start", "stop", "restart", "pause", "unpause"}:
-            raise RemoteNodeError("agent_action_invalid", "The Docker action is not allowed", 422)
+            raise RemoteNodeError("agent_action_invalid", "不允许这个 Docker 操作。", 422)
         if not identifier or not __import__("re").fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", identifier):
-            raise RemoteNodeError("agent_container_invalid", "The container identifier is invalid", 422)
+            raise RemoteNodeError("agent_container_invalid", "容器标识不正确。", 422)
         data = {"action": action, "container": identifier}
     elif job_type == "compose.action":
         action = str(data.get("action") or "")
         compose_file = str(data.get("compose_file") or "")
         if action not in {"up", "down", "restart", "pull"}:
-            raise RemoteNodeError("agent_compose_action_invalid", "The Compose action is not allowed", 422)
+            raise RemoteNodeError("agent_compose_action_invalid", "不允许这个 Compose 操作。", 422)
         if not compose_file.startswith("/") or ".." in compose_file.split("/") or "\\" in compose_file:
-            raise RemoteNodeError("agent_compose_path_invalid", "The Compose file path is invalid", 422)
+            raise RemoteNodeError("agent_compose_path_invalid", "Compose 文件路径不正确。", 422)
         data = {"action": action, "compose_file": compose_file}
     return data

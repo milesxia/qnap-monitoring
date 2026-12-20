@@ -89,9 +89,9 @@ class BackupInput(BaseModel):
 def center_for(request: Request, *, imports: bool = False):
     center = getattr(request.app.state, "security_center", None)
     if center is None:
-        raise SecurityError("security_unavailable", "The security storage is unavailable", 503)
+        raise SecurityError("security_unavailable", "安全存储不可用。", 503)
     if imports and center.imports is None:
-        raise SecurityError("import_bridge_unavailable", "The navigation import bridge is unavailable", 503)
+        raise SecurityError("import_bridge_unavailable", "导航导入功能不可用。", 503)
     return center
 
 
@@ -99,7 +99,7 @@ def actor_for(user) -> str:
     try:
         return actor_for_user(user)
     except (ValueError, TypeError, AttributeError):
-        raise SecurityError("account_identity_unavailable", "A persistent account identity is required", 503) from None
+        raise SecurityError("account_identity_unavailable", "需要一个固定的账号身份。", 503) from None
 
 
 @router.get("/capabilities")
@@ -131,20 +131,20 @@ async def upload_file(batch_id: UUID, request: Request,
     center = center_for(request, imports=True)
     actor = actor_for(user)
     if filename in {".", ".."}:
-        raise SecurityError("invalid_filename", "Use a plain file basename", 422)
+        raise SecurityError("invalid_filename", "只能使用文件名，不能带路径。", 422)
     content_length = request.headers.get("content-length")
     if content_length is not None:
         try:
             declared_size = int(content_length)
         except ValueError:
-            raise SecurityError("invalid_content_length", "The upload size header is invalid", 400) from None
+            raise SecurityError("invalid_content_length", "上传大小的请求头不正确。", 400) from None
         if declared_size < 0:
-            raise SecurityError("invalid_content_length", "The upload size header is invalid", 400)
+            raise SecurityError("invalid_content_length", "上传大小的请求头不正确。", 400)
         if declared_size > MAX_UPLOAD:
-            raise SecurityError("upload_too_large", "Each uploaded file is limited to 20 MiB", 413)
+            raise SecurityError("upload_too_large", "每个上传的文件最大 20 MiB。", 413)
     encoding = request.headers.get("content-encoding", "identity").lower()
     if encoding != "identity":
-        raise SecurityError("content_encoding_unsupported", "Upload the original file bytes without HTTP content encoding", 415)
+        raise SecurityError("content_encoding_unsupported", "请上传原始文件，不要使用 HTTP 内容压缩。", 415)
     async with center.upload_slots:
         # Ownership is checked before receiving the body and checked again by
         # the import manager when it mutates this batch.
@@ -152,7 +152,7 @@ async def upload_file(batch_id: UUID, request: Request,
         raw = bytearray()
         async for chunk in request.stream():
             if len(raw) + len(chunk) > MAX_UPLOAD:
-                raise SecurityError("upload_too_large", "Each uploaded file is limited to 20 MiB", 413)
+                raise SecurityError("upload_too_large", "每个上传的文件最大 20 MiB。", 413)
             raw.extend(chunk)
         return await asyncio.to_thread(center.imports.stage, str(batch_id), actor, filename, bytes(raw))
 
@@ -241,13 +241,13 @@ async def download_backup(body: BackupInput, request: Request, user=Depends(requ
     db = request.app.state.app_db
     # The archive carries every account, credential and encryption key.
     if not db.session_elevated_until(request.cookies.get(COOKIE_NAME)):
-        raise SecurityError("step_up_required", "Re-enter your password before downloading a backup", 403)
+        raise SecurityError("step_up_required", "下载备份前请再输入一次密码。", 403)
     lock = getattr(request.app.state, "backup_lock", None)
     if lock is None:
         lock = asyncio.Lock()
         request.app.state.backup_lock = lock
     if lock.locked():
-        raise SecurityError("backup_busy", "Another backup is being created; try again when it finishes", 409)
+        raise SecurityError("backup_busy", "正在生成另一份备份，请等它完成后再试。", 409)
     async with lock:
         encrypted, summary = await asyncio.to_thread(backup_online, center.data_dir, body.password,
                                                      include_metrics=body.include_metrics)
@@ -297,7 +297,7 @@ async def upload_restore_archive(request: Request, user=Depends(require_role("ad
     raw = bytearray()
     async for chunk in request.stream():
         if len(raw) + len(chunk) > MAX_ARCHIVE_BYTES:
-            raise SecurityError("upload_too_large", "The backup is larger than the restore limit", 413)
+            raise SecurityError("upload_too_large", "这份备份超过了恢复的大小上限。", 413)
         raw.extend(chunk)
     try:
         return await asyncio.to_thread(online_restore.store, center.data_dir, bytes(raw))
@@ -327,9 +327,9 @@ async def apply_restore(body: RestoreApplyInput, request: Request, user=Depends(
     from app.services.security_center import online_restore
     db = request.app.state.app_db
     if not body.confirm:
-        raise SecurityError("restore_confirmation_required", "Confirm the restore", 400)
+        raise SecurityError("restore_confirmation_required", "请确认恢复。", 400)
     if not db.session_elevated_until(request.cookies.get(COOKIE_NAME)):
-        raise SecurityError("step_up_required", "Re-enter your password before restoring a backup", 403)
+        raise SecurityError("step_up_required", "恢复备份前请再输入一次密码。", 403)
     try:
         await asyncio.to_thread(online_restore.schedule, center_for(request).data_dir, body.password, body.sha256)
     except BackupError as exc:

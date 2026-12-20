@@ -22,9 +22,9 @@ class DockerImageOperations:
 
     def _require_mutations(self) -> None:
         if not self.engine.enabled:
-            raise DockerEngineError("docker_engine_disabled", "Docker Engine integration is disabled")
+            raise DockerEngineError("docker_engine_disabled", "Docker 集成未启用。")
         if not self.engine.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker image operations are disabled")
+            raise DockerEngineError("docker_mutations_disabled", "Docker 镜像操作已关闭。")
 
     async def _pull_handler(self, request: dict[str, Any], progress):
         self._require_mutations()

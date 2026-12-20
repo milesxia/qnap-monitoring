@@ -24,7 +24,7 @@ class Adapter:
         raise NotImplementedError
 
     def action(self, instance: dict[str, Any], action: str, payload: dict[str, Any]) -> dict[str, Any]:
-        raise IntegrationError("action_not_supported", "This integration does not expose the requested operation", 400)
+        raise IntegrationError("action_not_supported", "这个集成不支持请求的操作。", 400)
 
     @staticmethod
     def base(instance: dict[str, Any]) -> str:
@@ -58,7 +58,7 @@ class HealthAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         base = self.base(instance)
         if not base:
-            raise IntegrationError("base_url_required", "A service URL is required", 422)
+            raise IntegrationError("base_url_required", "需要填写服务地址。", 422)
         settings = self.settings(instance)
         path = str(settings.get("health_path") or "/")
         headers: dict[str, str] = {}
@@ -89,7 +89,7 @@ class QnapLocalAdapter(Adapter):
 
     def collect_from_summary(self, summary: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(summary, dict):
-            raise IntegrationError("qnap_metrics_unavailable", "Local QNAP metrics are unavailable")
+            raise IntegrationError("qnap_metrics_unavailable", "本机 QNAP 的监控数据不可用。")
         hardware = summary.get("hardware") if isinstance(summary.get("hardware"), dict) else {}
         system = summary.get("system") if isinstance(summary.get("system"), dict) else {}
         storage = summary.get("storage") if isinstance(summary.get("storage"), dict) else {}
@@ -128,7 +128,7 @@ class QnapQtsApiAdapter(Adapter):
         username = str(creds.get("username", ""))
         password = str(creds.get("password", ""))
         if not username or not password:
-            raise IntegrationError("credentials_required", "QNAP username and password are required", 422)
+            raise IntegrationError("credentials_required", "需要 QNAP 用户名和密码。", 422)
         # QNAP's published QTS Authentication API specifies authLogin.cgi query parameters.
         # The request is HTTPS-only and remme=0 avoids retaining a qtoken.
         query = urllib.parse.urlencode({
@@ -142,9 +142,9 @@ class QnapQtsApiAdapter(Adapter):
         passed = root.findtext(".//authPassed")
         sid = root.findtext(".//authSid")
         if root.findtext(".//need_2sv") == "1":
-            raise IntegrationError("qnap_2sv_required", "QNAP account requires two-step verification; use a dedicated API account or SNMP integration", 401)
+            raise IntegrationError("qnap_2sv_required", "这个 QNAP 账号开启了两步验证，请用专门的 API 账号，或改用 SNMP 集成。", 401)
         if passed not in {"1", "true", "True"} or not sid:
-            raise IntegrationError("qnap_authentication_failed", "QNAP rejected the API credentials", 401)
+            raise IntegrationError("qnap_authentication_failed", "QNAP 拒绝了这组账号密码。", 401)
         return sid.strip()
 
     def _session(self, instance: dict[str, Any]) -> str:
@@ -171,7 +171,7 @@ class QnapQtsApiAdapter(Adapter):
         settings = request_json(base, "/cgi-bin/filemanager/utilRequest.cgi", query={"sid": sid, "func": "get_sys_setting"},
                                 timeout=self.timeout(instance), verify_tls=self.tls(instance))
         if not isinstance(settings, dict) or ("status" in settings and str(settings.get("status")) != "1"):
-            raise IntegrationError("qnap_invalid_system_response", "QNAP returned an unexpected system-settings response")
+            raise IntegrationError("qnap_invalid_system_response", "QNAP 返回的系统设置格式不对。")
         result["system_settings"] = safe_json(settings)
         result["qts_api_sys_version"] = settings.get("sys_version")
         result["qsync_version"] = settings.get("qsync_version")
@@ -190,7 +190,7 @@ class QnapQtsApiAdapter(Adapter):
         if not isinstance(names, list):
             names = []
         if len(names) > 50:
-            raise IntegrationError("too_many_shared_folders", "At most 50 shared folders can be queried", 422)
+            raise IntegrationError("too_many_shared_folders", "最多查询 50 个共享文件夹。", 422)
         for name in names:
             share_name = str(name).strip()[:128]
             if not share_name:
@@ -200,7 +200,7 @@ class QnapQtsApiAdapter(Adapter):
                                 timeout=self.timeout(instance), verify_tls=self.tls(instance))
             rows = data.get("datas", []) if isinstance(data, dict) else []
             if isinstance(data, dict) and "status" in data and str(data.get("status")) != "1":
-                raise IntegrationError("qnap_storage_query_failed", "QNAP could not return shared-folder storage information")
+                raise IntegrationError("qnap_storage_query_failed", "QNAP 没有返回共享文件夹的存储信息。")
             for row in rows[:20] if isinstance(rows, list) else []:
                 if isinstance(row, dict):
                     result["shared_folders"].append(safe_json(row))
@@ -218,7 +218,7 @@ class QnapSnmpAdapter(Adapter):
         parsed_target = urllib.parse.urlsplit(self.base(instance))
         host = parsed_target.hostname or settings.get("host")
         if not host or not re.fullmatch(r"[A-Za-z0-9_.:%-]{1,253}", str(host)) or str(host).startswith("-"):
-            raise IntegrationError("snmp_host_required", "A valid SNMP host is required", 422)
+            raise IntegrationError("snmp_host_required", "需要有效的 SNMP 主机。", 422)
         port = parsed_target.port or 161
         target = f"udp6:[{host}]:{port}" if ":" in str(host) else f"udp:{host}:{port}"
         version = str(creds.get("snmp_version", "3"))
@@ -226,22 +226,22 @@ class QnapSnmpAdapter(Adapter):
         def conf_quote(value: Any) -> str:
             text = str(value)
             if "\n" in text or "\r" in text or "\x00" in text:
-                raise IntegrationError("invalid_snmp_credentials", "SNMP credentials contain invalid characters", 422)
+                raise IntegrationError("invalid_snmp_credentials", "SNMP 凭据里有不支持的字符。", 422)
             return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
         if version == "3":
             username = str(creds.get("username", ""))
             if not username or len(username) > 128 or any(ch.isspace() for ch in username):
-                raise IntegrationError("snmp_username_required", "SNMPv3 username must be a non-empty value without whitespace", 422)
+                raise IntegrationError("snmp_username_required", "SNMPv3 用户名不能为空，也不能有空格。", 422)
             if creds.get("privacy_password") and not creds.get("auth_password"):
-                raise IntegrationError("snmp_auth_required_for_privacy", "SNMPv3 privacy requires authentication", 422)
+                raise IntegrationError("snmp_auth_required_for_privacy", "SNMPv3 加密需要先开启认证。", 422)
             level = "authPriv" if creds.get("privacy_password") else ("authNoPriv" if creds.get("auth_password") else "noAuthNoPriv")
             auth_protocol = str(creds.get("auth_protocol", "SHA")).upper()
             privacy_protocol = str(creds.get("privacy_protocol", "AES")).upper()
             if level in {"authPriv", "authNoPriv"} and auth_protocol not in {"MD5", "SHA"}:
-                raise IntegrationError("unsupported_snmp_auth_protocol", "SNMPv3 auth protocol must be MD5 or SHA", 422)
+                raise IntegrationError("unsupported_snmp_auth_protocol", "SNMPv3 认证协议只能是 MD5 或 SHA。", 422)
             if level == "authPriv" and privacy_protocol not in {"DES", "AES"}:
-                raise IntegrationError("unsupported_snmp_privacy_protocol", "SNMPv3 privacy protocol must be DES or AES", 422)
+                raise IntegrationError("unsupported_snmp_privacy_protocol", "SNMPv3 加密协议只能是 DES 或 AES。", 422)
             config_lines += ["defVersion 3", f"defSecurityName {conf_quote(username)}", f"defSecurityLevel {level}"]
             if level in {"authPriv", "authNoPriv"}:
                 config_lines += [f"defAuthType {auth_protocol}", f"defAuthPassphrase {conf_quote(creds.get('auth_password', ''))}"]
@@ -250,10 +250,10 @@ class QnapSnmpAdapter(Adapter):
         elif version == "2c":
             community = str(creds.get("community", ""))
             if not community or len(community) > 256 or "\n" in community or "\r" in community:
-                raise IntegrationError("snmp_community_required", "SNMPv2c community is required", 422)
+                raise IntegrationError("snmp_community_required", "需要填写 SNMPv2c 团体名。", 422)
             config_lines += ["defVersion 2c", f"defCommunity {conf_quote(community)}"]
         else:
-            raise IntegrationError("unsupported_snmp_version", "Only SNMPv3 and SNMPv2c are supported", 422)
+            raise IntegrationError("unsupported_snmp_version", "只支持 SNMPv3 和 SNMPv2c。", 422)
         with tempfile.TemporaryDirectory(prefix="qnap-snmp-") as directory:
             config_path = Path(directory) / "snmp.conf"
             config_path.write_text("\n".join(config_lines) + "\n", encoding="utf-8")
@@ -266,11 +266,11 @@ class QnapSnmpAdapter(Adapter):
                 completed = subprocess.run(command, capture_output=True, text=True, timeout=self.timeout(instance) + 3,
                                            check=False, env=env)
             except FileNotFoundError as exc:
-                raise IntegrationError("snmp_client_unavailable", "Net-SNMP client is unavailable in this image") from exc
+                raise IntegrationError("snmp_client_unavailable", "镜像里没有 Net-SNMP 客户端。") from exc
             except subprocess.TimeoutExpired as exc:
-                raise IntegrationError("snmp_timeout", "SNMP request timed out") from exc
+                raise IntegrationError("snmp_timeout", "SNMP 请求超时。") from exc
             if completed.returncode != 0:
-                raise IntegrationError("snmp_request_failed", "SNMP request failed; check host, version and credentials")
+                raise IntegrationError("snmp_request_failed", "SNMP 请求失败，请检查主机、版本和凭据。")
             return completed.stdout[:512_000]
 
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
@@ -322,7 +322,7 @@ class EmbyAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "Emby API key is required", 422)
+            raise IntegrationError("api_key_required", "需要 Emby API 密钥。", 422)
         headers = {"X-Emby-Token": key}
         base = self.base(instance)
         info = request_json(base, "/System/Info", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
@@ -346,7 +346,7 @@ class JellyfinAdapter(EmbyAdapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "Jellyfin API key is required", 422)
+            raise IntegrationError("api_key_required", "需要 Jellyfin API 密钥。", 422)
         headers = {"X-Emby-Token": key}
         base = self.base(instance)
         info = request_json(base, "/System/Info/Public", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
@@ -369,7 +369,7 @@ class AudiobookshelfAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         token = str(self.creds(instance).get("token", ""))
         if not token:
-            raise IntegrationError("token_required", "Audiobookshelf API key is required", 422)
+            raise IntegrationError("token_required", "需要 Audiobookshelf API 密钥。", 422)
         headers = {"Authorization": "Bearer " + token}
         base = self.base(instance)
         ping = request_json(base, "/ping", timeout=self.timeout(instance), verify_tls=self.tls(instance))
@@ -387,7 +387,7 @@ class PlexAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         token = str(self.creds(instance).get("token", ""))
         if not token:
-            raise IntegrationError("token_required", "Plex token is required", 422)
+            raise IntegrationError("token_required", "需要 Plex 令牌。", 422)
         headers = {"Accept": "application/xml", "X-Plex-Token": token}
         base = self.base(instance)
         identity = parse_xml(request_text(base, "/identity", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance)))
@@ -419,11 +419,11 @@ class QBittorrentAdapter(Adapter):
     def _login(self, instance: dict[str, Any]) -> str:
         creds = self.creds(instance)
         if not creds.get("username") or not creds.get("password"):
-            raise IntegrationError("credentials_required", "qBittorrent WebUI username and password are required", 422)
+            raise IntegrationError("credentials_required", "需要 qBittorrent 网页界面的用户名和密码。", 422)
         _, headers = self._call(instance, "/api/v2/auth/login", "POST", {"username": creds["username"], "password": creds["password"]})
         cookie = headers.get("Set-Cookie") or headers.get("set-cookie")
         if not cookie:
-            raise IntegrationError("authentication_failed", "qBittorrent did not issue a session cookie", 401)
+            raise IntegrationError("authentication_failed", "qBittorrent 没有返回登录会话。", 401)
         return cookie.split(";", 1)[0]
 
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
@@ -435,7 +435,7 @@ class QBittorrentAdapter(Adapter):
             transfer = json.loads(transfer_raw or "{}")
             torrents = json.loads(torrents_raw or "[]")
         except json.JSONDecodeError as exc:
-            raise IntegrationError("invalid_upstream_json", "qBittorrent returned invalid JSON") from exc
+            raise IntegrationError("invalid_upstream_json", "qBittorrent 返回的 JSON 不正确。") from exc
         torrents = torrents if isinstance(torrents, list) else []
         return {"health": "ok", "version": version.strip(), "download_speed": transfer.get("dl_info_speed", 0),
                 "upload_speed": transfer.get("up_info_speed", 0), "connection_status": transfer.get("connection_status"),
@@ -453,12 +453,12 @@ class QBittorrentAdapter(Adapter):
             return super().action(instance, action, payload)
         hashes = payload.get("hashes")
         if not isinstance(hashes, list) or not hashes or len(hashes) > 50:
-            raise IntegrationError("invalid_hashes", "Provide 1 to 50 torrent hashes", 422)
+            raise IntegrationError("invalid_hashes", "请提供 1 到 50 个种子哈希。", 422)
         clean = []
         for value in hashes:
             item = str(value).lower()
             if not re.fullmatch(r"[a-f0-9]{40,64}", item):
-                raise IntegrationError("invalid_hash", "Torrent hash format is invalid", 422)
+                raise IntegrationError("invalid_hash", "种子哈希的格式不正确。", 422)
             clean.append(item)
         cookie = self._login(instance)
         form = {"hashes": "|".join(clean)}
@@ -495,16 +495,16 @@ class TransmissionAdapter(Adapter):
             if status == 409:
                 session_id = response_headers.get("X-Transmission-Session-Id") or response_headers.get("x-transmission-session-id")
                 if not session_id:
-                    raise IntegrationError("transmission_session_failed", "Transmission did not provide a session identifier")
+                    raise IntegrationError("transmission_session_failed", "Transmission 没有返回会话标识。")
                 continue
             try:
                 response = json.loads(raw.decode() or "{}")
             except json.JSONDecodeError as exc:
-                raise IntegrationError("invalid_upstream_json", "Transmission returned invalid JSON") from exc
+                raise IntegrationError("invalid_upstream_json", "Transmission 返回的 JSON 不正确。") from exc
             if response.get("result") != "success":
-                raise IntegrationError("transmission_rpc_error", "Transmission RPC returned an error")
+                raise IntegrationError("transmission_rpc_error", "Transmission RPC 返回了错误。")
             return response.get("arguments", {})
-        raise IntegrationError("transmission_session_failed", "Transmission RPC session negotiation failed")
+        raise IntegrationError("transmission_session_failed", "Transmission RPC 会话协商失败。")
 
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         stats = self._rpc(instance, "session-stats")
@@ -519,7 +519,7 @@ class TransmissionAdapter(Adapter):
             return super().action(instance, action, payload)
         ids = payload.get("ids")
         if not isinstance(ids, list) or not ids or len(ids) > 50 or any(not isinstance(x, int) or isinstance(x, bool) or x < 1 for x in ids):
-            raise IntegrationError("invalid_torrent_ids", "Provide 1 to 50 positive torrent IDs", 422)
+            raise IntegrationError("invalid_torrent_ids", "请提供 1 到 50 个正整数种子 ID。", 422)
         arguments: dict[str, Any] = {"ids": ids}
         if action == "delete":
             arguments["delete-local-data"] = payload.get("delete_files") is True
@@ -541,7 +541,7 @@ class MoviePilotV3Adapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "MoviePilot V3 API Key is required", 422)
+            raise IntegrationError("api_key_required", "需要 MoviePilot V3 的 API 密钥。", 422)
         headers = {"X-API-KEY": key}
         base = self.base(instance)
         ping_raw = request_text(base, "/api/v1/system/ping", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance), max_bytes=64_000)
@@ -569,7 +569,7 @@ class ServarrAdapter(Adapter):
         provider = instance["provider_id"]
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "Servarr API key is required", 422)
+            raise IntegrationError("api_key_required", "需要 Servarr API 密钥。", 422)
         version = "v1" if provider in {"prowlarr", "lidarr", "readarr"} else "v3"
         headers = {"X-Api-Key": key}
         base = self.base(instance)
@@ -607,7 +607,7 @@ class ImmichAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "Immich API key is required", 422)
+            raise IntegrationError("api_key_required", "需要 Immich API 密钥。", 422)
         headers = {"x-api-key": key}
         base = self.base(instance)
         info = request_json(base, "/api/server-info", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
@@ -621,7 +621,7 @@ class SyncthingAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "Syncthing API key is required", 422)
+            raise IntegrationError("api_key_required", "需要 Syncthing API 密钥。", 422)
         headers = {"X-API-Key": key}
         base = self.base(instance)
         status = request_json(base, "/rest/system/status", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
@@ -639,7 +639,7 @@ class NextcloudAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         creds = self.creds(instance)
         if not creds.get("username") or not creds.get("password"):
-            raise IntegrationError("credentials_required", "Nextcloud username and app password are required", 422)
+            raise IntegrationError("credentials_required", "需要 Nextcloud 用户名和应用密码。", 422)
         headers = {"Authorization": basic_auth(str(creds["username"]), str(creds["password"])), "OCS-APIRequest": "true", "Accept": "application/json"}
         info = request_json(self.base(instance), "/ocs/v2.php/apps/serverinfo/api/v1/info?format=json", headers=headers,
                             timeout=self.timeout(instance), verify_tls=self.tls(instance))
@@ -671,7 +671,7 @@ class HomeAssistantAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         token = str(self.creds(instance).get("token", ""))
         if not token:
-            raise IntegrationError("token_required", "Home Assistant long-lived access token is required", 422)
+            raise IntegrationError("token_required", "需要 Home Assistant 长期访问令牌。", 422)
         headers = {"Authorization": "Bearer " + token}
         base = self.base(instance)
         version = request_json(base, "/api/", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
@@ -746,7 +746,7 @@ class N8nAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "n8n API key is required", 422)
+            raise IntegrationError("api_key_required", "需要 n8n API 密钥。", 422)
         headers = {"X-N8N-API-KEY": key}
         data = request_json(self.base(instance), "/api/v1/workflows?limit=100", headers=headers,
                             timeout=self.timeout(instance), verify_tls=self.tls(instance))
@@ -761,13 +761,13 @@ class NzbgetAdapter(Adapter):
     def _rpc(self, instance: dict[str, Any], method: str, params: list[Any] | None = None) -> Any:
         creds = self.creds(instance)
         if not creds.get("username") or not creds.get("password"):
-            raise IntegrationError("credentials_required", "NZBGet RPC username and password are required", 422)
+            raise IntegrationError("credentials_required", "需要 NZBGet RPC 用户名和密码。", 422)
         headers = {"Authorization": basic_auth(str(creds["username"]), str(creds["password"]))}
         response = request_json(self.base(instance), "/jsonrpc", method="POST", headers=headers,
                                 data={"method": method, "params": params or [], "id": "qnap-monitoring"},
                                 timeout=self.timeout(instance), verify_tls=self.tls(instance))
         if not isinstance(response, dict) or response.get("error"):
-            raise IntegrationError("nzbget_rpc_error", "NZBGet JSON-RPC returned an error")
+            raise IntegrationError("nzbget_rpc_error", "NZBGet JSON-RPC 返回了错误。")
         return response.get("result")
 
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
@@ -787,7 +787,7 @@ class PaperlessAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         token = str(self.creds(instance).get("token", ""))
         if not token:
-            raise IntegrationError("token_required", "Paperless-ngx API token is required", 422)
+            raise IntegrationError("token_required", "需要 Paperless-ngx API 令牌。", 422)
         headers = {"Authorization": "Token " + token}
         base = self.base(instance)
         documents = request_json(base, "/api/documents/?page_size=1", headers=headers,
@@ -802,7 +802,7 @@ class SABnzbdAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "SABnzbd API key is required", 422)
+            raise IntegrationError("api_key_required", "需要 SABnzbd API 密钥。", 422)
         queue = request_json(self.base(instance), "/api", query={"mode": "queue", "output": "json", "apikey": key},
                              timeout=self.timeout(instance), verify_tls=self.tls(instance))
         data = (queue.get("queue") or {}) if isinstance(queue, dict) else {}
@@ -818,7 +818,7 @@ class JellyseerrAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "Jellyseerr/Overseerr API key is required", 422)
+            raise IntegrationError("api_key_required", "需要 Jellyseerr/Overseerr API 密钥。", 422)
         headers = {"X-Api-Key": key}
         base = self.base(instance)
         status = request_json(base, "/api/v1/status", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
@@ -918,7 +918,7 @@ def protobuf_fields(raw: bytes) -> dict[int, list[Any]]:
             shift += 7
             if shift > 63:
                 break
-        raise IntegrationError("invalid_upstream_protobuf", "Upstream returned an invalid protobuf message")
+        raise IntegrationError("invalid_upstream_protobuf", "服务返回的 protobuf 消息不正确。")
 
     while position < len(raw):
         key = varint()
@@ -934,7 +934,7 @@ def protobuf_fields(raw: bytes) -> dict[int, list[Any]]:
         elif wire == 5:
             value, position = int.from_bytes(raw[position:position + 4], "little"), position + 4
         else:
-            raise IntegrationError("invalid_upstream_protobuf", "Upstream returned an invalid protobuf message")
+            raise IntegrationError("invalid_upstream_protobuf", "服务返回的 protobuf 消息不正确。")
         fields.setdefault(number, []).append(value)
     return fields
 
@@ -948,7 +948,7 @@ class CloudDrive2Adapter(Adapter):
     def _call(self, instance: dict[str, Any], method: str) -> dict[int, list[Any]]:
         token = str(self.creds(instance).get("token", "") or self.creds(instance).get("api_key", ""))
         if not token:
-            raise IntegrationError("token_required", "A CloudDrive2 API token is required", 422)
+            raise IntegrationError("token_required", "需要 CloudDrive2 API 令牌。", 422)
         headers = {"Content-Type": "application/grpc-web+proto", "Accept": "application/grpc-web+proto",
                    "X-Grpc-Web": "1", "Authorization": "Bearer " + token}
         status, response_headers, raw = request_bytes(self.base(instance) + self.SERVICE + method, method="POST", headers=headers,
@@ -957,9 +957,9 @@ class CloudDrive2Adapter(Adapter):
         data, trailers = grpc_web_unframe(raw)
         grpc_status = trailers.get("grpc-status") or {key.lower(): value for key, value in response_headers.items()}.get("grpc-status", "0")
         if grpc_status == "16":
-            raise IntegrationError("authentication_failed", "CloudDrive2 did not accept the API token", 401)
+            raise IntegrationError("authentication_failed", "CloudDrive2 不接受这个 API 令牌。", 401)
         if grpc_status not in ("0", ""):
-            raise IntegrationError("upstream_rpc_error", "CloudDrive2 returned an error")
+            raise IntegrationError("upstream_rpc_error", "CloudDrive2 返回了错误。")
         return protobuf_fields(data)
 
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
@@ -990,7 +990,7 @@ class NezhaAdapter(Adapter):
                                 timeout=self.timeout(instance), verify_tls=self.tls(instance))
             token = ((data or {}).get("data") or {}).get("token") if isinstance(data, dict) else None
             if not token:
-                raise IntegrationError("authentication_failed", "Nezha rejected the user name or password", 401)
+                raise IntegrationError("authentication_failed", "哪吒拒绝了这组用户名和密码。", 401)
             return str(token)
         return None
 
@@ -1008,14 +1008,14 @@ class NezhaAdapter(Adapter):
         api = "v1"
         token = self._v1_token(instance)
         if not token:
-            raise IntegrationError("credentials_required", "A Nezha token, or a user name and password, is required", 422)
+            raise IntegrationError("credentials_required", "需要哪吒令牌，或者用户名和密码。", 422)
         try:
             data = request_json(base, "/api/v1/server", headers={"Authorization": "Bearer " + token}, timeout=timeout, verify_tls=tls)
             items = (data or {}).get("data") if isinstance(data, dict) else None
             if isinstance(items, dict):
                 items = items.get("value")
             if not isinstance(data, dict) or data.get("success") is False or not isinstance(items, list):
-                raise IntegrationError("upstream_http_error", "Not the V1 API")
+                raise IntegrationError("upstream_http_error", "不是 V1 接口。")
             now = time.time()
             for item in items[:300]:
                 if not isinstance(item, dict):
@@ -1034,7 +1034,7 @@ class NezhaAdapter(Adapter):
             api = "v0"
             data = request_json(base, "/api/v1/server/details", headers={"Authorization": token}, timeout=timeout, verify_tls=tls)
             if not isinstance(data, dict) or data.get("code") not in (0, None) or not isinstance(data.get("result"), list):
-                raise IntegrationError("authentication_failed", "Nezha did not accept the token", 401)
+                raise IntegrationError("authentication_failed", "哪吒不接受这个令牌。", 401)
             now = time.time()
             for item in data["result"][:300]:
                 if not isinstance(item, dict):
@@ -1086,7 +1086,7 @@ class OpenListAdapter(Adapter):
                                 timeout=self.timeout(instance), verify_tls=self.tls(instance))
             token = ((data or {}).get("data") or {}).get("token") if isinstance(data, dict) and data.get("code") == 200 else None
             if not token:
-                raise IntegrationError("authentication_failed", "OpenList rejected the user name or password", 401)
+                raise IntegrationError("authentication_failed", "OpenList 拒绝了这组用户名和密码。", 401)
             return str(token)
         return None
 
@@ -1102,7 +1102,7 @@ class OpenListAdapter(Adapter):
         data = request_json(base, "/api/admin/storage/list", headers={"Authorization": token}, timeout=timeout, verify_tls=tls,
                             query={"page": 1, "per_page": 500})
         if not isinstance(data, dict) or data.get("code") != 200:
-            raise IntegrationError("authentication_failed", "OpenList did not accept the token (an admin token is needed)", 401)
+            raise IntegrationError("authentication_failed", "OpenList 不接受这个令牌（需要管理员令牌）。", 401)
         content = ((data.get("data") or {}).get("content") or []) if isinstance(data.get("data"), dict) else []
         storages = [{"mount_path": item.get("mount_path"), "driver": item.get("driver"), "status": item.get("status"),
                      "disabled": bool(item.get("disabled"))} for item in content[:500] if isinstance(item, dict)]
@@ -1129,12 +1129,12 @@ class SynologyDsmAdapter(Adapter):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         creds = self.creds(instance)
         if not creds.get("username") or not creds.get("password"):
-            raise IntegrationError("credentials_required", "A DSM user name and password are required", 422)
+            raise IntegrationError("credentials_required", "需要 DSM 用户名和密码。", 422)
         login = self._get(instance, {"api": "SYNO.API.Auth", "version": 6, "method": "login", "account": creds["username"],
                                      "passwd": creds["password"], "session": "QNAPMonitoring", "format": "sid"})
         sid = login.get("sid")
         if not sid:
-            raise IntegrationError("authentication_failed", "DSM did not return a session", 401)
+            raise IntegrationError("authentication_failed", "DSM 没有返回登录会话。", 401)
         try:
             info = self._get(instance, {"api": "SYNO.Core.System", "version": 1, "method": "info", "_sid": sid})
             usage = self._get(instance, {"api": "SYNO.Core.System.Utilization", "version": 1, "method": "get", "_sid": sid})

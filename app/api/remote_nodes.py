@@ -21,7 +21,7 @@ router = APIRouter(tags=["remote-nodes"])
 def manager(request: Request) -> RemoteNodeManager:
     value = getattr(request.app.state, "remote_node_manager", None)
     if value is None:
-        raise HTTPException(status_code=503, detail={"code": "remote_nodes_not_ready", "message": "Remote node service is not ready"})
+        raise HTTPException(status_code=503, detail={"code": "remote_nodes_not_ready", "message": "远程节点服务还没有就绪。"})
     return value
 
 
@@ -316,7 +316,7 @@ async def file_upload(node_id: str, request: Request, user=Depends(require_role(
     try:
         raw = await request.body()
         if len(raw) > 28 * 1024 * 1024:
-            raise RemoteNodeError("remote_upload_too_large", "The upload request exceeds 28 MiB", 413)
+            raise RemoteNodeError("remote_upload_too_large", "上传内容超过 28 MiB。", 413)
         data = json.loads(raw.decode("utf-8"))
         path = str(data.get("path") or "")
         content = base64.b64decode(str(data.get("content_base64") or ""), validate=True)
@@ -327,7 +327,7 @@ async def file_upload(node_id: str, request: Request, user=Depends(require_role(
         _audit(mgr, user, "ssh.file.upload", node_id, "failed", {"error_code": exc.code})
         _raise(exc)
     except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
-        raise HTTPException(status_code=400, detail={"code": "invalid_upload_payload", "message": "The upload payload is invalid"}) from None
+        raise HTTPException(status_code=400, detail={"code": "invalid_upload_payload", "message": "上传的内容不正确。"}) from None
 
 
 @router.post("/api/nodes/{node_id}/ssh/diagnose")
@@ -398,11 +398,11 @@ async def _agent_body(request: Request, node_id: str | None = None):
     mgr = manager(request)
     raw = await request.body()
     if len(raw) > 1_000_000:
-        raise HTTPException(status_code=413, detail={"code": "agent_request_too_large", "message": "Agent request exceeded 1 MiB"})
+        raise HTTPException(status_code=413, detail={"code": "agent_request_too_large", "message": "Agent 的请求超过 1 MiB。"})
     try:
         payload = json.loads(raw.decode("utf-8")) if raw else {}
     except (UnicodeDecodeError, json.JSONDecodeError):
-        raise HTTPException(status_code=400, detail={"code": "invalid_agent_json", "message": "Agent request body must be JSON"}) from None
+        raise HTTPException(status_code=400, detail={"code": "invalid_agent_json", "message": "Agent 的请求内容必须是 JSON。"}) from None
     if node_id:
         try:
             mgr.authenticate_agent(node_id, request.headers, request.method, request.url.path, raw)

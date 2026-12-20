@@ -27,7 +27,7 @@ def current_user(request: Request):
     token = request.cookies.get(COOKIE_NAME)
     user = request.app.state.app_db.user_from_session(token)
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="not authenticated")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="没有登录。")
     if user.get("display_link_id"):
         if (request.method.upper() not in {"GET", "HEAD"} or request.url.path.startswith(DISPLAY_DENIED_PREFIXES)
                 or not is_lan_request(request)):
@@ -41,7 +41,7 @@ def current_user(request: Request):
 def require_role(minimum: str):
     def dependency(user=Depends(current_user)):
         if ROLE_LEVEL.get(user.get("role", ""), 0) < ROLE_LEVEL[minimum]:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="insufficient permission")
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="权限不足。")
         return user
 
     return dependency

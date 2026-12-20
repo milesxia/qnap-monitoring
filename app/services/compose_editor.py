@@ -146,7 +146,7 @@ def _safe_file_name(name: str | None) -> str | None:
     if name is None:
         return None
     if name not in COMPOSE_FILENAMES or Path(name).name != name:
-        raise ComposeEditorError("invalid_compose_filename", "Only supported Compose filenames can be edited", 422)
+        raise ComposeEditorError("invalid_compose_filename", "只能编辑支持的 Compose 文件名。", 422)
     return name
 
 
@@ -157,17 +157,17 @@ def _read_regular_file(path: Path) -> tuple[bytes, os.stat_result]:
     try:
         fd = os.open(path, flags)
     except FileNotFoundError:
-        raise ComposeEditorError("compose_file_not_found", "Compose file was not found", 404)
+        raise ComposeEditorError("compose_file_not_found", "没有找到 Compose 文件。", 404)
     except OSError as exc:
         if getattr(exc, "errno", None) == errno.ELOOP:
-            raise ComposeEditorError("compose_file_symlink_rejected", "Symbolic-link Compose files are not supported", 403)
-        raise ComposeEditorError("compose_file_unreadable", "Compose file cannot be read", 403)
+            raise ComposeEditorError("compose_file_symlink_rejected", "不支持符号链接形式的 Compose 文件。", 403)
+        raise ComposeEditorError("compose_file_unreadable", "无法读取 Compose 文件。", 403)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
-            raise ComposeEditorError("compose_file_not_regular", "Compose target is not a regular file", 422)
+            raise ComposeEditorError("compose_file_not_regular", "Compose 目标不是普通文件。", 422)
         if info.st_size > MAX_COMPOSE_BYTES:
-            raise ComposeEditorError("compose_file_too_large", "Compose file exceeds the 1 MiB limit", 413)
+            raise ComposeEditorError("compose_file_too_large", "Compose 文件超过 1 MiB 的上限。", 413)
         chunks: list[bytes] = []
         remaining = MAX_COMPOSE_BYTES + 1
         while remaining > 0:
@@ -178,7 +178,7 @@ def _read_regular_file(path: Path) -> tuple[bytes, os.stat_result]:
             remaining -= len(chunk)
         data = b"".join(chunks)
         if len(data) > MAX_COMPOSE_BYTES:
-            raise ComposeEditorError("compose_file_too_large", "Compose file exceeds the 1 MiB limit", 413)
+            raise ComposeEditorError("compose_file_too_large", "Compose 文件超过 1 MiB 的上限。", 413)
         return data, info
     finally:
         os.close(fd)
@@ -186,17 +186,17 @@ def _read_regular_file(path: Path) -> tuple[bytes, os.stat_result]:
 
 def validate_compose_yaml(content: str) -> dict[str, Any]:
     if not isinstance(content, str):
-        raise ComposeEditorError("invalid_content", "Compose content must be text", 422)
+        raise ComposeEditorError("invalid_content", "Compose 内容必须是文本。", 422)
     try:
         encoded = content.encode("utf-8")
     except UnicodeEncodeError:
-        raise ComposeEditorError("invalid_encoding", "Compose content must be valid UTF-8", 422)
+        raise ComposeEditorError("invalid_encoding", "Compose 内容必须是有效的 UTF-8。", 422)
     if not encoded or not content.strip():
-        raise ComposeEditorError("empty_compose_file", "Compose YAML cannot be empty", 422)
+        raise ComposeEditorError("empty_compose_file", "Compose YAML 不能为空。", 422)
     if len(encoded) > MAX_COMPOSE_BYTES:
-        raise ComposeEditorError("compose_file_too_large", "Compose file exceeds the 1 MiB limit", 413)
+        raise ComposeEditorError("compose_file_too_large", "Compose 文件超过 1 MiB 的上限。", 413)
     if "\x00" in content:
-        raise ComposeEditorError("invalid_encoding", "Compose YAML contains a NUL byte", 422)
+        raise ComposeEditorError("invalid_encoding", "Compose YAML 里有 NUL 字符。", 422)
     try:
         alias_count = 0
         nesting_depth = 0
@@ -204,11 +204,11 @@ def validate_compose_yaml(content: str) -> dict[str, Any]:
             if isinstance(event, AliasEvent):
                 alias_count += 1
                 if alias_count > 256:
-                    raise ComposeEditorError("yaml_too_complex", "Compose YAML contains too many aliases", 422)
+                    raise ComposeEditorError("yaml_too_complex", "Compose YAML 里的别名太多。", 422)
             elif isinstance(event, CollectionStartEvent):
                 nesting_depth += 1
                 if nesting_depth > 64:
-                    raise ComposeEditorError("yaml_too_complex", "Compose YAML nesting exceeds the safety limit", 422)
+                    raise ComposeEditorError("yaml_too_complex", "Compose YAML 的嵌套层级超过安全上限。", 422)
             elif isinstance(event, CollectionEndEvent):
                 nesting_depth = max(0, nesting_depth - 1)
         document = yaml.load(content, Loader=DuplicateKeyLoader)
@@ -226,21 +226,21 @@ def validate_compose_yaml(content: str) -> dict[str, Any]:
             code, message = "invalid_yaml", "Compose YAML syntax is invalid"
         raise ComposeEditorError(code, message, 422, **details)
     except Exception:
-        raise ComposeEditorError("invalid_yaml", "Compose YAML could not be parsed", 422)
+        raise ComposeEditorError("invalid_yaml", "无法解析 Compose YAML。", 422)
 
     if not isinstance(document, dict):
-        raise ComposeEditorError("invalid_compose_document", "Compose document must be a YAML mapping", 422)
+        raise ComposeEditorError("invalid_compose_document", "Compose 文件的顶层必须是 YAML 映射。", 422)
     services = document.get("services")
     if not isinstance(services, dict) or not services:
-        raise ComposeEditorError("services_required", "Compose document must contain a non-empty services mapping", 422)
+        raise ComposeEditorError("services_required", "Compose 文件必须包含非空的 services。", 422)
     for service_name, service_config in services.items():
         if not isinstance(service_name, str) or not service_name.strip():
-            raise ComposeEditorError("invalid_service_name", "Every Compose service must have a text name", 422)
+            raise ComposeEditorError("invalid_service_name", "每个 Compose 服务都必须有文字名称。", 422)
         if not isinstance(service_config, dict):
-            raise ComposeEditorError("invalid_service_definition", "Every Compose service definition must be a mapping", 422)
+            raise ComposeEditorError("invalid_service_definition", "每个 Compose 服务的定义都必须是映射。", 422)
     for section in ("networks", "volumes", "configs", "secrets"):
         if section in document and document[section] is not None and not isinstance(document[section], dict):
-            raise ComposeEditorError("invalid_compose_section", f"Compose {section} section must be a mapping", 422, section=section)
+            raise ComposeEditorError("invalid_compose_section", f"Compose 的 {section} 部分必须是映射。", 422, section=section)
     return {
         "valid": True,
         "services": sorted(services.keys(), key=str.casefold),
@@ -311,14 +311,14 @@ class ComposeProjectEditor:
 
     def _resolve_project(self, project_id: str, discovery: ComposeProjectDiscovery, engine: Any) -> dict[str, Any]:
         if not re.fullmatch(r"[0-9a-f]{20}", project_id or ""):
-            raise ComposeEditorError("invalid_project_id", "Invalid Compose project identifier", 422)
+            raise ComposeEditorError("invalid_project_id", "Compose 项目标识不正确。", 422)
         result = discovery.discover(engine=engine, force=True)
         for project in result.get("projects", []):
             if project.get("project_id") == project_id:
                 if project.get("files_reachable") is False:
                     raise ComposeEditorError(
                         "project_files_not_mounted",
-                        "This project's folder is not mounted into the panel; add the volume line shown and redeploy",
+                        "这个项目的文件夹没有挂载进面板，请加上提示的挂载行后重新部署。",
                         409,
                         mount_hint=project.get("mount_hint", ""),
                     )
@@ -326,11 +326,11 @@ class ComposeProjectEditor:
                 try:
                     canonical = directory.resolve(strict=True)
                 except OSError:
-                    raise ComposeEditorError("project_directory_unavailable", "Compose project directory is unavailable", 404)
+                    raise ComposeEditorError("project_directory_unavailable", "Compose 项目目录不可用。", 404)
                 if not canonical.is_dir() or canonical != directory:
-                    raise ComposeEditorError("project_path_changed", "Compose project path changed; refresh discovery", 409)
+                    raise ComposeEditorError("project_path_changed", "Compose 项目路径变了，请重新扫描。", 409)
                 return project
-        raise ComposeEditorError("compose_project_not_found", "Compose project was not found; refresh discovery", 404)
+        raise ComposeEditorError("compose_project_not_found", "没有找到这个 Compose 项目，请重新扫描。", 404)
 
     def _compose_path(self, project: dict[str, Any], filename: str | None) -> tuple[Path, str]:
         available = [
@@ -348,15 +348,15 @@ class ComposeProjectEditor:
                 )
             selected = available[0]
         if selected not in available:
-            raise ComposeEditorError("compose_file_not_found", "Selected Compose file was not found in this project", 404, available_files=available)
+            raise ComposeEditorError("compose_file_not_found", "这个项目里没有找到选中的 Compose 文件。", 404, available_files=available)
         directory = Path(project["directory"])
         path = directory / selected
         try:
             info = path.lstat()
         except OSError:
-            raise ComposeEditorError("compose_file_not_found", "Compose file was not found", 404)
+            raise ComposeEditorError("compose_file_not_found", "没有找到 Compose 文件。", 404)
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-            raise ComposeEditorError("compose_file_symlink_rejected", "Symbolic-link or non-regular Compose files are not supported", 403)
+            raise ComposeEditorError("compose_file_symlink_rejected", "不支持符号链接或非普通文件形式的 Compose 文件。", 403)
         return path, selected
 
     def _writable_state(self, directory: Path) -> tuple[bool, bool, list[Path]]:
@@ -378,7 +378,7 @@ class ComposeProjectEditor:
         try:
             text = content.decode("utf-8")
         except UnicodeDecodeError:
-            raise ComposeEditorError("invalid_encoding", "Compose file is not valid UTF-8", 422)
+            raise ComposeEditorError("invalid_encoding", "Compose 文件不是有效的 UTF-8。", 422)
         allowlisted, mount_writable, _ = self._writable_state(Path(project["directory"]))
         writable = allowlisted and mount_writable
         return {
@@ -414,7 +414,7 @@ class ComposeProjectEditor:
     def _run_compose_cli(self, content: str, project_directory: Path) -> dict[str, Any]:
         command = self._compose_cli_command()
         if command is None:
-            return {"status": "unavailable", "message": "Docker Compose CLI is not installed in the application container"}
+            return {"status": "unavailable", "message": "面板容器里没有安装 Docker Compose。"}
         try:
             self._data_dir.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(
@@ -432,12 +432,12 @@ class ComposeProjectEditor:
                 timeout=self._cli_timeout, check=False, shell=False,
             )
             if result.returncode == 0:
-                return {"status": "passed", "message": "Docker Compose config validation passed"}
-            return {"status": "failed", "message": "Docker Compose config validation failed", "exit_code": result.returncode}
+                return {"status": "passed", "message": "Docker Compose 配置校验通过。"}
+            return {"status": "failed", "message": "Docker Compose 配置校验失败。", "exit_code": result.returncode}
         except subprocess.TimeoutExpired:
-            return {"status": "timeout", "message": "Docker Compose config validation timed out"}
+            return {"status": "timeout", "message": "Docker Compose 配置校验超时。"}
         except OSError:
-            return {"status": "unavailable", "message": "Docker Compose CLI could not be executed"}
+            return {"status": "unavailable", "message": "无法执行 Docker Compose。"}
         finally:
             if "temp_path" in locals():
                 try:
@@ -456,7 +456,7 @@ class ComposeProjectEditor:
             try:
                 content = raw.decode("utf-8")
             except UnicodeDecodeError:
-                raise ComposeEditorError("invalid_encoding", "Compose file is not valid UTF-8", 422)
+                raise ComposeEditorError("invalid_encoding", "Compose 文件不是有效的 UTF-8。", 422)
         structural = validate_compose_yaml(content)
         cli = self._run_compose_cli(content, Path(project["directory"]))
         return {
@@ -529,28 +529,28 @@ class ComposeProjectEditor:
         if not allowlisted:
             raise ComposeEditorError(
                 "compose_root_read_only",
-                "Saving is disabled. Add this directory or a parent directory to QNAP_COMPOSE_WRITABLE_ROOTS",
+                "保存已关闭。请把这个目录或它的上级目录加入 QNAP_COMPOSE_WRITABLE_ROOTS。",
                 403,
             )
         if not mount_writable:
             raise ComposeEditorError(
                 "compose_mount_read_only",
-                "The approved Compose directory is not mounted read-write inside the monitoring container",
+                "允许的 Compose 目录没有以可写方式挂载进面板容器。",
                 403,
             )
         if not _SHA256_RE.fullmatch(expected_sha256 or ""):
-            raise ComposeEditorError("expected_sha256_required", "A valid SHA-256 from the last read is required", 422)
+            raise ComposeEditorError("expected_sha256_required", "需要上次读取时的有效 SHA-256。", 422)
         structural = validate_compose_yaml(content)
         cli = self._run_compose_cli(content, directory)
         if cli.get("status") == "failed":
-            raise ComposeEditorError("compose_config_invalid", "Docker Compose config validation failed; file was not saved", 422)
+            raise ComposeEditorError("compose_config_invalid", "Docker Compose 配置校验失败，文件没有保存。", 422)
 
         current, info = _read_regular_file(path)
         current_hash = hashlib.sha256(current).hexdigest()
         if current_hash != expected_sha256:
             raise ComposeEditorError(
                 "compose_file_conflict",
-                "Compose file changed since it was opened. Reload it before saving to avoid overwriting newer changes.",
+                "打开之后 Compose 文件被改过了。请重新读取后再保存，以免覆盖更新的修改。",
                 409,
                 current_sha256=current_hash,
             )
@@ -558,7 +558,7 @@ class ComposeProjectEditor:
         try:
             backup_path = self._backup_file(project_id, selected, current)
         except OSError:
-            raise ComposeEditorError("compose_backup_failed", "A private backup could not be created; the original file was not changed", 500)
+            raise ComposeEditorError("compose_backup_failed", "没能生成私有备份，原文件没有改动。", 500)
         encoded = content.encode("utf-8")
         temp_fd = None
         temp_path: Path | None = None
@@ -574,10 +574,10 @@ class ComposeProjectEditor:
             # Re-check that the destination is still a regular file and is not a symlink.
             latest_info = path.lstat()
             if stat.S_ISLNK(latest_info.st_mode) or not stat.S_ISREG(latest_info.st_mode):
-                raise ComposeEditorError("compose_file_changed", "Compose target changed during save; no file was replaced", 409)
+                raise ComposeEditorError("compose_file_changed", "保存期间 Compose 目标变了，没有替换任何文件。", 409)
             latest_bytes, _ = _read_regular_file(path)
             if hashlib.sha256(latest_bytes).hexdigest() != expected_sha256:
-                raise ComposeEditorError("compose_file_conflict", "Compose file changed during save; no file was replaced", 409)
+                raise ComposeEditorError("compose_file_conflict", "保存期间 Compose 文件变了，没有替换任何文件。", 409)
             os.replace(temp_path, path)
             temp_path = None
             self._prune_backups(project_id, selected)
@@ -592,7 +592,7 @@ class ComposeProjectEditor:
         except ComposeEditorError:
             raise
         except OSError:
-            raise ComposeEditorError("compose_save_failed", "Compose file could not be saved; the previous file was preserved", 500)
+            raise ComposeEditorError("compose_save_failed", "Compose 文件没能保存，原来的文件保持不变。", 500)
         finally:
             if temp_fd is not None:
                 os.close(temp_fd)

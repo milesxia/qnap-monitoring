@@ -78,7 +78,7 @@ def _json_load(raw: bytes) -> Any:
     try:
         return json.loads(raw.decode("utf-8"), object_pairs_hook=_no_duplicates)
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
-        raise BackupError("invalid_json", "The archive metadata is not valid JSON.") from exc
+        raise BackupError("invalid_json", "备份的说明信息不是有效的 JSON。") from exc
 
 
 def _relative(value: Any) -> str:
@@ -115,7 +115,7 @@ def _guard(root: Path, relative: str, *, allow_missing: bool = True) -> Path:
         except FileNotFoundError:
             if allow_missing:
                 continue
-            raise BackupError("file_missing", "A required application file is missing.")
+            raise BackupError("file_missing", "缺少必需的程序文件。")
         if stat.S_ISLNK(metadata.st_mode):
             _fail("symlink_rejected", "Symbolic links are not included in native operations.")
         if index < len(parts) - 1 and not stat.S_ISDIR(metadata.st_mode):
@@ -242,7 +242,7 @@ def _lock(data_dir: Path, operation: int, *, allow_pending: bool = False) -> Ite
         try:
             fcntl.flock(fd, operation | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise BackupError("maintenance_busy", "Stop every application process using this data directory before offline maintenance.") from exc
+            raise BackupError("maintenance_busy", "离线维护前，请先停止所有使用这个数据目录的程序。") from exc
         if not allow_pending:
             _require_clean_journal(root)
         yield root
@@ -296,7 +296,7 @@ def _decrypt(raw: bytes, password: str) -> bytes:
     try:
         return AESGCM(key).decrypt(nonce, raw[offset + 28:], header)
     except InvalidTag as exc:
-        raise BackupError("archive_authentication_failed", "The password is incorrect or the encrypted archive was changed.") from exc
+        raise BackupError("archive_authentication_failed", "密码不对，或者加密备份被改动过。") from exc
 
 
 def _asset_selection(asset_roots: Sequence[str]) -> tuple[str, ...]:
@@ -356,7 +356,7 @@ def _sqlite_snapshot(source: Path, target: Path) -> bytes:
                 dst.commit()
         return _read_regular(target)
     except sqlite3.Error as exc:
-        raise BackupError("database_snapshot_failed", "SQLite could not produce a consistent application snapshot.") from exc
+        raise BackupError("database_snapshot_failed", "SQLite 无法生成一致的数据快照。") from exc
 
 
 def _entry(relative: str | None, archive_path: str, kind: str, data: bytes) -> dict[str, Any]:
@@ -505,7 +505,7 @@ def _open_archive(path: Path, password: str) -> Iterator[tuple[zipfile.ZipFile, 
             try:
                 manifest_info = archive.getinfo("manifest.json")
             except KeyError as exc:
-                raise BackupError("manifest_missing", "The native archive manifest is missing.") from exc
+                raise BackupError("manifest_missing", "缺少备份清单。") from exc
             if manifest_info.file_size > MAX_MANIFEST_BYTES:
                 _fail("manifest_size_limit", "The archive manifest is oversized.")
             manifest = _json_load(archive.read(manifest_info))
@@ -540,7 +540,7 @@ def _open_archive(path: Path, password: str) -> Iterator[tuple[zipfile.ZipFile, 
                 try:
                     member = archive.getinfo(member_name)
                 except KeyError as exc:
-                    raise BackupError("payload_missing", "A native archive payload is missing.") from exc
+                    raise BackupError("payload_missing", "缺少备份数据。") from exc
                 if member.file_size != entry["size"]:
                     _fail("entry_size_mismatch", "A native archive file size differs from its manifest.")
                 measured = 0
@@ -568,7 +568,7 @@ def _open_archive(path: Path, password: str) -> Iterator[tuple[zipfile.ZipFile, 
     except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, NotImplementedError) as exc:
         if isinstance(exc, BackupError):
             raise
-        raise BackupError("invalid_native_zip", "The authenticated payload is not a supported native archive.") from exc
+        raise BackupError("invalid_native_zip", "解密后的内容不是支持的备份格式。") from exc
 
 
 def _summary(manifest: dict[str, Any], digest: str) -> dict[str, Any]:
@@ -655,7 +655,7 @@ def _local_archive_password(root: Path) -> str:
     try:
         value = _read_regular(key_path, limit=1024).decode("ascii").strip()
     except UnicodeDecodeError as exc:
-        raise BackupError("local_archive_key_invalid", "The existing security center key is not a supported local archive key.") from exc
+        raise BackupError("local_archive_key_invalid", "现有的安全中心密钥不是支持的本地备份密钥。") from exc
     _password_bytes(value)
     return value
 
@@ -844,8 +844,8 @@ def restore_native(data_dir: Path, archive: Path, password: str, confirm_sha256:
                 try:
                     _rollback(root, journal, password)
                 except BaseException as recovery_exc:
-                    raise BackupError("restore_recovery_required", "Restore stopped before completion; keep the app stopped and run the recover command with this archive password.") from recovery_exc
-                raise BackupError("restore_rolled_back", "Restore failed and the previous application files were restored; the encrypted pre-restore snapshot was retained.") from exc
+                    raise BackupError("restore_recovery_required", "恢复没有完成就停止了；请保持程序停止，用这份备份的密码运行 recover 命令。") from recovery_exc
+                raise BackupError("restore_rolled_back", "恢复失败，已还原原来的程序文件；恢复前的加密快照已保留。") from exc
             result = _summary(manifest, digest)
             result.update({"status": "restored", "transaction_id": transaction_id,
                 "pre_restore_archive": str(tx / "before.qmb"),

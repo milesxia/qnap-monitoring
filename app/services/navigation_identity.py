@@ -497,16 +497,16 @@ class NavigationIdentityService:
         confirm: bool,
     ) -> dict[str, Any]:
         if confirm is not True:
-            raise NavigationIdentityError("confirmation_required", "Container rebinding requires confirm=true", 400)
+            raise NavigationIdentityError("confirmation_required", "重新绑定容器需要设置 confirm=true。", 400)
         if self.engine is None:
-            raise NavigationIdentityError("docker_engine_unavailable", "Docker Engine inventory is unavailable", 503)
+            raise NavigationIdentityError("docker_engine_unavailable", "无法读取 Docker 容器列表。", 503)
         try:
             response = self.engine.list_containers(200)
         except Exception as exc:
             code = getattr(exc, "code", "docker_engine_unavailable")
             raise NavigationIdentityError(str(code)[:80], "Docker Engine inventory is unavailable", 503) from exc
         if not inventory_is_complete(response, 200):
-            raise NavigationIdentityError("container_inventory_unavailable", "A complete Docker inventory is required to confirm the replacement container", 503)
+            raise NavigationIdentityError("container_inventory_unavailable", "需要完整的 Docker 容器列表才能确认替换的容器。", 503)
         requested_id = str(new_container_id).strip().lower()
         matches = [
             item for item in response["items"]

@@ -84,9 +84,9 @@ def _catalog() -> dict[str, Any]:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=503, detail={"code": "icon_catalog_unavailable", "message": "Built-in icon catalog is unavailable"}) from exc
+        raise HTTPException(status_code=503, detail={"code": "icon_catalog_unavailable", "message": "内置图标库不可用。"}) from exc
     if not isinstance(raw, dict) or raw.get("schema_version") != 1 or not isinstance(raw.get("icons"), list):
-        raise HTTPException(status_code=503, detail={"code": "icon_catalog_invalid", "message": "Built-in icon catalog has an unsupported format"})
+        raise HTTPException(status_code=503, detail={"code": "icon_catalog_invalid", "message": "内置图标库的格式不受支持。"})
     return raw
 
 
@@ -97,18 +97,18 @@ def _catalog_index() -> dict[str, dict[str, Any]]:
 def _safe_builtin_path(item: dict[str, Any]) -> Path:
     relative = item.get("file")
     if not isinstance(relative, str) or not relative.startswith("icons/") or ".." in Path(relative).parts:
-        raise HTTPException(status_code=503, detail={"code": "icon_asset_invalid", "message": "Built-in icon asset path is invalid"})
+        raise HTTPException(status_code=503, detail={"code": "icon_asset_invalid", "message": "内置图标的文件路径不正确。"})
     root = ASSET_ROOT.resolve()
     candidate = ASSET_ROOT / relative
     if candidate.is_symlink():
-        raise HTTPException(status_code=503, detail={"code": "icon_asset_invalid", "message": "Built-in icon asset is a symbolic link"})
+        raise HTTPException(status_code=503, detail={"code": "icon_asset_invalid", "message": "内置图标文件是符号链接。"})
     path = candidate.resolve()
     if not path.is_relative_to(root) or not path.is_file():
-        raise HTTPException(status_code=503, detail={"code": "icon_asset_missing", "message": "Built-in icon asset is missing"})
+        raise HTTPException(status_code=503, detail={"code": "icon_asset_missing", "message": "内置图标文件缺失。"})
     expected = item.get("sha256")
     actual = hashlib.sha256(path.read_bytes()).hexdigest()
     if not isinstance(expected, str) or actual != expected:
-        raise HTTPException(status_code=503, detail={"code": "icon_asset_integrity", "message": "Built-in icon asset failed integrity verification"})
+        raise HTTPException(status_code=503, detail={"code": "icon_asset_integrity", "message": "内置图标文件的完整性校验失败。"})
     return path
 
 
@@ -129,7 +129,7 @@ def _map_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message})
     if isinstance(exc, NavigationError):
         return HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message, **exc.details})
-    return HTTPException(status_code=500, detail={"code": "icon_operation_failed", "message": "Icon operation failed"})
+    return HTTPException(status_code=500, detail={"code": "icon_operation_failed", "message": "图标操作失败。"})
 
 
 def _audit(request: Request, user: dict, action: str, detail: dict[str, Any]) -> None:
@@ -249,10 +249,10 @@ def suggest_icon_for_image(image: str = Query(min_length=1, max_length=512), use
 @router.get("/assets/builtin/{icon_id}")
 def get_builtin_icon(icon_id: str, user=Depends(current_user)):
     if not ICON_ID_RE.fullmatch(icon_id):
-        raise HTTPException(status_code=404, detail={"code": "icon_not_found", "message": "Built-in icon was not found"})
+        raise HTTPException(status_code=404, detail={"code": "icon_not_found", "message": "没有找到这个内置图标。"})
     item = _catalog_index().get(icon_id)
     if item is None:
-        raise HTTPException(status_code=404, detail={"code": "icon_not_found", "message": "Built-in icon was not found"})
+        raise HTTPException(status_code=404, detail={"code": "icon_not_found", "message": "没有找到这个内置图标。"})
     path = _safe_builtin_path(item)
     mime = item.get("mime_type", "image/svg+xml")
     return Response(content=path.read_bytes(), media_type=mime, headers=_headers(mime, immutable=True))
@@ -261,7 +261,7 @@ def get_builtin_icon(icon_id: str, user=Depends(current_user)):
 @router.get("/assets/cache/{cache_id}")
 def get_cached_icon(cache_id: str, request: Request, user=Depends(current_user)):
     if not CACHE_ID_RE.fullmatch(cache_id):
-        raise HTTPException(status_code=404, detail={"code": "icon_not_found", "message": "Cached icon was not found"})
+        raise HTTPException(status_code=404, detail={"code": "icon_not_found", "message": "没有找到这个缓存的图标。"})
     item = _icon_store(request).get_icon(cache_id)
     if item is None:
         # Stable fallback keeps cards usable if an imported asset was removed or cache was restored incompletely.
@@ -270,7 +270,7 @@ def get_cached_icon(cache_id: str, request: Request, user=Depends(current_user))
             path = _safe_builtin_path(fallback)
             return Response(content=path.read_bytes(), media_type=fallback.get("mime_type", "image/svg+xml"),
                             headers={**_headers(fallback.get("mime_type", "image/svg+xml")), "X-Icon-Fallback": "builtin:service"})
-        raise HTTPException(status_code=404, detail={"code": "icon_not_found", "message": "Cached icon was not found"})
+        raise HTTPException(status_code=404, detail={"code": "icon_not_found", "message": "没有找到这个缓存的图标。"})
     return Response(content=item["content"], media_type=item["mime_type"], headers=_headers(item["mime_type"]))
 
 
@@ -309,7 +309,7 @@ def set_iconify_provider(body: ProviderBody, request: Request, user=Depends(requ
         normalized = validate_remote_url(body.base_url).rstrip("/")
         parts = urlsplit(normalized)
         if parts.query or parts.fragment:
-            raise IconRemoteError("invalid_icon_provider", "Iconify provider URL must not contain a query or fragment")
+            raise IconRemoteError("invalid_icon_provider", "Iconify 地址不能包含查询参数或 # 片段。")
         if parts.scheme != "https":
             # Plain HTTP is permitted only for an explicitly configured private numeric
             # LAN endpoint; public custom providers must use HTTPS.
@@ -318,7 +318,7 @@ def set_iconify_provider(body: ProviderBody, request: Request, user=Depends(requ
             except ValueError:
                 private_ip = None
             if private_ip is None or not private_ip.is_private or private_ip.is_loopback or private_ip.is_link_local or private_ip.is_reserved or private_ip.is_multicast or private_ip.is_unspecified:
-                raise IconRemoteError("icon_provider_https_required", "Public Iconify providers must use HTTPS")
+                raise IconRemoteError("icon_provider_https_required", "公共 Iconify 服务必须使用 HTTPS。")
         store = _icon_store(request)
         store.set_setting("iconify_base_url", normalized)
         _audit(request, user, "navigation.icons.provider.update", {"base_url": normalized})
@@ -404,12 +404,12 @@ async def upload_icon(request: Request, filename: str = Query(default="uploaded-
             try:
                 declared_size = int(declared)
             except ValueError as exc:
-                raise HTTPException(status_code=400, detail={"code": "invalid_content_length", "message": "Invalid Content-Length header"}) from exc
+                raise HTTPException(status_code=400, detail={"code": "invalid_content_length", "message": "Content-Length 请求头不正确。"}) from exc
             if declared_size < 0 or declared_size > MAX_UPLOAD_BYTES:
-                raise HTTPException(status_code=413, detail={"code": "icon_too_large", "message": "Uploaded icon exceeds 512 KiB"})
+                raise HTTPException(status_code=413, detail={"code": "icon_too_large", "message": "上传的图标超过 512 KiB。"})
         data = await request.body()
         if not isinstance(data, bytes) or not data or len(data) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail={"code": "icon_too_large", "message": "Uploaded icon must be between 1 byte and 512 KiB"})
+            raise HTTPException(status_code=413, detail={"code": "icon_too_large", "message": "上传的图标大小必须在 1 字节到 512 KiB 之间。"})
         mime = request.headers.get("content-type", "")
         sanitized, safe_mime = sanitize_icon(data, mime)
         clean_name = re.sub(r"[^A-Za-z0-9._-]+", "-", filename).strip(".-_")[:96] or "uploaded-icon"
@@ -447,12 +447,12 @@ def assign_card_icon(card_id: str, body: AssignIconBody, request: Request, user=
         if icon_ref.startswith("builtin:"):
             icon_id = icon_ref.split(":", 1)[1]
             if icon_id not in _catalog_index():
-                raise HTTPException(status_code=422, detail={"code": "unknown_builtin_icon", "message": "Built-in icon does not exist"})
+                raise HTTPException(status_code=422, detail={"code": "unknown_builtin_icon", "message": "这个内置图标不存在。"})
         elif icon_ref.startswith("cache:"):
             if _icon_store(request).get_by_ref(icon_ref) is None:
-                raise HTTPException(status_code=422, detail={"code": "unknown_cached_icon", "message": "Cached icon does not exist"})
+                raise HTTPException(status_code=422, detail={"code": "unknown_cached_icon", "message": "这个缓存的图标不存在。"})
         else:
-            raise HTTPException(status_code=422, detail={"code": "invalid_icon_ref", "message": "Select a built-in icon or import an icon into the local cache first"})
+            raise HTTPException(status_code=422, detail={"code": "invalid_icon_ref", "message": "请先选择内置图标，或把图标导入本地缓存。"})
     try:
         card = _navigation_store(request).update_card(card_id, {"icon_ref": icon_ref}, body.expected_updated_at)
         _audit(request, user, "navigation.card.icon.update", {"card_id": card_id, "icon_ref": icon_ref})
@@ -465,5 +465,5 @@ def assign_card_icon(card_id: str, body: AssignIconBody, request: Request, user=
 def get_icon_licenses(user=Depends(current_user)):
     path = ASSET_ROOT / "NOTICE.txt"
     if not path.is_file():
-        raise HTTPException(status_code=503, detail={"code": "icon_notice_unavailable", "message": "Icon license notice is unavailable"})
+        raise HTTPException(status_code=503, detail={"code": "icon_notice_unavailable", "message": "图标的许可说明不可用。"})
     return {"notice": path.read_text(encoding="utf-8"), "license_files": ["licenses/simple-icons-CC0-1.0.txt", "licenses/dashboard-icons-Apache-2.0.txt", "licenses/simple-icons-DISCLAIMER.md"]}

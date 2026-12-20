@@ -35,7 +35,7 @@ class SecurityStore:
             if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sc_schema'").fetchone():
                 current = c.execute("SELECT version FROM sc_schema WHERE singleton=1").fetchone()
                 if current is None or current[0] != 1:
-                    raise SecurityError("security_schema_newer", "Install a package compatible with this security database", 503)
+                    raise SecurityError("security_schema_newer", "请安装和这个安全数据库兼容的版本。", 503)
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript("""
                 CREATE TABLE IF NOT EXISTS sc_schema (singleton INTEGER PRIMARY KEY CHECK(singleton=1),version INTEGER NOT NULL);
@@ -63,7 +63,7 @@ class SecurityStore:
             """)
             version = c.execute("SELECT version FROM sc_schema WHERE singleton=1").fetchone()[0]
             if version != 1:
-                raise SecurityError("security_schema_newer", "Install a package compatible with this security database", 503)
+                raise SecurityError("security_schema_newer", "请安装和这个安全数据库兼容的版本。", 503)
             c.execute("INSERT OR IGNORE INTO sc_metadata VALUES('installation_id',?)", (str(uuid.uuid4()),))
         os.chmod(self.path, 0o600)
 
@@ -90,7 +90,7 @@ class SecurityStore:
             # Expired temporary imports have no continuing purpose. Audit rows and commit receipts are retained.
             c.execute("DELETE FROM sc_batches WHERE expires_at<?", (now,))
             if c.execute("SELECT COUNT(*) FROM sc_batches").fetchone()[0] >= 32:
-                raise SecurityError("too_many_batches", "Finish or remove a staged import before creating another", 409)
+                raise SecurityError("too_many_batches", "请先完成或删除暂存的导入，再开始新的导入。", 409)
             c.execute("INSERT INTO sc_batches(batch_id,actor,created_at,expires_at) VALUES(:batch_id,:actor,:created_at,:expires_at)", item)
             c.commit()
         return item
@@ -101,9 +101,9 @@ class SecurityStore:
                 return self.batch(batch_id, actor, conn)
         row = c.execute("SELECT * FROM sc_batches WHERE batch_id=? AND actor=?", (batch_id, actor)).fetchone()
         if row is None:
-            raise SecurityError("batch_not_found", "The import batch is unavailable for this account", 404)
+            raise SecurityError("batch_not_found", "这个账号不能使用这批导入。", 404)
         if row["expires_at"] < int(time.time()):
-            raise SecurityError("batch_expired", "Create a new batch and upload the source files again", 410)
+            raise SecurityError("batch_expired", "请新建一批导入，并重新上传源文件。", 410)
         return dict(row)
 
     def files(self, batch_id, actor, *, documents=False):
@@ -131,14 +131,14 @@ class SecurityStore:
             try:
                 batch = self.batch(batch_id, actor, c)
                 if batch["state"] != "staged":
-                    raise SecurityError("batch_closed", "Create a new batch for another import", 409)
+                    raise SecurityError("batch_closed", "请为下一次导入新建一批。", 409)
                 row = c.execute("SELECT file_id FROM sc_files WHERE batch_id=? AND sha256=?", (batch_id, sha)).fetchone()
                 if row:
                     c.commit()
                     return {"file_id": row[0], "sha256": sha, "duplicate": True, "revision": batch["revision"]}
                 count, size = c.execute("SELECT COUNT(*),COALESCE(SUM(size_bytes),0) FROM sc_files WHERE batch_id=?", (batch_id,)).fetchone()
                 if count >= MAX_FILES or size + len(raw) > 64 * 1024 * 1024:
-                    raise SecurityError("batch_too_large", "An import batch supports up to 8 files and 64 MiB of uploads", 413)
+                    raise SecurityError("batch_too_large", "一批导入最多 8 个文件、共 64 MiB。", 413)
                 file_id = str(uuid.uuid4())
                 c.execute("INSERT INTO sc_files VALUES(?,?,?,?,?,?,?,?,?)", (file_id,batch_id,sha,filename,len(raw),parsed.get("format", "unknown"),int(bool(parsed.get("supported"))),sealed,json_bytes(issues).decode()))
                 c.execute("UPDATE sc_batches SET revision=revision+1 WHERE batch_id=?", (batch_id,))
@@ -155,9 +155,9 @@ class SecurityStore:
             try:
                 b = self.batch(batch_id, actor, c)
                 if b["state"] != "staged":
-                    raise SecurityError("batch_closed", "The batch has already been committed", 409)
+                    raise SecurityError("batch_closed", "这批导入已经提交过了。", 409)
                 if not c.execute("DELETE FROM sc_files WHERE batch_id=? AND file_id=?", (batch_id,file_id)).rowcount:
-                    raise SecurityError("file_not_found", "The staged file was not found", 404)
+                    raise SecurityError("file_not_found", "没有找到暂存的文件。", 404)
                 c.execute("UPDATE sc_batches SET revision=revision+1 WHERE batch_id=?", (batch_id,))
                 c.execute("DELETE FROM sc_previews WHERE batch_id=?", (batch_id,))
                 c.commit()
@@ -175,7 +175,7 @@ class SecurityStore:
             try:
                 current = self.batch(batch["batch_id"], actor, c)
                 if current["revision"] != batch["revision"] or current["state"] != "staged":
-                    raise SecurityError("staging_changed", "The staged files changed; generate a fresh preview", 409)
+                    raise SecurityError("staging_changed", "暂存的文件变了，请重新预览。", 409)
                 c.execute("DELETE FROM sc_previews WHERE batch_id=?", (batch["batch_id"],))
                 c.execute("INSERT INTO sc_previews VALUES(?,?,?,?,?,?,?,?)", (preview_id,batch["batch_id"],actor,batch["revision"],base_fingerprint,plan_hash,expires,self.vault.seal(plan)))
                 c.commit()
@@ -188,14 +188,14 @@ class SecurityStore:
         with self.connection() as c:
             row = c.execute("SELECT * FROM sc_previews WHERE preview_id=? AND actor=?", (preview_id,actor)).fetchone()
             if row is None:
-                raise SecurityError("preview_not_found", "The preview was replaced or is unavailable for this account", 404)
+                raise SecurityError("preview_not_found", "预览已被替换，或这个账号不能使用。", 404)
             item = dict(row)
             b = self.batch(item["batch_id"],actor,c)
         if item["expires_at"] < int(time.time()) or item["revision"] != b["revision"]:
-            raise SecurityError("preview_expired", "Generate a fresh preview before committing", 409)
+            raise SecurityError("preview_expired", "提交前请重新预览。", 409)
         item["plan"] = self.vault.open(item.pop("plan_encrypted"))
         if digest(item["plan"]) != item["digest"]:
-            raise SecurityError("preview_corrupt", "The stored preview is unavailable", 503)
+            raise SecurityError("preview_corrupt", "保存的预览不可用。", 503)
         return item
 
     def close_batch(self, batch_id):

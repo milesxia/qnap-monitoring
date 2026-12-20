@@ -101,13 +101,13 @@ def _normalize_access(values: dict[str, Any]) -> dict[str, Any]:
         if instance_id in (None, ""):
             settings_value = {key: value for key, value in settings_value.items() if key != "integration_instance_id"}
         elif not isinstance(instance_id, str) or len(instance_id) > 64 or not re.fullmatch(r"[A-Za-z0-9._:-]+", instance_id):
-            raise HTTPException(status_code=422, detail={"code": "invalid_integration_binding", "message": "integration_instance_id is invalid"})
+            raise HTTPException(status_code=422, detail={"code": "invalid_integration_binding", "message": "integration_instance_id 不正确。"})
         values = {**values, "settings": settings_value}
     if not isinstance(settings_value, dict) or "allowed_user_ids" not in settings_value:
         return values
     raw = settings_value.get("allowed_user_ids") or []
     if not isinstance(raw, list) or len(raw) > MAX_ALLOWED_USERS or not all(isinstance(item, int) and not isinstance(item, bool) and item > 0 for item in raw):
-        raise HTTPException(status_code=422, detail={"code": "invalid_allowed_users", "message": "allowed_user_ids must be a list of user ids"})
+        raise HTTPException(status_code=422, detail={"code": "invalid_allowed_users", "message": "allowed_user_ids 必须是用户 ID 列表。"})
     cleaned = dict(settings_value)
     if raw:
         cleaned["allowed_user_ids"] = sorted(set(raw))
@@ -160,7 +160,7 @@ def _audit(request: Request, user: dict, action: str, detail: dict[str, Any]) ->
 @router.get("")
 def get_navigation(request: Request, include_hidden: bool = Query(default=False), user=Depends(current_user)):
     if include_hidden and user.get("role") not in {"admin", "operator"}:
-        raise HTTPException(status_code=403, detail={"code": "insufficient_permission", "message": "Hidden navigation cards require operator permission"})
+        raise HTTPException(status_code=403, detail={"code": "insufficient_permission", "message": "隐藏的导航卡片需要运维权限。"})
     store = _store(request)
     return {
         "groups": _call(store.list_groups, include_hidden),
@@ -171,7 +171,7 @@ def get_navigation(request: Request, include_hidden: bool = Query(default=False)
 @router.get("/groups")
 def list_navigation_groups(request: Request, include_hidden: bool = Query(default=False), user=Depends(current_user)):
     if include_hidden and user.get("role") not in {"admin", "operator"}:
-        raise HTTPException(status_code=403, detail={"code": "insufficient_permission", "message": "Hidden groups require operator permission"})
+        raise HTTPException(status_code=403, detail={"code": "insufficient_permission", "message": "隐藏的分组需要运维权限。"})
     return {"groups": _call(_store(request).list_groups, include_hidden)}
 
 
@@ -205,7 +205,7 @@ def list_navigation_cards(
     user=Depends(current_user),
 ):
     if include_hidden and user.get("role") not in {"admin", "operator"}:
-        raise HTTPException(status_code=403, detail={"code": "insufficient_permission", "message": "Hidden navigation cards require operator permission"})
+        raise HTTPException(status_code=403, detail={"code": "insufficient_permission", "message": "隐藏的导航卡片需要运维权限。"})
     return {"cards": _visible_cards(request, user, _call(_store(request).list_cards, include_hidden, group_id))}
 
 
@@ -220,7 +220,7 @@ def create_navigation_card(body: CardCreateBody, request: Request, user=Depends(
 def create_navigation_card_from_container(body: CardFromContainerBody, request: Request, user=Depends(require_role("admin"))):
     engine = getattr(request.app.state, "docker_engine", None)
     if engine is None:
-        raise HTTPException(status_code=503, detail={"code": "docker_engine_unavailable", "message": "Docker Engine service is not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "docker_engine_unavailable", "message": "Docker 引擎服务还没有就绪。"})
     try:
         safe_id = engine.validate_container_id(body.container_id)
         inventory = engine.list_containers(200)
@@ -230,7 +230,7 @@ def create_navigation_card_from_container(body: CardFromContainerBody, request: 
         raise HTTPException(status_code=503, detail={"code": code, "message": message}) from exc
     candidate = next((item for item in inventory.get("items", []) if item.get("id") == safe_id), None)
     if candidate is None:
-        raise HTTPException(status_code=404, detail={"code": "container_not_found", "message": "Container was not found in the current Docker inventory"})
+        raise HTTPException(status_code=404, detail={"code": "container_not_found", "message": "当前的 Docker 容器列表里没有这个容器。"})
     labels = candidate.get("labels") if isinstance(candidate.get("labels"), dict) else {}
     suggested_url = None
     for key in ("qnap.monitoring.url", "com.qnap-monitoring.url"):

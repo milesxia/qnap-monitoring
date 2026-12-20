@@ -100,7 +100,7 @@ def standard_history(
 ):
     spec = STANDARD.get(metric_key)
     if not spec:
-        raise HTTPException(status_code=404, detail="unknown metric")
+        raise HTTPException(status_code=404, detail="未知的指标。")
     metric_name, labels, unit = spec
     start_ts, end_ts = _range_bounds(range)
     points = request.app.state.metrics_db.query(metric_name, start_ts, end_ts, labels, max_points=900)

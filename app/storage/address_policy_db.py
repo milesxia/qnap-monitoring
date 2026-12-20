@@ -62,24 +62,24 @@ def _base_url(value: Any) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise AddressPolicyError("invalid_external_base_url", "external_base_url must be text", 422)
+        raise AddressPolicyError("invalid_external_base_url", "external_base_url 必须是文字。", 422)
     text = value.strip()
     if not text:
         return None
     if len(text) > 2048:
-        raise AddressPolicyError("invalid_external_base_url", "external_base_url exceeds 2048 characters", 422)
+        raise AddressPolicyError("invalid_external_base_url", "external_base_url 超过 2048 个字符。", 422)
     try:
         parsed = urlsplit(text)
         port = parsed.port
     except ValueError as exc:
-        raise AddressPolicyError("invalid_external_base_url", "external_base_url is not a valid HTTP(S) URL", 422) from exc
+        raise AddressPolicyError("invalid_external_base_url", "external_base_url 不是有效的 HTTP(S) 地址。", 422) from exc
     if port == 0:
-        raise AddressPolicyError("invalid_external_base_url", "external_base_url port must be between 1 and 65535", 422)
+        raise AddressPolicyError("invalid_external_base_url", "external_base_url 的端口必须在 1 到 65535 之间。", 422)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname or parsed.username is not None or parsed.password is not None:
-        raise AddressPolicyError("invalid_external_base_url", "external_base_url must be HTTP(S), include a host, and contain no embedded credentials", 422)
+        raise AddressPolicyError("invalid_external_base_url", "external_base_url 必须是 HTTP(S)，要有主机，不能包含账号密码。", 422)
     _host(parsed.hostname, "external_base_url")
     if parsed.fragment:
-        raise AddressPolicyError("invalid_external_base_url", "external_base_url must not contain a fragment", 422)
+        raise AddressPolicyError("invalid_external_base_url", "external_base_url 不能包含 # 片段。", 422)
     return text
 
 
@@ -119,7 +119,7 @@ class AddressPolicyStore:
         if key_material is not None:
             raw = key_material.encode("utf-8") if isinstance(key_material, str) else key_material
             if not raw:
-                raise AddressPolicyError("invalid_encryption_key", "Navigation encryption key cannot be empty", 500)
+                raise AddressPolicyError("invalid_encryption_key", "导航的加密密钥不能为空。", 500)
             derived = hashlib.sha256(b"qnap-monitoring-navigation-v1:" + raw).digest()
             return Fernet(base64.urlsafe_b64encode(derived))
 
@@ -127,7 +127,7 @@ class AddressPolicyStore:
         try:
             info = self.key_path.lstat()
             if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-                raise AddressPolicyError("unsafe_encryption_key_file", "Navigation key path must be a regular file", 500)
+                raise AddressPolicyError("unsafe_encryption_key_file", "导航密钥路径必须是普通文件。", 500)
             if stat.S_IMODE(info.st_mode) != 0o600:
                 os.chmod(self.key_path, 0o600)
             key = self.key_path.read_bytes()
@@ -145,14 +145,14 @@ class AddressPolicyStore:
             except FileExistsError:
                 info = self.key_path.lstat()
                 if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-                    raise AddressPolicyError("unsafe_encryption_key_file", "Navigation key path must be a regular file", 500)
+                    raise AddressPolicyError("unsafe_encryption_key_file", "导航密钥路径必须是普通文件。", 500)
                 if stat.S_IMODE(info.st_mode) != 0o600:
                     os.chmod(self.key_path, 0o600)
                 key = self.key_path.read_bytes()
         try:
             return Fernet(key)
         except Exception as exc:
-            raise AddressPolicyError("invalid_encryption_key_file", "Navigation key file is invalid; re-enter the Lucky token after restoring the key", 500) from exc
+            raise AddressPolicyError("invalid_encryption_key_file", "导航密钥文件不正确；恢复密钥后请重新输入 Lucky 令牌。", 500) from exc
 
     def _connect(self) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -230,7 +230,7 @@ class AddressPolicyStore:
 
     def get_policy(self, node_id: str = "local") -> dict[str, Any]:
         if node_id != "local":
-            raise AddressPolicyError("unsupported_address_node", "Only the local node is available until Agent support is enabled", 422)
+            raise AddressPolicyError("unsupported_address_node", "Agent 支持开启前，只能使用本机节点。", 422)
         with self._lock, self._connection() as conn:
             row = conn.execute("SELECT * FROM navigation_address_policies WHERE node_id=?", (node_id,)).fetchone()
         if row is None:
@@ -279,7 +279,7 @@ class AddressPolicyStore:
 
     def update_policy(self, node_id: str, changes: dict[str, Any]) -> dict[str, Any]:
         if node_id != "local":
-            raise AddressPolicyError("unsupported_address_node", "Only the local node is available until Agent support is enabled", 422)
+            raise AddressPolicyError("unsupported_address_node", "Agent 支持开启前，只能使用本机节点。", 422)
         allowed = {
             "mode", "internal_host", "internal_scheme", "internal_cidrs", "trusted_proxy_cidrs",
             "external_base_url", "lucky_enabled", "lucky_base_url", "lucky_token",
@@ -287,7 +287,7 @@ class AddressPolicyStore:
         }
         unknown = set(changes) - allowed
         if unknown:
-            raise AddressPolicyError("unsupported_address_policy_fields", "Unsupported address policy fields", 422, {"fields": sorted(unknown)})
+            raise AddressPolicyError("unsupported_address_policy_fields", "地址设置里有不支持的字段。", 422, {"fields": sorted(unknown)})
         current = self.get_policy(node_id)
         values: dict[str, Any] = {
             "mode": current["mode"],
@@ -308,14 +308,14 @@ class AddressPolicyStore:
 
             if "mode" in changes:
                 if changes["mode"] not in {"auto", "internal", "external"}:
-                    raise AddressPolicyError("invalid_address_mode", "mode must be auto, internal, or external", 422)
+                    raise AddressPolicyError("invalid_address_mode", "mode 只能是 auto、internal 或 external。", 422)
                 values["mode"] = changes["mode"]
             if "internal_host" in changes:
                 values["internal_host"] = _host(changes["internal_host"])
             if "internal_scheme" in changes:
                 scheme = str(changes["internal_scheme"] or "").lower()
                 if scheme not in {"http", "https"}:
-                    raise AddressPolicyError("invalid_internal_scheme", "internal_scheme must be http or https", 422)
+                    raise AddressPolicyError("invalid_internal_scheme", "internal_scheme 只能是 http 或 https。", 422)
                 values["internal_scheme"] = scheme
             if "internal_cidrs" in changes:
                 values["internal_cidrs_json"] = json.dumps(_cidrs(changes["internal_cidrs"], "internal_cidrs"), separators=(",", ":"))
@@ -331,16 +331,16 @@ class AddressPolicyStore:
                 try:
                     interval = int(changes["lucky_sync_interval_seconds"])
                 except (TypeError, ValueError) as exc:
-                    raise AddressPolicyError("invalid_lucky_sync_interval", "Lucky sync interval must be an integer", 422) from exc
+                    raise AddressPolicyError("invalid_lucky_sync_interval", "Lucky 同步间隔必须是整数。", 422) from exc
                 if not 30 <= interval <= 86400:
-                    raise AddressPolicyError("invalid_lucky_sync_interval", "Lucky sync interval must be between 30 and 86400 seconds", 422)
+                    raise AddressPolicyError("invalid_lucky_sync_interval", "Lucky 同步间隔必须在 30 到 86400 秒之间。", 422)
                 values["lucky_sync_interval_seconds"] = interval
             if changes.get("clear_lucky_token"):
                 values["lucky_token_enc"] = None
             elif "lucky_token" in changes and changes["lucky_token"] is not None:
                 token = changes["lucky_token"]
                 if not isinstance(token, str) or len(token.strip()) > 4096:
-                    raise AddressPolicyError("invalid_lucky_token", "Lucky OpenToken must be text and at most 4096 characters", 422)
+                    raise AddressPolicyError("invalid_lucky_token", "Lucky OpenToken 必须是文字，最多 4096 个字符。", 422)
                 if token.strip():
                     values["lucky_token_enc"] = self._fernet.encrypt(token.strip().encode("utf-8")).decode("ascii")
 
@@ -369,21 +369,21 @@ class AddressPolicyStore:
         if value is None:
             return None
         if not isinstance(value, str):
-            raise AddressPolicyError("invalid_lucky_base_url", "Lucky base URL must be text", 422)
+            raise AddressPolicyError("invalid_lucky_base_url", "Lucky 地址必须是文字。", 422)
         text = value.strip().rstrip("/")
         if not text:
             return None
         if len(text) > 1024:
-            raise AddressPolicyError("invalid_lucky_base_url", "Lucky base URL exceeds 1024 characters", 422)
+            raise AddressPolicyError("invalid_lucky_base_url", "Lucky 地址超过 1024 个字符。", 422)
         try:
             parsed = urlsplit(text)
             port = parsed.port
         except ValueError as exc:
-            raise AddressPolicyError("invalid_lucky_base_url", "Lucky base URL is invalid", 422) from exc
+            raise AddressPolicyError("invalid_lucky_base_url", "Lucky 地址不正确。", 422) from exc
         if port == 0:
-            raise AddressPolicyError("invalid_lucky_base_url", "Lucky base URL port must be between 1 and 65535", 422)
+            raise AddressPolicyError("invalid_lucky_base_url", "Lucky 地址的端口必须在 1 到 65535 之间。", 422)
         if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname or parsed.username is not None or parsed.password is not None:
-            raise AddressPolicyError("invalid_lucky_base_url", "Lucky base URL must be HTTP(S), include a host, and contain no embedded credentials", 422)
+            raise AddressPolicyError("invalid_lucky_base_url", "Lucky 地址必须是 HTTP(S)，要有主机，不能包含账号密码。", 422)
         normalized_host = _host(parsed.hostname, "lucky_base_url") or ""
         if parsed.scheme.lower() == "http":
             try:
@@ -392,9 +392,9 @@ class AddressPolicyStore:
             except ValueError:
                 local_target = normalized_host == "localhost" or "." not in normalized_host or normalized_host.endswith((".local", ".lan", ".home", ".internal", ".home.arpa", ".test"))
             if not local_target:
-                raise AddressPolicyError("lucky_https_required", "Use HTTPS for non-local Lucky endpoints because OpenToken is a credential", 422)
+                raise AddressPolicyError("lucky_https_required", "OpenToken 是凭据，非本机的 Lucky 地址请使用 HTTPS。", 422)
         if parsed.query or parsed.fragment:
-            raise AddressPolicyError("invalid_lucky_base_url", "Lucky base URL must not contain a query or fragment", 422)
+            raise AddressPolicyError("invalid_lucky_base_url", "Lucky 地址不能包含查询参数或 # 片段。", 422)
         return text
 
     def get_lucky_token(self, node_id: str = "local") -> str | None:
@@ -405,7 +405,7 @@ class AddressPolicyStore:
         try:
             return self._fernet.decrypt(row["lucky_token_enc"].encode("ascii")).decode("utf-8")
         except (InvalidToken, UnicodeDecodeError) as exc:
-            raise AddressPolicyError("lucky_token_decryption_failed", "Lucky token cannot be decrypted; re-enter the token or restore navigation.key", 500) from exc
+            raise AddressPolicyError("lucky_token_decryption_failed", "Lucky 令牌无法解密，请重新输入令牌或恢复 navigation.key。", 500) from exc
 
     def claim_sync(self, node_id: str = "local") -> int:
         now = _now()
@@ -415,12 +415,12 @@ class AddressPolicyStore:
                 conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute("SELECT lucky_sync_interval_seconds,lucky_last_sync_at FROM navigation_address_policies WHERE node_id=?", (node_id,)).fetchone()
                 if row is None:
-                    raise AddressPolicyError("address_policy_not_configured", "Configure the address policy and Lucky connection first", 409)
+                    raise AddressPolicyError("address_policy_not_configured", "请先设置地址规则和 Lucky 连接。", 409)
                 interval = int(row["lucky_sync_interval_seconds"])
                 last = int(row["lucky_last_sync_at"])
                 retry_after = max(0, interval - (now - last))
                 if last and retry_after > 0:
-                    raise AddressPolicyError("lucky_sync_rate_limited", "Lucky synchronization is rate limited", 429, {"retry_after": retry_after})
+                    raise AddressPolicyError("lucky_sync_rate_limited", "Lucky 同步太频繁，请稍后再试。", 429, {"retry_after": retry_after})
                 conn.execute("UPDATE navigation_address_policies SET lucky_last_sync_at=?,lucky_last_sync_status='syncing',lucky_last_sync_error=NULL,updated_at=? WHERE node_id=?", (now, now, node_id))
                 conn.commit()
                 return now
@@ -466,13 +466,13 @@ class AddressPolicyStore:
 
     def set_mapping(self, card_id: str, rule_key: str, proxy_key: str, domain: str, node_id: str = "local") -> dict[str, Any]:
         if node_id != "local":
-            raise AddressPolicyError("unsupported_address_node", "Only the local node is available until Agent node support is enabled", 422)
+            raise AddressPolicyError("unsupported_address_node", "Agent 节点支持开启前，只能使用本机节点。", 422)
         for field, value in (("card_id", card_id), ("rule_key", rule_key), ("proxy_key", proxy_key), ("domain", domain)):
             if not isinstance(value, str) or not value.strip() or len(value) > 255 or any(ord(ch) < 32 for ch in value):
                 raise AddressPolicyError("invalid_" + field, field + " is invalid", 422)
         with self._lock, self._connection() as conn:
             if conn.execute("SELECT 1 FROM navigation_cards WHERE card_id=?", (card_id,)).fetchone() is None:
-                raise AddressPolicyError("card_not_found", "Navigation card was not found", 404)
+                raise AddressPolicyError("card_not_found", "没有找到这张导航卡片。", 404)
             now = _now()
             conn.execute(
                 "INSERT INTO navigation_lucky_mappings(card_id,node_id,rule_key,proxy_key,domain,created_at,updated_at) VALUES(?,?,?,?,?,?,?) "

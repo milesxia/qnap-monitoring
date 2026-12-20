@@ -58,14 +58,14 @@ class AutomationUpdateStore:
         if key_material is not None:
             raw = key_material.encode("utf-8") if isinstance(key_material, str) else key_material
             if not raw:
-                raise AutomationUpdateStoreError("invalid_encryption_key", "Automation encryption key cannot be empty", 500)
+                raise AutomationUpdateStoreError("invalid_encryption_key", "自动化的加密密钥不能为空。", 500)
             derived = hashlib.sha256(b"qnap-monitoring-navigation-v1:" + raw).digest()
             return Fernet(base64.urlsafe_b64encode(derived))
         self.key_path.parent.mkdir(parents=True, exist_ok=True)
         try:
             info = self.key_path.lstat()
             if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-                raise AutomationUpdateStoreError("unsafe_encryption_key_file", "Automation encryption key path is unsafe", 500)
+                raise AutomationUpdateStoreError("unsafe_encryption_key_file", "自动化加密密钥的路径不安全。", 500)
             if stat.S_IMODE(info.st_mode) != 0o600:
                 os.chmod(self.key_path, 0o600)
             key = self.key_path.read_bytes()
@@ -83,12 +83,12 @@ class AutomationUpdateStore:
             except FileExistsError:
                 info = self.key_path.lstat()
                 if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-                    raise AutomationUpdateStoreError("unsafe_encryption_key_file", "Automation encryption key path is unsafe", 500)
+                    raise AutomationUpdateStoreError("unsafe_encryption_key_file", "自动化加密密钥的路径不安全。", 500)
                 key = self.key_path.read_bytes()
         try:
             return Fernet(key)
         except Exception as exc:
-            raise AutomationUpdateStoreError("invalid_encryption_key_file", "Restore navigation.key before using encrypted update snapshots", 500) from exc
+            raise AutomationUpdateStoreError("invalid_encryption_key_file", "请先恢复 navigation.key，才能使用加密的更新快照。", 500) from exc
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=20, check_same_thread=False)
@@ -129,7 +129,7 @@ class AutomationUpdateStore:
             source.backup(target)
             target.commit()
         except Exception as exc:
-            raise AutomationUpdateStoreError("database_backup_failed", "app.db backup failed; T06.2 migration was not started", 503) from exc
+            raise AutomationUpdateStoreError("database_backup_failed", "app.db 备份失败，没有开始数据库升级。", 503) from exc
         finally:
             target.close()
             source.close()
@@ -335,7 +335,7 @@ class AutomationUpdateStore:
         plan_id = str(uuid.uuid4())
         snapshot_bytes = _json(snapshot).encode("utf-8")
         if len(snapshot_bytes) > 1024 * 1024:
-            raise AutomationUpdateStoreError("snapshot_too_large", "Container configuration snapshot exceeds the 1 MiB safety limit", 413)
+            raise AutomationUpdateStoreError("snapshot_too_large", "容器配置快照超过 1 MiB 的安全上限。", 413)
         encrypted = self._fernet.encrypt(snapshot_bytes).decode("ascii")
         with self._lock, self._connection() as conn:
             conn.execute(
@@ -353,7 +353,7 @@ class AutomationUpdateStore:
             try:
                 item["snapshot"] = json.loads(self._fernet.decrypt(item.pop("snapshot_enc").encode("ascii")).decode("utf-8"))
             except (InvalidToken, ValueError, UnicodeDecodeError) as exc:
-                raise AutomationUpdateStoreError("snapshot_decryption_failed", "The saved update snapshot cannot be decrypted; restore navigation.key", 500) from exc
+                raise AutomationUpdateStoreError("snapshot_decryption_failed", "保存的更新快照无法解密，请恢复 navigation.key。", 500) from exc
         else:
             item.pop("snapshot_enc", None)
         return item

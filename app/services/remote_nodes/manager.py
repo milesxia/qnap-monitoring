@@ -93,19 +93,19 @@ class RemoteNodeManager:
     def _validate_roots(values: list[str] | None, default: list[str]) -> list[str]:
         roots = default if values is None else values
         if not isinstance(roots, list) or not roots or len(roots) > 32:
-            raise RemoteNodeError("invalid_remote_roots", "At least one approved absolute path is required", 422)
+            raise RemoteNodeError("invalid_remote_roots", "至少需要一个允许访问的绝对路径。", 422)
         clean = []
         for value in roots:
             if not isinstance(value, str) or not value.startswith("/") or "\\" in value or "\x00" in value:
-                raise RemoteNodeError("invalid_remote_roots", "Approved paths must be absolute POSIX paths", 422)
+                raise RemoteNodeError("invalid_remote_roots", "允许访问的路径必须是 POSIX 绝对路径。", 422)
             parts = value.split("/")
             if any(part in {".", ".."} for part in parts):
-                raise RemoteNodeError("invalid_remote_roots", "Path traversal is not allowed in approved roots", 422)
+                raise RemoteNodeError("invalid_remote_roots", "允许访问的路径里不能有 ..。", 422)
             normalized = os.path.normpath(value)
             if normalized.startswith("//"):
                 normalized = "/" + normalized.lstrip("/")
             if normalized == "/" or normalized in {"/proc", "/sys", "/dev"}:
-                raise RemoteNodeError("remote_root_too_broad", "The root, proc, sys and dev directories cannot be approved for file browsing", 422)
+                raise RemoteNodeError("remote_root_too_broad", "根目录、proc、sys 和 dev 不能开放给文件浏览。", 422)
             if normalized not in clean:
                 clean.append(normalized)
         return clean
@@ -114,9 +114,9 @@ class RemoteNodeManager:
     def _validate_docker_binary(value: str) -> str:
         text = str(value or "docker").strip()
         if not text or len(text) > 512 or "\x00" in text or any(ch.isspace() for ch in text):
-            raise RemoteNodeError("invalid_docker_binary", "Docker CLI path must be a single executable path", 422)
+            raise RemoteNodeError("invalid_docker_binary", "Docker 命令路径必须是单个可执行文件的路径。", 422)
         if not re.fullmatch(r"(?:[A-Za-z0-9_.-]+|/[A-Za-z0-9_./-]+)", text) or ".." in text.split("/"):
-            raise RemoteNodeError("invalid_docker_binary", "Docker CLI path contains unsupported characters", 422)
+            raise RemoteNodeError("invalid_docker_binary", "Docker 命令路径里有不支持的字符。", 422)
         return text
 
     @staticmethod
@@ -130,28 +130,28 @@ class RemoteNodeManager:
         try:
             port = int(body.get("port", 22))
         except (TypeError, ValueError):
-            raise RemoteNodeError("invalid_ssh_port", "The SSH port must be an integer", 422) from None
+            raise RemoteNodeError("invalid_ssh_port", "SSH 端口必须是整数。", 422) from None
         if not name or len(name) > 100 or not username or len(username) > 128:
-            raise RemoteNodeError("invalid_ssh_node", "Node name and SSH username are required", 422)
+            raise RemoteNodeError("invalid_ssh_node", "需要节点名称和 SSH 用户名。", 422)
         if not 1 <= port <= 65535:
-            raise RemoteNodeError("invalid_ssh_port", "The SSH port must be between 1 and 65535", 422)
+            raise RemoteNodeError("invalid_ssh_port", "SSH 端口必须在 1 到 65535 之间。", 422)
         from .ssh import validate_host
         host = validate_host(host)
         docker_binary = self._validate_docker_binary(body.get("docker_binary", "docker"))
         auth_method = str(body.get("auth_method") or "key")
         if auth_method not in {"key", "password", "key_or_password"}:
-            raise RemoteNodeError("invalid_ssh_auth_method", "Use key, password or key_or_password authentication", 422)
+            raise RemoteNodeError("invalid_ssh_auth_method", "认证方式只能是 key、password 或 key_or_password。", 422)
         credentials = {
             "private_key": str(body.get("private_key") or ""),
             "passphrase": str(body.get("passphrase") or ""),
             "password": str(body.get("password") or ""),
         }
         if auth_method == "key" and not credentials["private_key"]:
-            raise RemoteNodeError("ssh_private_key_required", "Private-key authentication requires a private key", 422)
+            raise RemoteNodeError("ssh_private_key_required", "密钥认证需要私钥。", 422)
         if auth_method == "password" and not credentials["password"]:
-            raise RemoteNodeError("ssh_password_required", "Password authentication requires a password", 422)
+            raise RemoteNodeError("ssh_password_required", "密码认证需要密码。", 422)
         if not credentials["private_key"] and not credentials["password"]:
-            raise RemoteNodeError("ssh_credentials_required", "Provide an SSH private key or password", 422)
+            raise RemoteNodeError("ssh_credentials_required", "请提供 SSH 私钥或密码。", 422)
         file_roots = self._validate_roots(body.get("file_roots"), ["/share/Container"])
         compose_roots = self._validate_roots(body.get("compose_roots"), ["/share/Container"])
         return self.store.create_ssh_node(name=name, host=host, port=port, username=username, docker_binary=docker_binary,
@@ -162,7 +162,7 @@ class RemoteNodeManager:
     def update_ssh_node(self, node_id: str, body: dict) -> dict:
         current = self.store.get_node(node_id, include_secret=True)
         if current is None or current["transport"] != "ssh":
-            raise RemoteNodeError("node_not_found", "SSH node was not found", 404)
+            raise RemoteNodeError("node_not_found", "没有找到这个 SSH 节点。", 404)
         credentials = None
         if any(k in body for k in ("private_key", "passphrase", "password")):
             credentials = {
@@ -173,11 +173,11 @@ class RemoteNodeManager:
         effective_credentials = credentials if credentials is not None else current["credentials"]
         effective_auth = str(body.get("auth_method", current["auth_method"]))
         if effective_auth == "key" and not effective_credentials.get("private_key"):
-            raise RemoteNodeError("ssh_private_key_required", "Key authentication requires a private key", 422)
+            raise RemoteNodeError("ssh_private_key_required", "密钥认证需要私钥。", 422)
         if effective_auth == "password" and not effective_credentials.get("password"):
-            raise RemoteNodeError("ssh_password_required", "Password authentication requires a password", 422)
+            raise RemoteNodeError("ssh_password_required", "密码认证需要密码。", 422)
         if effective_auth == "key_or_password" and not (effective_credentials.get("private_key") or effective_credentials.get("password")):
-            raise RemoteNodeError("ssh_credentials_required", "Provide a private key or password", 422)
+            raise RemoteNodeError("ssh_credentials_required", "请提供私钥或密码。", 422)
         file_roots = self._validate_roots(body.get("file_roots"), current["file_roots"]) if "file_roots" in body else None
         compose_roots = self._validate_roots(body.get("compose_roots"), current["compose_roots"]) if "compose_roots" in body else None
         docker_binary = self._validate_docker_binary(body["docker_binary"]) if "docker_binary" in body else None
@@ -198,7 +198,7 @@ class RemoteNodeManager:
             return self.update_ssh_node(node_id, body)
         forbidden = {"username", "docker_binary", "auth_method", "private_key", "passphrase", "password"} & set(body)
         if forbidden:
-            raise RemoteNodeError("agent_credential_field_invalid", "SSH credentials cannot be set on an Agent node", 422)
+            raise RemoteNodeError("agent_credential_field_invalid", "Agent 节点不能设置 SSH 凭据。", 422)
         return self.store.update_agent_node(node_id,
             name=str(body["name"]).strip() if "name" in body else None,
             mutations_enabled=bool(body["mutations_enabled"]) if "mutations_enabled" in body else None,
@@ -210,7 +210,7 @@ class RemoteNodeManager:
     def get_node(self, node_id: str):
         node = self.store.get_node(node_id)
         if node is None:
-            raise RemoteNodeError("node_not_found", "Remote node was not found", 404)
+            raise RemoteNodeError("node_not_found", "没有找到这个远程节点。", 404)
         return self._with_credential_age(node)
 
     # ---- Agent credential age -------------------------------------------
@@ -224,10 +224,10 @@ class RemoteNodeManager:
 
     def set_credential_days(self, days: int) -> int:
         if days not in CREDENTIAL_DAYS:
-            raise RemoteNodeError("credential_days_invalid", "Choose 90, 180 or 365 days, or 0 to turn reminders off", 422)
+            raise RemoteNodeError("credential_days_invalid", "请选择 90、180 或 365 天，或者 0 关闭提醒。", 422)
         db = getattr(getattr(self.app, "state", None), "app_db", None)
         if db is None:
-            raise RemoteNodeError("settings_unavailable", "Settings are not available", 503)
+            raise RemoteNodeError("settings_unavailable", "设置不可用。", 503)
         db.set_setting(CREDENTIAL_DAYS_KEY, str(days))
         return days
 
@@ -320,7 +320,7 @@ class RemoteNodeManager:
     def probe_node_host_key(self, node_id: str) -> dict:
         node = self.get_node(node_id)
         if node["transport"] != "ssh":
-            raise RemoteNodeError("ssh_not_supported", "This node does not use SSH transport", 409)
+            raise RemoteNodeError("ssh_not_supported", "这个节点不是通过 SSH 连接的。", 409)
         candidate = probe_host_key(node["host"], int(node["port"]))
         import base64
         self.store.save_host_key_candidate(node_id, candidate["key_type"], base64.b64decode(candidate["key_data"]), candidate["fingerprint"])
@@ -333,16 +333,16 @@ class RemoteNodeManager:
     def _ssh(self, node_id: str) -> SSHConnection:
         node = self.store.get_node(node_id, include_secret=True)
         if node is None or not node["enabled"] or node["revoked_at"]:
-            raise RemoteNodeError("node_unavailable", "Remote node is disabled or unavailable", 404)
+            raise RemoteNodeError("node_unavailable", "远程节点已停用或不可用。", 404)
         if node["transport"] != "ssh":
-            raise RemoteNodeError("ssh_not_supported", "This node does not use SSH transport", 409)
+            raise RemoteNodeError("ssh_not_supported", "这个节点不是通过 SSH 连接的。", 409)
         return SSHConnection(node)
 
     @staticmethod
     def _run(connection: SSHConnection, argv: list[str], timeout: float = 20.0, max_bytes: int = 1_000_000):
         result = connection.exec_argv(argv, timeout=timeout, max_bytes=max_bytes)
         if result["exit_code"] != 0:
-            raise RemoteNodeError("remote_command_failed", "The remote operation failed; inspect the sanitized task result", 502)
+            raise RemoteNodeError("remote_command_failed", "远程操作失败，请查看任务结果（已去掉敏感内容）。", 502)
         return result["stdout"]
 
     @staticmethod
@@ -387,7 +387,7 @@ class RemoteNodeManager:
             try:
                 info = json.loads(raw)
             except json.JSONDecodeError:
-                raise RemoteNodeError("docker_info_invalid", "The remote Docker daemon returned invalid JSON", 502) from None
+                raise RemoteNodeError("docker_info_invalid", "远程 Docker 返回的 JSON 不正确。", 502) from None
             containers = self._run(connection, self._docker_argv(node, "ps", "-a", "--format", "{{json .}}"), timeout=20, max_bytes=512_000)
             return {"node_id": node_id, "docker_info": safe_agent_payload(info), "containers": safe_agent_payload(self._json_lines(containers))}
 
@@ -403,7 +403,7 @@ class RemoteNodeManager:
         """State, CPU and memory of every container on an SSH node, over one connection."""
         node = self.get_node(node_id)
         if node["transport"] == "agent":
-            raise RemoteNodeError("agent_uses_jobs", "Agent nodes report container status through jobs", 409)
+            raise RemoteNodeError("agent_uses_jobs", "Agent 节点通过任务报告容器状态。", 409)
         with self._ssh(node_id) as connection:
             # Host figures first: they are wanted even where Docker is missing.
             try:
@@ -426,7 +426,7 @@ class RemoteNodeManager:
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:
-            raise RemoteNodeError("docker_inspect_invalid", "The remote Docker daemon returned invalid JSON", 502) from None
+            raise RemoteNodeError("docker_inspect_invalid", "远程 Docker 返回的 JSON 不正确。", 502) from None
         return {"node_id": node_id, "item": safe_agent_payload(data[0] if isinstance(data, list) and data else {})}
 
     def docker_logs(self, node_id: str, container: str, tail: int = 200) -> dict:
@@ -442,14 +442,14 @@ class RemoteNodeManager:
     def _require_remote_mutation(self, node: dict, confirm: bool):
         enabled = os.environ.get("QNAP_REMOTE_MUTATIONS_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
         if not enabled or not node["mutations_enabled"]:
-            raise RemoteNodeError("remote_mutations_disabled", "Remote Docker mutations require QNAP_REMOTE_MUTATIONS_ENABLED=true and node-level enablement", 409)
+            raise RemoteNodeError("remote_mutations_disabled", "远程 Docker 写操作需要设置 QNAP_REMOTE_MUTATIONS_ENABLED=true，并在节点上开启。", 409)
         if not confirm:
-            raise RemoteNodeError("remote_confirmation_required", "Explicit confirmation is required for remote mutations", 409)
+            raise RemoteNodeError("remote_confirmation_required", "远程写操作需要明确确认。", 409)
 
     def docker_action(self, node_id: str, container: str, action: str, confirm: bool) -> dict:
         container = safe_container_id(container)
         if action not in {"start", "stop", "restart", "pause", "unpause"}:
-            raise RemoteNodeError("remote_action_invalid", "The requested Docker action is not allowed", 422)
+            raise RemoteNodeError("remote_action_invalid", "不允许这个 Docker 操作。", 422)
         node = self.get_node(node_id)
         self._require_remote_mutation(node, confirm)
         if node["transport"] == "agent":
@@ -467,7 +467,7 @@ class RemoteNodeManager:
         try:
             items = json.loads(raw or "[]")
         except json.JSONDecodeError:
-            raise RemoteNodeError("compose_list_invalid", "The remote Compose CLI returned invalid JSON", 502) from None
+            raise RemoteNodeError("compose_list_invalid", "远程 Compose 返回的 JSON 不正确。", 502) from None
         return {"node_id": node_id, "items": items if isinstance(items, list) else []}
 
     def _compose_file(self, node: dict, compose_file: str) -> str:
@@ -479,7 +479,7 @@ class RemoteNodeManager:
         node = self.get_node(node_id)
         self._require_remote_mutation(node, confirm)
         if action not in {"up", "down", "restart", "pull"}:
-            raise RemoteNodeError("compose_action_invalid", "The Compose action is not allowed", 422)
+            raise RemoteNodeError("compose_action_invalid", "不允许这个 Compose 操作。", 422)
         path = self._compose_file(node, compose_file)
         if node["transport"] == "agent":
             return self.create_agent_job(node_id, "compose.action", {"compose_file": path, "action": action})
@@ -490,7 +490,7 @@ class RemoteNodeManager:
                 _, root = __import__("app.services.remote_nodes.ssh", fromlist=["safe_remote_path"]).safe_remote_path(path, node["compose_roots"])
                 info = _sftp_check_path(sftp, path, root)
                 if info is None or not __import__("stat").S_ISREG(info.st_mode):
-                    raise RemoteNodeError("compose_file_invalid", "The Compose file must be a regular file inside an approved root", 422)
+                    raise RemoteNodeError("compose_file_invalid", "Compose 文件必须是允许目录里的普通文件。", 422)
             finally:
                 sftp.close()
             argv = self._docker_argv(node, "compose", "-f", path)
@@ -508,7 +508,7 @@ class RemoteNodeManager:
     def file_list(self, node_id: str, path: str) -> dict:
         node = self.get_node(node_id)
         if node["transport"] != "ssh":
-            raise RemoteNodeError("ssh_file_browser_unavailable", "The file browser requires an SSH connection", 409)
+            raise RemoteNodeError("ssh_file_browser_unavailable", "文件浏览需要 SSH 连接。", 409)
         with self._ssh(node_id) as connection:
             sftp = connection.open_sftp()
             try:
@@ -516,14 +516,14 @@ class RemoteNodeManager:
             except RemoteNodeError:
                 raise
             except Exception as exc:
-                raise RemoteNodeError("remote_file_list_failed", "The remote directory could not be listed", 502) from exc
+                raise RemoteNodeError("remote_file_list_failed", "无法列出远程目录。", 502) from exc
             finally:
                 sftp.close()
 
     def file_read(self, node_id: str, path: str) -> dict:
         node = self.get_node(node_id)
         if node["transport"] != "ssh":
-            raise RemoteNodeError("ssh_file_browser_unavailable", "The file browser requires an SSH connection", 409)
+            raise RemoteNodeError("ssh_file_browser_unavailable", "文件浏览需要 SSH 连接。", 409)
         with self._ssh(node_id) as connection:
             sftp = connection.open_sftp()
             try:
@@ -531,14 +531,14 @@ class RemoteNodeManager:
             except RemoteNodeError:
                 raise
             except Exception as exc:
-                raise RemoteNodeError("remote_file_read_failed", "The remote file could not be read", 502) from exc
+                raise RemoteNodeError("remote_file_read_failed", "无法读取远程文件。", 502) from exc
             finally:
                 sftp.close()
 
     def file_upload(self, node_id: str, path: str, content: bytes) -> dict:
         node = self.get_node(node_id)
         if node["transport"] != "ssh":
-            raise RemoteNodeError("ssh_file_browser_unavailable", "The file browser requires an SSH connection", 409)
+            raise RemoteNodeError("ssh_file_browser_unavailable", "文件浏览需要 SSH 连接。", 409)
         with self._ssh(node_id) as connection:
             sftp = connection.open_sftp()
             try:
@@ -546,14 +546,14 @@ class RemoteNodeManager:
             except RemoteNodeError:
                 raise
             except Exception as exc:
-                raise RemoteNodeError("remote_file_upload_failed", "The remote file upload failed", 502) from exc
+                raise RemoteNodeError("remote_file_upload_failed", "上传远程文件失败。", 502) from exc
             finally:
                 sftp.close()
 
     def diagnose_ssh(self, node_id: str) -> dict:
         node = self.get_node(node_id)
         if node["transport"] != "ssh":
-            raise RemoteNodeError("ssh_diagnose_unavailable", "Only SSH nodes can be diagnosed", 409)
+            raise RemoteNodeError("ssh_diagnose_unavailable", "只有 SSH 节点可以诊断。", 409)
         from .ssh import diagnose_tcp
         return {"node_id": node_id, "host": node["host"], "port": int(node["port"]), **diagnose_tcp(node["host"], int(node["port"]))}
 
@@ -567,17 +567,17 @@ class RemoteNodeManager:
             return connection, channel
         except Exception as exc:
             connection.__exit__(None, None, None)
-            raise RemoteNodeError("ssh_terminal_open_failed", "The SSH terminal could not be opened", 502) from exc
+            raise RemoteNodeError("ssh_terminal_open_failed", "无法打开 SSH 终端。", 502) from exc
 
     def new_agent_enrollment(self, node_name: str, actor: str, ttl_seconds: int = 900) -> dict:
         name = str(node_name or "").strip()
         if not name or len(name) > 100:
-            raise RemoteNodeError("invalid_node_name", "The Agent node name is required", 422)
+            raise RemoteNodeError("invalid_node_name", "需要 Agent 节点名称。", 422)
         return self.store.create_enrollment(name, actor, ttl_seconds)
 
     def enroll_agent(self, token: str, payload: dict) -> dict:
         if not isinstance(token, str) or len(token) < 32 or len(token) > 256:
-            raise RemoteNodeError("enrollment_invalid", "The enrollment token is invalid", 401)
+            raise RemoteNodeError("enrollment_invalid", "注册令牌不正确。", 401)
         return self.store.consume_enrollment(token,
             hostname=str(payload.get("hostname") or "remote-host")[:120],
             platform=str(payload.get("platform") or "unknown")[:120],
@@ -594,13 +594,13 @@ class RemoteNodeManager:
         valid_current = bool(current) and verify(current, signature, timestamp, nonce, method, path, body)
         valid_pending = bool(pending) and verify(pending, signature, timestamp, nonce, method, path, body)
         if not (valid_current or valid_pending):
-            raise RemoteNodeError("agent_signature_invalid", "The Agent request signature is invalid or expired", 401)
+            raise RemoteNodeError("agent_signature_invalid", "Agent 请求的签名不正确或已过期。", 401)
         try:
             issued = int(timestamp)
         except ValueError:
-            raise RemoteNodeError("agent_timestamp_invalid", "The Agent timestamp is invalid", 401) from None
+            raise RemoteNodeError("agent_timestamp_invalid", "Agent 请求的时间不正确。", 401) from None
         if not self.store.accept_nonce(node_id, nonce, issued):
-            raise RemoteNodeError("agent_replay_rejected", "The Agent request nonce was already used", 409)
+            raise RemoteNodeError("agent_replay_rejected", "Agent 请求的随机数已经用过了。", 409)
         if valid_pending:
             self.store.promote_pending_agent_secret(node_id)
         return True
@@ -645,7 +645,7 @@ class RemoteNodeManager:
     def get_agent_job(self, node_id: str, job_id: str) -> dict:
         value = self.store.get_agent_job(node_id, job_id)
         if value is None:
-            raise RemoteNodeError("agent_job_not_found", "The Agent job was not found", 404)
+            raise RemoteNodeError("agent_job_not_found", "没有找到这个 Agent 任务。", 404)
         return value
 
     def rotate_agent_secret(self, node_id: str) -> dict:
@@ -656,7 +656,7 @@ class RemoteNodeManager:
 
     def revoke_node(self, node_id: str) -> dict:
         if not self.store.revoke(node_id):
-            raise RemoteNodeError("node_not_found", "Remote node was not found", 404)
+            raise RemoteNodeError("node_not_found", "没有找到这个远程节点。", 404)
         return {"node_id": node_id, "revoked": True}
 
     def audit(self, *, actor: str, role: str, action: str, target: str, result: str, detail: dict | None = None):

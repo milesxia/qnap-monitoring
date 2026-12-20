@@ -26,19 +26,19 @@ def _paramiko():
         import paramiko
         return paramiko
     except Exception as exc:
-        raise RemoteNodeError("ssh_dependency_missing", "Paramiko is not installed; install the T07 repair requirements", 503) from exc
+        raise RemoteNodeError("ssh_dependency_missing", "没有安装 Paramiko，请安装 T07 修复所需的依赖。", 503) from exc
 
 
 def validate_host(host: str) -> str:
     value = str(host or "").strip().rstrip(".")
     if not value or len(value) > 253 or not HOST_RE.fullmatch(value) or value.startswith("-"):
-        raise RemoteNodeError("invalid_ssh_host", "A valid SSH host or IP address is required", 422)
+        raise RemoteNodeError("invalid_ssh_host", "需要有效的 SSH 主机名或 IP 地址。", 422)
     if value.casefold() in {"localhost", "metadata", "metadata.google.internal", "instance-data"}:
-        raise RemoteNodeError("ssh_host_rejected", "Loopback and metadata hostnames are not allowed", 422)
+        raise RemoteNodeError("ssh_host_rejected", "不允许使用回环地址或云平台元数据主机名。", 422)
     try:
         return value.encode("idna").decode("ascii").lower()
     except UnicodeError as exc:
-        raise RemoteNodeError("invalid_ssh_host", "The SSH hostname is invalid", 422) from exc
+        raise RemoteNodeError("invalid_ssh_host", "SSH 主机名不正确。", 422) from exc
 
 
 def _validate_ip(raw: str):
@@ -49,9 +49,9 @@ def _validate_ip(raw: str):
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
     if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
-        raise RemoteNodeError("ssh_address_rejected", "Loopback, link-local, unspecified and multicast addresses are not allowed", 422)
+        raise RemoteNodeError("ssh_address_rejected", "不允许使用回环、链路本地、未指定或组播地址。", 422)
     if str(ip) in {"169.254.169.254", "100.100.100.200"}:
-        raise RemoteNodeError("ssh_metadata_address_rejected", "Cloud metadata addresses are not allowed", 422)
+        raise RemoteNodeError("ssh_metadata_address_rejected", "不允许使用云平台元数据地址。", 422)
 
 
 def _resolved_addresses(host: str, port: int):
@@ -59,9 +59,9 @@ def _resolved_addresses(host: str, port: int):
     try:
         rows = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError as exc:
-        raise RemoteNodeError("ssh_dns_failed", "The SSH host could not be resolved", 502) from exc
+        raise RemoteNodeError("ssh_dns_failed", "无法解析 SSH 主机名。", 502) from exc
     if not rows:
-        raise RemoteNodeError("ssh_dns_empty", "The SSH host did not resolve to an address", 502)
+        raise RemoteNodeError("ssh_dns_empty", "SSH 主机名没有解析到地址。", 502)
     result = []
     seen = set()
     for family, socktype, proto, canonname, sockaddr in rows:
@@ -89,7 +89,7 @@ def _connect_socket(host: str, port: int, timeout: float = 8.0):
         except OSError as exc:
             last_error = exc
             sock.close()
-    raise RemoteNodeError("ssh_connect_failed", "Could not connect to the SSH host", 502) from last_error
+    raise RemoteNodeError("ssh_connect_failed", "连不上 SSH 主机。", 502) from last_error
 
 
 def diagnose_tcp(host: str, port: int) -> dict:
@@ -135,14 +135,14 @@ def probe_host_key(host: str, port: int) -> dict:
     except RemoteNodeError:
         raise
     except Exception as exc:
-        raise RemoteNodeError("ssh_host_key_probe_failed", "Could not open the SSH transport", 502) from exc
+        raise RemoteNodeError("ssh_host_key_probe_failed", "无法建立 SSH 传输通道。", 502) from exc
     try:
         transport.start_client(timeout=8)
         key = transport.get_remote_server_key()
         return {"key_type": key.get_name(), "key_data": base64.b64encode(key.asbytes()).decode("ascii"),
                 "fingerprint": fingerprint(key), "host": validate_host(host), "port": int(port)}
     except Exception as exc:
-        raise RemoteNodeError("ssh_host_key_probe_failed", "Could not retrieve the SSH host key", 502) from exc
+        raise RemoteNodeError("ssh_host_key_probe_failed", "无法获取 SSH 主机密钥。", 502) from exc
     finally:
         transport.close()
 
@@ -161,7 +161,7 @@ def _load_private_key(credentials: dict):
             return key_class.from_private_key(io.StringIO(raw), password=passphrase)
         except Exception:
             continue
-    raise RemoteNodeError("ssh_private_key_invalid", "The private key could not be parsed; check its format and passphrase", 422)
+    raise RemoteNodeError("ssh_private_key_invalid", "无法读取私钥，请检查格式和口令。", 422)
 
 
 class SSHConnection:
@@ -174,23 +174,23 @@ class SSHConnection:
     def __enter__(self):
         node = self.node
         if not node.get("host_key_fingerprint") or not node.get("host_key_data"):
-            raise RemoteNodeError("ssh_host_key_untrusted", "Verify and trust the SSH host fingerprint before connecting", 409)
+            raise RemoteNodeError("ssh_host_key_untrusted", "连接前请先核对并信任 SSH 主机指纹。", 409)
         try:
             transport = self._paramiko.Transport(_connect_socket(node["host"], int(node["port"]), self.timeout))
         except RemoteNodeError:
             raise
         except Exception as exc:
-            raise RemoteNodeError("ssh_connection_failed", "The SSH transport could not be opened", 502) from exc
+            raise RemoteNodeError("ssh_connection_failed", "无法建立 SSH 传输通道。", 502) from exc
         try:
             transport.banner_timeout = self.timeout
             transport.auth_timeout = self.timeout
             transport.start_client(timeout=self.timeout)
             server_key = transport.get_remote_server_key()
             if fingerprint(server_key) != node["host_key_fingerprint"]:
-                raise RemoteNodeError("ssh_host_key_changed", "The SSH host key changed; connection was refused", 409)
+                raise RemoteNodeError("ssh_host_key_changed", "SSH 主机密钥变了，已拒绝连接。", 409)
             expected = base64.b64decode(node["host_key_data"], validate=True)
             if server_key.asbytes() != expected:
-                raise RemoteNodeError("ssh_host_key_changed", "The SSH host key does not match the pinned key", 409)
+                raise RemoteNodeError("ssh_host_key_changed", "SSH 主机密钥和记录的不一致。", 409)
             credentials = node.get("credentials", {})
             auth_method = node.get("auth_method", "key")
             key = _load_private_key(credentials) if auth_method in {"key", "key_or_password"} else None
@@ -206,7 +206,7 @@ class SSHConnection:
                 except Exception as exc:
                     auth_error = exc
             if not transport.is_authenticated():
-                raise RemoteNodeError("ssh_auth_failed", "SSH authentication failed", 401) from auth_error
+                raise RemoteNodeError("ssh_auth_failed", "SSH 认证失败。", 401) from auth_error
             self.transport = transport
             return self
         except RemoteNodeError:
@@ -214,7 +214,7 @@ class SSHConnection:
             raise
         except Exception as exc:
             transport.close()
-            raise RemoteNodeError("ssh_connection_failed", "The SSH connection could not be established", 502) from exc
+            raise RemoteNodeError("ssh_connection_failed", "无法建立 SSH 连接。", 502) from exc
 
     def __exit__(self, exc_type, exc, tb):
         if self.transport is not None:
@@ -223,9 +223,9 @@ class SSHConnection:
 
     def exec_argv(self, argv: list[str], *, timeout: float | None = None, max_bytes: int = MAX_OUTPUT) -> dict:
         if not self.transport or not self.transport.is_authenticated():
-            raise RemoteNodeError("ssh_not_connected", "The SSH connection is not authenticated", 503)
+            raise RemoteNodeError("ssh_not_connected", "SSH 连接还没有通过认证。", 503)
         if not argv or len(argv) > 80 or any(not isinstance(x, str) or "\x00" in x for x in argv):
-            raise RemoteNodeError("ssh_command_invalid", "The remote operation arguments are invalid", 422)
+            raise RemoteNodeError("ssh_command_invalid", "远程操作的参数不正确。", 422)
         command = " ".join(shlex.quote(x) for x in argv)
         channel = None
         try:
@@ -240,51 +240,51 @@ class SSHConnection:
                 while channel.recv_stderr_ready():
                     stderr.extend(channel.recv_stderr(65536))
                 if len(stdout) + len(stderr) > max_bytes:
-                    raise RemoteNodeError("ssh_output_too_large", "The remote command output exceeded the limit", 413)
+                    raise RemoteNodeError("ssh_output_too_large", "远程命令的输出超过上限。", 413)
                 if channel.exit_status_ready() and not channel.recv_ready() and not channel.recv_stderr_ready():
                     break
                 if time.monotonic() > deadline:
-                    raise RemoteNodeError("ssh_command_timeout", "The remote operation timed out", 504)
+                    raise RemoteNodeError("ssh_command_timeout", "远程操作超时。", 504)
                 time.sleep(0.03)
             return {"exit_code": channel.recv_exit_status(), "stdout": stdout.decode("utf-8", "replace"),
                     "stderr": stderr.decode("utf-8", "replace")}
         except RemoteNodeError:
             raise
         except Exception as exc:
-            raise RemoteNodeError("ssh_command_failed", "The remote command channel failed", 502) from exc
+            raise RemoteNodeError("ssh_command_failed", "远程命令通道出错。", 502) from exc
         finally:
             if channel is not None:
                 channel.close()
 
     def open_sftp(self):
         if not self.transport or not self.transport.is_authenticated():
-            raise RemoteNodeError("ssh_not_connected", "The SSH connection is not authenticated", 503)
+            raise RemoteNodeError("ssh_not_connected", "SSH 连接还没有通过认证。", 503)
         try:
             return self.transport.open_sftp_client()
         except Exception as exc:
-            raise RemoteNodeError("ssh_sftp_unavailable", "The remote SFTP subsystem is unavailable", 502) from exc
+            raise RemoteNodeError("ssh_sftp_unavailable", "远程主机的 SFTP 不可用。", 502) from exc
 
 
 def safe_container_id(value: str) -> str:
     text = str(value or "")
     if not IDENT_RE.fullmatch(text):
-        raise RemoteNodeError("invalid_container_identifier", "The container identifier is invalid", 422)
+        raise RemoteNodeError("invalid_container_identifier", "容器标识不正确。", 422)
     return text
 
 
 def safe_project_name(value: str) -> str:
     text = str(value or "")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", text):
-        raise RemoteNodeError("invalid_compose_project", "The Compose project name is invalid", 422)
+        raise RemoteNodeError("invalid_compose_project", "Compose 项目名称不正确。", 422)
     return text
 
 
 def safe_remote_path(path: str, roots: list[str]) -> tuple[str, str]:
     if not isinstance(path, str) or not path.startswith("/") or "\\" in path or "\x00" in path:
-        raise RemoteNodeError("invalid_remote_path", "An absolute POSIX path is required", 422)
+        raise RemoteNodeError("invalid_remote_path", "需要 POSIX 绝对路径。", 422)
     parts = path.split("/")
     if any(part in {".", ".."} for part in parts):
-        raise RemoteNodeError("remote_path_traversal", "Path traversal is not allowed", 422)
+        raise RemoteNodeError("remote_path_traversal", "路径里不能有 ..。", 422)
     normalized = posixpath.normpath(path)
     allowed = []
     for root in roots:
@@ -293,7 +293,7 @@ def safe_remote_path(path: str, roots: list[str]) -> tuple[str, str]:
         allowed.append(posixpath.normpath(root))
     matched = next((root for root in allowed if normalized == root or normalized.startswith(root.rstrip("/") + "/")), None)
     if matched is None:
-        raise RemoteNodeError("remote_path_outside_roots", "The path is outside the node's approved file roots", 403)
+        raise RemoteNodeError("remote_path_outside_roots", "这个路径不在节点允许访问的目录里。", 403)
     return normalized, matched
 
 
@@ -301,9 +301,9 @@ def _sftp_check_path(sftp, path: str, root: str, *, allow_missing_leaf: bool = F
     try:
         root_stat = sftp.lstat(root)
     except OSError as exc:
-        raise RemoteNodeError("remote_root_unavailable", "The approved remote root is unavailable", 404) from exc
+        raise RemoteNodeError("remote_root_unavailable", "允许访问的远程目录不可用。", 404) from exc
     if stat.S_ISLNK(root_stat.st_mode) or not stat.S_ISDIR(root_stat.st_mode):
-        raise RemoteNodeError("remote_root_unsafe", "The approved remote root must be a real directory", 403)
+        raise RemoteNodeError("remote_root_unsafe", "允许访问的远程目录必须是真实目录。", 403)
     relative = posixpath.relpath(path, root)
     current = root
     if relative == ".":
@@ -311,18 +311,18 @@ def _sftp_check_path(sftp, path: str, root: str, *, allow_missing_leaf: bool = F
     parts = relative.split("/")
     for index, part in enumerate(parts):
         if part in {"", ".", ".."}:
-            raise RemoteNodeError("remote_path_traversal", "Path traversal is not allowed", 422)
+            raise RemoteNodeError("remote_path_traversal", "路径里不能有 ..。", 422)
         current = posixpath.join(current, part)
         try:
             info = sftp.lstat(current)
         except OSError:
             if allow_missing_leaf and index == len(parts) - 1:
                 return None
-            raise RemoteNodeError("remote_path_not_found", "The remote path was not found", 404)
+            raise RemoteNodeError("remote_path_not_found", "没有找到这个远程路径。", 404)
         if stat.S_ISLNK(info.st_mode):
-            raise RemoteNodeError("remote_symlink_rejected", "Symbolic links are not followed by the remote file browser", 403)
+            raise RemoteNodeError("remote_symlink_rejected", "远程文件浏览不跟随符号链接。", 403)
         if index < len(parts) - 1 and not stat.S_ISDIR(info.st_mode):
-            raise RemoteNodeError("remote_path_not_directory", "A parent path component is not a directory", 422)
+            raise RemoteNodeError("remote_path_not_directory", "路径中间有一段不是目录。", 422)
     return info
 
 
@@ -349,28 +349,28 @@ def sftp_read(sftp, raw_path: str, roots: list[str]) -> dict:
     path, root = safe_remote_path(raw_path, roots)
     info = _sftp_check_path(sftp, path, root)
     if not stat.S_ISREG(info.st_mode):
-        raise RemoteNodeError("remote_file_not_regular", "Only regular files can be read", 422)
+        raise RemoteNodeError("remote_file_not_regular", "只能读取普通文件。", 422)
     if int(info.st_size) > MAX_FILE_READ:
-        raise RemoteNodeError("remote_file_too_large", "The file exceeds the 2 MiB preview limit", 413)
+        raise RemoteNodeError("remote_file_too_large", "文件超过 2 MiB 的预览上限。", 413)
     with sftp.open(path, "rb") as stream:
         data = stream.read(MAX_FILE_READ + 1)
     if len(data) > MAX_FILE_READ:
-        raise RemoteNodeError("remote_file_too_large", "The file exceeds the 2 MiB preview limit", 413)
+        raise RemoteNodeError("remote_file_too_large", "文件超过 2 MiB 的预览上限。", 413)
     return {"path": path, "size": len(data), "content_base64": base64.b64encode(data).decode("ascii")}
 
 
 def sftp_upload(sftp, raw_path: str, roots: list[str], content: bytes) -> dict:
     if len(content) > MAX_FILE_UPLOAD:
-        raise RemoteNodeError("remote_upload_too_large", "The upload is limited to 20 MiB", 413)
+        raise RemoteNodeError("remote_upload_too_large", "上传文件最大 20 MiB。", 413)
     path, root = safe_remote_path(raw_path, roots)
     parent = posixpath.dirname(path)
     _sftp_check_path(sftp, parent, root)
     parent_info = sftp.lstat(parent)
     if not stat.S_ISDIR(parent_info.st_mode):
-        raise RemoteNodeError("remote_parent_not_directory", "The upload parent must be a directory", 422)
+        raise RemoteNodeError("remote_parent_not_directory", "上传位置必须是目录。", 422)
     try:
         sftp.lstat(path)
-        raise RemoteNodeError("remote_file_exists", "Uploads do not overwrite existing files", 409)
+        raise RemoteNodeError("remote_file_exists", "上传不会覆盖已有的文件。", 409)
     except OSError:
         pass
     temporary = posixpath.join(parent, ".qnap-upload-" + uuid.uuid4().hex + ".tmp")
@@ -386,5 +386,5 @@ def sftp_upload(sftp, raw_path: str, roots: list[str], content: bytes) -> dict:
             pass
         if isinstance(exc, RemoteNodeError):
             raise
-        raise RemoteNodeError("remote_upload_failed", "The remote upload could not be completed", 502) from exc
+        raise RemoteNodeError("remote_upload_failed", "远程上传没能完成。", 502) from exc
     return {"path": path, "size": len(content), "created": True}

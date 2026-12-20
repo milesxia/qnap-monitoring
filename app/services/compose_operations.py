@@ -94,19 +94,19 @@ class ComposeProjectOperations:
 
     def _require_engine(self, *, mutations: bool) -> None:
         if self.engine is None or not getattr(self.engine, "enabled", False):
-            raise ComposeOperationError("docker_engine_disabled", "Docker Engine integration is disabled", 503)
+            raise ComposeOperationError("docker_engine_disabled", "Docker 集成未启用。", 503)
         if mutations:
             if not getattr(self.engine, "mutations_enabled", False):
                 raise ComposeOperationError(
                     "docker_mutations_disabled",
-                    "Compose lifecycle actions require QNAP_DOCKER_MUTATIONS_ENABLED=true",
+                    "Compose 操作需要设置 QNAP_DOCKER_MUTATIONS_ENABLED=true。",
                     409,
                 )
             # On by default like the other Docker actions (operators and admins only).
             if not _enabled_from_env("QNAP_COMPOSE_OPERATIONS_ENABLED", True):
                 raise ComposeOperationError(
                     "compose_operations_disabled",
-                    "Compose lifecycle actions require QNAP_COMPOSE_OPERATIONS_ENABLED=true",
+                    "Compose 操作需要设置 QNAP_COMPOSE_OPERATIONS_ENABLED=true。",
                     409,
                 )
 
@@ -115,7 +115,7 @@ class ComposeProjectOperations:
         if not command:
             raise ComposeOperationError(
                 "compose_cli_unavailable",
-                "Docker Compose CLI is unavailable inside the monitoring container; configure QNAP_COMPOSE_CLI",
+                "面板容器里不能使用 Docker Compose，请设置 QNAP_COMPOSE_CLI。",
                 503,
             )
         return list(command)
@@ -163,13 +163,13 @@ class ComposeProjectOperations:
                 shell=False,
             )
         except subprocess.TimeoutExpired as exc:
-            raise ComposeOperationError("compose_command_timeout", "Docker Compose command timed out", 504) from exc
+            raise ComposeOperationError("compose_command_timeout", "Docker Compose 命令超时。", 504) from exc
         except OSError as exc:
-            raise ComposeOperationError("compose_cli_execution_failed", "Docker Compose CLI could not be executed", 503) from exc
+            raise ComposeOperationError("compose_cli_execution_failed", "无法执行 Docker Compose。", 503) from exc
 
     def _resolve_target(self, project_id: str, filename: str | None) -> tuple[dict[str, Any], Path, str]:
         if not PROJECT_ID_RE.fullmatch(project_id or ""):
-            raise ComposeOperationError("invalid_project_id", "Invalid Compose project identifier", 422)
+            raise ComposeOperationError("invalid_project_id", "Compose 项目标识不正确。", 422)
         try:
             project = self.editor._resolve_project(project_id, self.discovery, self.engine)
             path, selected = self.editor._compose_path(project, filename)
@@ -179,9 +179,9 @@ class ComposeProjectOperations:
         try:
             canonical = directory.resolve(strict=True)
         except OSError as exc:
-            raise ComposeOperationError("project_directory_unavailable", "Compose project directory is unavailable", 404) from exc
+            raise ComposeOperationError("project_directory_unavailable", "Compose 项目目录不可用。", 404) from exc
         if canonical != directory or not canonical.is_dir():
-            raise ComposeOperationError("project_path_changed", "Compose project path changed; refresh discovery", 409)
+            raise ComposeOperationError("project_path_changed", "Compose 项目路径变了，请重新扫描。", 409)
         return project, path, selected
 
     def _protected_project_names(self) -> set[str]:
@@ -276,29 +276,29 @@ class ComposeProjectOperations:
         except ComposeEditorError as exc:
             raise ComposeOperationError(exc.code, exc.message, exc.status_code, **exc.details) from exc
         except UnicodeError as exc:
-            raise ComposeOperationError("invalid_encoding", "Compose file is not valid UTF-8", 422) from exc
+            raise ComposeOperationError("invalid_encoding", "Compose 文件不是有效的 UTF-8。", 422) from exc
         services = structural.get("services", [])
         if not services:
-            raise ComposeOperationError("services_required", "Compose document has no services", 422)
+            raise ComposeOperationError("services_required", "Compose 文件里没有服务。", 422)
         directory = Path(project["directory"])
         base = self._compose_base(directory, selected, project)
         config = self._run_cli(base + ["config", "--quiet"], directory, timeout=self.cli_timeout)
         if config.returncode != 0:
-            raise ComposeOperationError("compose_config_invalid", "Docker Compose configuration validation failed", 422)
+            raise ComposeOperationError("compose_config_invalid", "Docker Compose 配置校验失败。", 422)
         service_result = self._run_cli(base + ["config", "--services"], directory, timeout=self.cli_timeout)
         if service_result.returncode != 0:
-            raise ComposeOperationError("compose_services_unavailable", "Compose service inventory could not be read", 502)
+            raise ComposeOperationError("compose_services_unavailable", "无法读取 Compose 服务列表。", 502)
         names = [line.strip() for line in (service_result.stdout or "").splitlines() if line.strip()]
         names = [name for name in names if SERVICE_NAME_RE.fullmatch(name)][:100]
         if not names:
-            raise ComposeOperationError("compose_services_unavailable", "Compose service inventory is empty or invalid", 422)
+            raise ComposeOperationError("compose_services_unavailable", "Compose 服务列表为空或不正确。", 422)
         return project, path, selected, names
 
     def _list_project_containers(self, directory: Path, filename: str, project: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], bool]:
         base = self._compose_base(directory, filename, project)
         result = self._run_cli(base + ["ps", "--all", "--format", "json"], directory, timeout=self.cli_timeout)
         if result.returncode != 0:
-            raise ComposeOperationError("compose_container_inventory_failed", "Compose container inventory could not be read", 502)
+            raise ComposeOperationError("compose_container_inventory_failed", "无法读取 Compose 容器列表。", 502)
         output = (result.stdout or "").strip()
         if not output:
             return [], False
@@ -311,10 +311,10 @@ class ComposeProjectOperations:
                 try:
                     item = json.loads(line)
                 except json.JSONDecodeError as exc:
-                    raise ComposeOperationError("compose_container_inventory_invalid", "Compose returned an invalid container inventory", 502) from exc
+                    raise ComposeOperationError("compose_container_inventory_invalid", "Compose 返回的容器列表不正确。", 502) from exc
                 raw_items.append(item)
         if not all(isinstance(item, dict) for item in raw_items):
-            raise ComposeOperationError("compose_container_inventory_invalid", "Compose returned an invalid container inventory", 502)
+            raise ComposeOperationError("compose_container_inventory_invalid", "Compose 返回的容器列表不正确。", 502)
         safe: list[dict[str, Any]] = []
         for item in raw_items[:MAX_PREVIEW_CONTAINERS]:
             safe.append({
@@ -329,7 +329,7 @@ class ComposeProjectOperations:
     def preview(self, project_id: str, operation: str, filename: str | None = None) -> dict[str, Any]:
         self._require_engine(mutations=False)
         if operation not in {"up", "down", "restart"}:
-            raise ComposeOperationError("invalid_compose_operation", "Compose operation must be up, down, or restart", 422)
+            raise ComposeOperationError("invalid_compose_operation", "Compose 操作只能是 up、down 或 restart。", 422)
         project, path, selected, services = self._load_and_validate(project_id, filename)
         containers, truncated = self._list_project_containers(path.parent, selected, project)
         protected = self._is_protected(project, containers)
@@ -383,12 +383,12 @@ class ComposeProjectOperations:
         filename = request.get("file")
         timeout = _bounded_timeout(request.get("timeout", DEFAULT_TIMEOUT_SECONDS))
         if operation == "down" and request.get("confirm") is not True:
-            raise ComposeOperationError("confirmation_required", "Compose Down requires explicit confirm=true", 400)
+            raise ComposeOperationError("confirmation_required", "Compose Down 需要明确设置 confirm=true。", 400)
         plan = await asyncio.to_thread(self.preview, project_id, operation, filename)
         if plan.get("protected_project"):
             raise ComposeOperationError(
                 "protected_compose_project",
-                "This Compose project contains or identifies the monitoring application and cannot be managed from itself",
+                "这个 Compose 项目包含面板自己，不能在面板里管理。",
                 409,
             )
         identity_before = {"status": "not_applicable"}
@@ -418,7 +418,7 @@ class ComposeProjectOperations:
         if result.returncode != 0:
             raise ComposeOperationError(
                 "compose_command_failed",
-                f"Docker Compose {operation} failed; command output was suppressed to protect environment values",
+                f"Docker Compose {operation} 失败；为保护环境变量，没有显示命令输出。",
                 502,
                 exit_code=int(result.returncode),
             )

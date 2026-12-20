@@ -63,7 +63,7 @@ class AutomationUpdateManager:
         tasks = getattr(app.state, "docker_tasks", None)
         engine = getattr(app.state, "docker_engine", None)
         if tasks is None:
-            raise AutomationUpdateError("task_queue_unavailable", "Persistent Docker task queue is not initialized", 503)
+            raise AutomationUpdateError("task_queue_unavailable", "Docker 任务队列还没有就绪。", 503)
         try:
             poll = int(os.environ.get("QNAP_AUTOMATION_RECOVERY_POLL_SECONDS", "30"))
         except (TypeError, ValueError):
@@ -121,34 +121,34 @@ class AutomationUpdateManager:
 
     def _require_mutations(self) -> None:
         if self.engine is None or not getattr(self.engine, "enabled", False):
-            raise AutomationUpdateError("docker_engine_disabled", "Docker Engine integration is disabled", 503)
+            raise AutomationUpdateError("docker_engine_disabled", "Docker 集成未启用。", 503)
         if not getattr(self.engine, "mutations_enabled", False):
-            raise AutomationUpdateError("docker_mutations_disabled", "Container updates require QNAP_DOCKER_MUTATIONS_ENABLED=true", 409)
+            raise AutomationUpdateError("docker_mutations_disabled", "容器更新需要设置 QNAP_DOCKER_MUTATIONS_ENABLED=true。", 409)
         required = ("inspect_container_for_recreate", "create_container_from_snapshot", "rename_container", "remove_container", "container_events")
         missing = [name for name in required if not callable(getattr(self.engine, name, None))]
         if missing:
-            raise AutomationUpdateError("docker_update_api_unavailable", "Docker Engine update capabilities are unavailable", 503)
+            raise AutomationUpdateError("docker_update_api_unavailable", "Docker 引擎不支持更新功能。", 503)
 
     def _inventory(self) -> list[dict[str, Any]]:
         if self.engine is None or not getattr(self.engine, "enabled", False):
-            raise AutomationUpdateError("docker_engine_unavailable", "Docker Engine is not connected", 503)
+            raise AutomationUpdateError("docker_engine_unavailable", "没有连接到 Docker 引擎。", 503)
         result = self.engine.list_containers(200)
         if not isinstance(result, dict) or result.get("truncated") or not isinstance(result.get("items"), list):
-            raise AutomationUpdateError("container_inventory_incomplete", "Docker inventory is incomplete; update/recovery was blocked", 409)
+            raise AutomationUpdateError("container_inventory_incomplete", "Docker 容器列表不完整，已阻止更新或恢复。", 409)
         return result["items"]
 
     @staticmethod
     def _id(value: Any) -> str:
         text = str(value or "").strip().lower()
         if not _CONTAINER_ID_RE.fullmatch(text):
-            raise AutomationUpdateError("invalid_container_id", "Container ID is invalid", 422)
+            raise AutomationUpdateError("invalid_container_id", "容器 ID 不正确。", 422)
         return text
 
     def _container(self, container_id: str) -> dict[str, Any]:
         safe_id = self._id(container_id)
         matches = [item for item in self._inventory() if str(item.get("id", item.get("container_id", ""))).lower() == safe_id]
         if len(matches) != 1:
-            raise AutomationUpdateError("container_not_found_or_ambiguous", "Container is not present exactly once in the current inventory", 404)
+            raise AutomationUpdateError("container_not_found_or_ambiguous", "这个容器在当前列表里不是恰好出现一次。", 404)
         return matches[0]
 
     def _is_management(self, item: dict[str, Any], container_id: str) -> bool:
@@ -161,7 +161,7 @@ class AutomationUpdateManager:
     def _split_image_reference(reference: str) -> tuple[str, str | None]:
         value = str(reference or "").strip()
         if not value or value.startswith("sha256:") or "@sha256:" in value:
-            raise AutomationUpdateError("digest_pinned_image", "Digest-pinned or image-ID references are immutable and are not auto-updated", 409)
+            raise AutomationUpdateError("digest_pinned_image", "用摘要或镜像 ID 固定的镜像不会变，不能自动更新。", 409)
         last_slash = value.rfind("/")
         last_colon = value.rfind(":")
         if last_colon > last_slash:
@@ -232,7 +232,7 @@ class AutomationUpdateManager:
         item = self._container(container_id)
         safe_id = self._id(container_id)
         if self._is_management(item, safe_id):
-            raise AutomationUpdateError("management_container_protected", "QNAP Monitoring cannot be updated or auto-recovered by itself", 403)
+            raise AutomationUpdateError("management_container_protected", "QNAP Monitoring 不能更新或自动恢复它自己。", 403)
         allowed = {
             "auto_update_enabled", "check_interval_seconds", "cleanup_old_image", "recovery_enabled",
             "recover_on_unhealthy", "recover_on_abnormal_exit", "recover_on_normal_exit",
@@ -240,7 +240,7 @@ class AutomationUpdateManager:
             "threshold_consecutive_samples", "recovery_cooldown_seconds", "max_recovery_attempts", "mirror_id",
         }
         if set(values) - allowed:
-            raise AutomationUpdateError("unknown_policy_fields", "Policy contains unsupported fields", 422)
+            raise AutomationUpdateError("unknown_policy_fields", "策略里有不支持的字段。", 422)
         mirror_id = values.get("mirror_id")
         if mirror_id:
             try:
@@ -249,18 +249,18 @@ class AutomationUpdateManager:
                 raise AutomationUpdateError(exc.code, exc.message, exc.status_code) from exc
         check_interval = int(values.get("check_interval_seconds", 21600))
         if not 900 <= check_interval <= 604800:
-            raise AutomationUpdateError("invalid_check_interval", "Update check interval must be 15 minutes to 7 days", 422)
+            raise AutomationUpdateError("invalid_check_interval", "检查更新的间隔必须在 15 分钟到 7 天之间。", 422)
         for key in ("cpu_threshold_percent", "memory_threshold_percent"):
             value = values.get(key)
             if value is not None and (not isinstance(value, (int, float)) or not 1 <= float(value) <= 100):
-                raise AutomationUpdateError("invalid_resource_threshold", f"{key} must be between 1 and 100", 422)
+                raise AutomationUpdateError("invalid_resource_threshold", f"{key} 必须在 1 到 100 之间。", 422)
         consecutive = int(values.get("threshold_consecutive_samples", 3))
         cooldown = int(values.get("recovery_cooldown_seconds", 300))
         attempts = int(values.get("max_recovery_attempts", 3))
         if not 2 <= consecutive <= 20 or not 60 <= cooldown <= 86400 or not 1 <= attempts <= 10:
-            raise AutomationUpdateError("invalid_recovery_policy", "Recovery sample, cooldown or retry bounds are invalid", 422)
+            raise AutomationUpdateError("invalid_recovery_policy", "恢复的采样、冷却或重试设置超出范围。", 422)
         if not bool(values.get("recovery_enabled", False)) and (values.get("cpu_threshold_percent") is not None or values.get("memory_threshold_percent") is not None):
-            raise AutomationUpdateError("recovery_disabled", "Resource thresholds require recovery_enabled=true", 422)
+            raise AutomationUpdateError("recovery_disabled", "资源阈值需要先开启自动恢复（recovery_enabled=true）。", 422)
         return self.store.upsert_policy(safe_id, values, self._identity_key(safe_id, item))
 
     def preview_update(self, container_id: str, mirror_id: str | None = None) -> dict[str, Any]:
@@ -268,17 +268,17 @@ class AutomationUpdateManager:
         safe_id = self._id(container_id)
         item = self._container(safe_id)
         if self._is_management(item, safe_id):
-            raise AutomationUpdateError("management_container_protected", "QNAP Monitoring cannot update itself", 403)
+            raise AutomationUpdateError("management_container_protected", "QNAP Monitoring 不能更新它自己。", 403)
         state = str(item.get("state") or item.get("status") or "").lower()
         if state not in {"running", "restarting"}:
-            raise AutomationUpdateError("container_not_running", "Only running containers can be updated automatically; stopped containers are left untouched", 409)
+            raise AutomationUpdateError("container_not_running", "只有运行中的容器会自动更新，已停止的容器不会被改动。", 409)
         snapshot = self.engine.inspect_container_for_recreate(safe_id)
         config = snapshot.get("config") if isinstance(snapshot.get("config"), dict) else {}
         image_reference = str(config.get("Image") or snapshot.get("image") or "").strip()
         repository, tag = self._split_image_reference(image_reference)
         old_image_id = str(snapshot.get("image_id") or snapshot.get("image") or item.get("image_id") or "")
         if not _IMAGE_ID_RE.fullmatch(old_image_id):
-            raise AutomationUpdateError("old_image_id_unavailable", "The current image ID could not be verified; update was blocked", 409)
+            raise AutomationUpdateError("old_image_id_unavailable", "无法确认当前的镜像 ID，已阻止更新。", 409)
         try:
             old_image = self.engine.inspect_image(old_image_id)
             mirror = self.mirror_catalog.get(mirror_id) if mirror_id else None
@@ -288,10 +288,10 @@ class AutomationUpdateManager:
         except RegistryMirrorError as exc:
             raise AutomationUpdateError(exc.code, exc.message, exc.status_code) from exc
         except Exception as exc:
-            raise AutomationUpdateError("image_update_check_failed", "The latest image could not be checked or pulled", 502) from exc
+            raise AutomationUpdateError("image_update_check_failed", "无法检查或拉取最新的镜像。", 502) from exc
         new_image_id = str(new_image.get("id") or "")
         if not _IMAGE_ID_RE.fullmatch(new_image_id):
-            raise AutomationUpdateError("new_image_id_unavailable", "The pulled image ID could not be verified", 502)
+            raise AutomationUpdateError("new_image_id_unavailable", "无法确认拉取到的镜像 ID。", 502)
         if new_image_id == old_image_id:
             return {
                 "update_available": False,
@@ -306,7 +306,7 @@ class AutomationUpdateManager:
             }
         original_name = str(snapshot.get("name") or item.get("name") or "").lstrip("/")
         if not original_name or len(original_name) > 128 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", original_name):
-            raise AutomationUpdateError("invalid_container_name", "Container name is not safe for controlled recreation", 409)
+            raise AutomationUpdateError("invalid_container_name", "容器名称不适合安全地重建。", 409)
         backup_name = f"qnap-update-backup-{safe_id[:12]}-{_now()}"
         plan = self.store.save_plan(
             container_id=safe_id,
@@ -344,7 +344,7 @@ class AutomationUpdateManager:
         except RegistryMirrorError as exc:
             raise AutomationUpdateError(exc.code, exc.message, exc.status_code) from exc
         except Exception as exc:
-            raise AutomationUpdateError("image_pull_failed", "Image pull failed", 502) from exc
+            raise AutomationUpdateError("image_pull_failed", "拉取镜像失败。", 502) from exc
 
     async def enqueue_pull_image_with_mirror(self, image_reference: str, mirror_id: str | None = None, *, requested_by: int | None = None) -> dict[str, Any]:
         self._require_mutations()
@@ -370,18 +370,18 @@ class AutomationUpdateManager:
     async def enqueue_update(self, plan_id: str, *, requested_by: int | None = None) -> dict[str, Any]:
         plan = self.store.get_plan(plan_id, decrypt=False)
         if plan is None:
-            raise AutomationUpdateError("update_plan_not_found", "Update plan was not found", 404)
+            raise AutomationUpdateError("update_plan_not_found", "没有找到这个更新计划。", 404)
         if int(plan.get("expires_at", 0)) <= _now():
-            raise AutomationUpdateError("update_plan_expired", "Update preview expired; create a new preview", 409)
+            raise AutomationUpdateError("update_plan_expired", "更新预览已过期，请重新预览。", 409)
         if plan.get("state") != "previewed":
-            raise AutomationUpdateError("update_plan_not_pending", "Update plan is no longer pending", 409)
+            raise AutomationUpdateError("update_plan_not_pending", "这个更新计划已经不在等待中。", 409)
         if not self.store.mark_plan_queued(plan_id):
-            raise AutomationUpdateError("update_plan_not_pending", "Update plan could not be queued", 409)
+            raise AutomationUpdateError("update_plan_not_pending", "更新计划没能加入队列。", 409)
         try:
             task = await self.tasks.enqueue("container.update", {"plan_id": plan_id}, requested_by=requested_by)
         except Exception as exc:
             self.store.update_plan(plan_id, state="previewed", error_code="task_enqueue_failed")
-            raise AutomationUpdateError("task_enqueue_failed", "Update task could not be added to the persistent queue", 503) from exc
+            raise AutomationUpdateError("task_enqueue_failed", "更新任务没能加入任务队列。", 503) from exc
         return task
 
     async def enqueue_updates(self, plan_ids: list[str], *, requested_by: int | None = None) -> dict[str, Any]:
@@ -406,20 +406,20 @@ class AutomationUpdateManager:
         self._require_mutations()
         plan = self.store.get_plan(plan_id, decrypt=True)
         if plan is None or plan.get("state") not in {"queued", "previewed"}:
-            raise AutomationUpdateError("update_plan_not_pending", "Update plan is not queued or has already been processed", 409)
+            raise AutomationUpdateError("update_plan_not_pending", "这个更新计划不在队列中，或者已经处理过了。", 409)
         if int(plan.get("expires_at", 0)) <= _now():
             self.store.update_plan(plan_id, state="expired", error_code="update_plan_expired")
-            raise AutomationUpdateError("update_plan_expired", "Update plan expired", 409)
+            raise AutomationUpdateError("update_plan_expired", "更新计划已过期。", 409)
         old_id = self._id(plan["container_id"])
         current_item = self._container(old_id)
         if self._is_management(current_item, old_id):
-            raise AutomationUpdateError("management_container_protected", "QNAP Monitoring cannot update itself", 403)
+            raise AutomationUpdateError("management_container_protected", "QNAP Monitoring 不能更新它自己。", 403)
         current_snapshot = self.engine.inspect_container_for_recreate(old_id)
         current_image_id = str(current_snapshot.get("image_id") or "")
         if current_image_id != plan["old_image_id"]:
-            raise AutomationUpdateError("container_changed_since_preview", "Container image changed after preview; create a new update plan", 409)
+            raise AutomationUpdateError("container_changed_since_preview", "预览之后容器的镜像变了，请重新创建更新计划。", 409)
         if str(current_snapshot.get("name", "")).lstrip("/") != plan["original_name"]:
-            raise AutomationUpdateError("container_name_changed", "Container name changed after preview; update was blocked", 409)
+            raise AutomationUpdateError("container_name_changed", "预览之后容器名称变了，已阻止更新。", 409)
         run_id = self.store.create_run(plan, "running")
         self.store.update_plan(plan_id, state="updating")
         old_renamed = False
@@ -474,8 +474,8 @@ class AutomationUpdateManager:
                 self.store.update_policy_runtime(old_id, failure_count=failures, cooldown_until=_now() + min(86400, 300 * (2 ** min(failures, 8))), circuit_open=int(failures >= 3))
             self.store.finish_run(run_id, "failed_rolled_back" if rollback_ok else "rollback_failed", container_id_after=old_id if rollback_ok else None, error_code=getattr(exc, "code", "update_failed"), detail={"rollback_succeeded": rollback_ok})
             if not rollback_ok:
-                raise AutomationUpdateError("update_rollback_failed", "Update failed and automatic rollback could not be completed; manual intervention is required", 500) from exc
-            raise AutomationUpdateError("container_update_failed_rolled_back", "Update failed; the previous container was restored", 502) from exc
+                raise AutomationUpdateError("update_rollback_failed", "更新失败，而且没能自动回滚，需要手动处理。", 500) from exc
+            raise AutomationUpdateError("container_update_failed_rolled_back", "更新失败，已恢复原来的容器。", 502) from exc
 
     async def _wait_ready(self, container_id: str, timeout: int) -> None:
         deadline = time.monotonic() + max(10, min(int(timeout), 180))
@@ -488,9 +488,9 @@ class AutomationUpdateManager:
             if status == "running" and health_status in {"", "healthy", "none", "not_configured"}:
                 return
             if health_status == "unhealthy" or status in {"dead", "exited"}:
-                raise AutomationUpdateError("replacement_unhealthy", "Replacement container failed its health check", 502)
+                raise AutomationUpdateError("replacement_unhealthy", "新容器没有通过健康检查。", 502)
             await asyncio.sleep(2)
-        raise AutomationUpdateError("replacement_readiness_timeout", "Replacement container did not become healthy before timeout", 504)
+        raise AutomationUpdateError("replacement_readiness_timeout", "新容器在超时前没有变成健康。", 504)
 
     def _detach_custom_networks(self, container_id: str, snapshot: dict[str, Any]) -> None:
         networking = snapshot.get("networking_config") if isinstance(snapshot.get("networking_config"), dict) else {}
@@ -556,7 +556,7 @@ class AutomationUpdateManager:
                 )
         except Exception as exc:
             # A mapped card must not silently detach. Raise so the container update rolls back.
-            raise AutomationUpdateError("navigation_identity_rebind_failed", "Navigation identity could not be safely transferred; update was rolled back", 409) from exc
+            raise AutomationUpdateError("navigation_identity_rebind_failed", "导航卡片的绑定没能安全转移，更新已回滚。", 409) from exc
 
     def _cleanup_old_image(self, old_image_id: str, replacement_id: str) -> None:
         try:
@@ -758,7 +758,7 @@ class AutomationUpdateManager:
         safe_id = self._id(container_id)
         policy = self.store.get_policy(safe_id)
         if not policy:
-            raise AutomationUpdateError("policy_not_found", "Automation policy was not found", 404)
+            raise AutomationUpdateError("policy_not_found", "没有找到这个自动化策略。", 404)
         self.store.update_policy_runtime(safe_id, failure_count=0, circuit_open=0, recovery_attempts=0, recovery_circuit_open=0, cooldown_until=0)
         return self.store.get_policy(safe_id) or {}
 
@@ -794,7 +794,7 @@ class AutomationUpdateManager:
             try:
                 backup = self.engine.inspect_container_for_recreate(old_id)
                 if str(backup.get("name", "")).lstrip("/") != str(plan.get("backup_name", "")):
-                    raise AutomationUpdateError("backup_container_identity_mismatch", "Stopped update backup no longer matches its recorded identity", 409)
+                    raise AutomationUpdateError("backup_container_identity_mismatch", "已停止更新的备份和记录的身份对不上了。", 409)
                 self.engine.remove_container(old_id)
                 policy = self.store.get_policy(str(plan.get("replacement_container_id") or ""))
                 if policy and policy.get("cleanup_old_image"):

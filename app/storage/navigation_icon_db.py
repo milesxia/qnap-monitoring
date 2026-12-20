@@ -131,9 +131,9 @@ class NavigationIconStore:
         try:
             encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
         except (TypeError, ValueError) as exc:
-            raise NavigationIconStoreError("invalid_icon_metadata", "Icon metadata must be JSON serializable", 422) from exc
+            raise NavigationIconStoreError("invalid_icon_metadata", "图标信息必须能转成 JSON。", 422) from exc
         if len(encoded.encode("utf-8")) > MAX_METADATA_BYTES:
-            raise NavigationIconStoreError("icon_metadata_too_large", "Icon metadata exceeds 16 KiB", 422)
+            raise NavigationIconStoreError("icon_metadata_too_large", "图标信息超过 16 KiB。", 422)
         return encoded
 
     @staticmethod
@@ -160,7 +160,7 @@ class NavigationIconStore:
     def _evict_until_fits(self, conn: sqlite3.Connection, incoming: int) -> None:
         used = int(conn.execute("SELECT COALESCE(SUM(size_bytes),0) FROM navigation_icon_cache").fetchone()[0])
         if incoming > self.max_cache_bytes:
-            raise NavigationIconStoreError("icon_cache_item_too_large", "Icon exceeds the local cache limit", 413)
+            raise NavigationIconStoreError("icon_cache_item_too_large", "图标超过本地缓存的上限。", 413)
         if used + incoming <= self.max_cache_bytes:
             return
         rows = conn.execute(
@@ -175,17 +175,17 @@ class NavigationIconStore:
                 return
         raise NavigationIconStoreError(
             "icon_cache_full",
-            "The icon cache is full; remove unused cached icons before importing another icon",
+            "图标缓存已满，请先删除不用的缓存图标再导入。",
             507,
         )
 
     def put_icon(self, content: bytes, mime_type: str, metadata: dict[str, Any] | None, source: str, sha256: str) -> dict[str, Any]:
         if not isinstance(content, bytes) or not content or len(content) > MAX_ICON_BYTES:
-            raise NavigationIconStoreError("invalid_icon_content", "Icon content must be between 1 byte and 512 KiB", 413)
+            raise NavigationIconStoreError("invalid_icon_content", "图标大小必须在 1 字节到 512 KiB 之间。", 413)
         if mime_type not in {"image/svg+xml", "image/png", "image/jpeg", "image/webp", "image/x-icon"}:
-            raise NavigationIconStoreError("invalid_icon_type", "Unsupported icon media type", 415)
+            raise NavigationIconStoreError("invalid_icon_type", "不支持这种图标格式。", 415)
         if not isinstance(sha256, str) or len(sha256) != 64 or hashlib.sha256(content).hexdigest() != sha256:
-            raise NavigationIconStoreError("invalid_icon_hash", "Icon content hash does not match the supplied bytes", 422)
+            raise NavigationIconStoreError("invalid_icon_hash", "图标内容的校验值和上传的内容不一致。", 422)
         metadata_json = self._encode_metadata(metadata)
         now = int(time.time())
         cache_id = str(uuid.uuid4())
@@ -225,9 +225,9 @@ class NavigationIconStore:
         with self._lock, self._connection() as conn:
             row = conn.execute("SELECT icon_ref FROM navigation_icon_cache WHERE cache_id=?", (cache_id,)).fetchone()
             if row is None:
-                raise NavigationIconStoreError("icon_not_found", "Cached icon was not found", 404)
+                raise NavigationIconStoreError("icon_not_found", "没有找到这个缓存的图标。", 404)
             if self._is_referenced(conn, row["icon_ref"]):
-                raise NavigationIconStoreError("icon_in_use", "This icon is used by a navigation card and cannot be deleted", 409)
+                raise NavigationIconStoreError("icon_in_use", "这个图标正被导航卡片使用，不能删除。", 409)
             conn.execute("DELETE FROM navigation_icon_cache WHERE cache_id=?", (cache_id,))
             conn.commit()
         return {"deleted": True, "cache_id": cache_id}

@@ -219,9 +219,9 @@ class NavigationDiscoveryStore:
 
     def list_candidates(self, *, lifecycle_state: str | None = None, presence_state: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
         if lifecycle_state is not None and lifecycle_state not in self.VALID_STATES:
-            raise DiscoveryStateError("invalid_candidate_state", "Unknown discovery candidate state", 422)
+            raise DiscoveryStateError("invalid_candidate_state", "未知的发现候选状态。", 422)
         if presence_state is not None and presence_state not in {"active", "missing"}:
-            raise DiscoveryStateError("invalid_presence_state", "Unknown discovery presence state", 422)
+            raise DiscoveryStateError("invalid_presence_state", "未知的发现在线状态。", 422)
         bounded = max(1, min(int(limit), 200))
         clauses: list[str] = []
         values: list[Any] = []
@@ -243,16 +243,16 @@ class NavigationDiscoveryStore:
         with self._lock, self._connection() as conn:
             row = conn.execute("SELECT * FROM navigation_discovery_candidates WHERE candidate_id=?", (candidate_id,)).fetchone()
             if row is None:
-                raise DiscoveryStateError("candidate_not_found", "Discovery candidate was not found", 404)
+                raise DiscoveryStateError("candidate_not_found", "没有找到这个发现候选项。", 404)
             return self._decode(row)
 
     def set_lifecycle(self, candidate_id: str, state: str, *, card_id: str | None = None) -> dict[str, Any]:
         if state not in self.VALID_STATES:
-            raise DiscoveryStateError("invalid_candidate_state", "Unknown discovery candidate state", 422)
+            raise DiscoveryStateError("invalid_candidate_state", "未知的发现候选状态。", 422)
         with self._lock, self._connection() as conn:
             row = conn.execute("SELECT candidate_id FROM navigation_discovery_candidates WHERE candidate_id=?", (candidate_id,)).fetchone()
             if row is None:
-                raise DiscoveryStateError("candidate_not_found", "Discovery candidate was not found", 404)
+                raise DiscoveryStateError("candidate_not_found", "没有找到这个发现候选项。", 404)
             conn.execute(
                 "UPDATE navigation_discovery_candidates SET lifecycle_state=?,card_id=COALESCE(?,card_id),updated_at=? WHERE candidate_id=?",
                 (state, card_id, _now(), candidate_id),

@@ -66,16 +66,16 @@ class IntegrationManager:
         clean_name = str(name or "").strip()
         clean_settings = settings if isinstance(settings, dict) else {}
         if not clean_name or len(clean_name) > 100:
-            raise IntegrationError("invalid_instance_name", "Instance name must contain 1 to 100 characters", 422)
+            raise IntegrationError("invalid_instance_name", "实例名称必须是 1 到 100 个字符。", 422)
         if provider_id == "qnap_local":
             clean_url = ""
         elif provider_id == "qnap_qts_api":
             try:
                 clean_url = validate_base_url(base_url)
             except IntegrationSecurityError as exc:
-                raise IntegrationError(str(exc), "The configured QNAP URL is invalid", 422) from exc
+                raise IntegrationError(str(exc), "设置的 QNAP 地址不正确。", 422) from exc
             if urlsplit(clean_url).scheme != "https":
-                raise IntegrationError("qnap_https_required", "QNAP QTS API requires HTTPS because it sends NAS credentials", 422)
+                raise IntegrationError("qnap_https_required", "QNAP QTS 接口会发送 NAS 的账号密码，必须使用 HTTPS。", 422)
         elif provider_id == "qnap_snmp":
             raw_target = str(base_url or clean_settings.get("host", "")).strip()
             if raw_target and "://" not in raw_target:
@@ -83,39 +83,39 @@ class IntegrationManager:
             parsed = urlsplit(raw_target)
             host = parsed.hostname or ""
             if parsed.scheme != "snmp" or not host or parsed.username or parsed.password or parsed.query or parsed.fragment:
-                raise IntegrationError("invalid_snmp_target", "QNAP SNMP target must use snmp://host[:port]", 422)
+                raise IntegrationError("invalid_snmp_target", "QNAP SNMP 目标必须写成 snmp://主机[:端口]。", 422)
             if not re.fullmatch(r"[A-Za-z0-9_.:%-]{1,253}", host) or host.startswith("-"):
-                raise IntegrationError("invalid_snmp_host", "QNAP SNMP host is invalid", 422)
+                raise IntegrationError("invalid_snmp_host", "QNAP SNMP 主机不正确。", 422)
             try:
                 port = parsed.port or 161
             except ValueError as exc:
-                raise IntegrationError("invalid_snmp_port", "QNAP SNMP port is invalid", 422) from exc
+                raise IntegrationError("invalid_snmp_port", "QNAP SNMP 端口不正确。", 422) from exc
             if not 1 <= port <= 65535:
-                raise IntegrationError("invalid_snmp_port", "QNAP SNMP port is invalid", 422)
+                raise IntegrationError("invalid_snmp_port", "QNAP SNMP 端口不正确。", 422)
             netloc_host = f"[{host}]" if ":" in host else host
             clean_url = urlunsplit(("snmp", f"{netloc_host}:{port}", "", "", ""))
         else:
             try:
                 clean_url = validate_base_url(base_url)
             except IntegrationSecurityError as exc:
-                raise IntegrationError(str(exc), "The configured service URL is invalid", 422) from exc
+                raise IntegrationError(str(exc), "设置的服务地址不正确。", 422) from exc
         clean_credentials = credentials if isinstance(credentials, dict) else {}
         if len(clean_credentials) > 40:
-            raise IntegrationError("too_many_credentials", "Too many credential fields", 422)
+            raise IntegrationError("too_many_credentials", "凭据字段太多。", 422)
         for key, value in clean_credentials.items():
             if len(str(key)) > 80 or len(str(value)) > 4096:
-                raise IntegrationError("credential_field_too_large", "A credential field exceeds the allowed size", 422)
+                raise IntegrationError("credential_field_too_large", "有一个凭据字段超过允许的长度。", 422)
         if len(clean_settings) > 80:
-            raise IntegrationError("too_many_settings", "Too many integration settings", 422)
+            raise IntegrationError("too_many_settings", "集成设置太多。", 422)
         if any(len(str(key)) > 100 for key in clean_settings):
-            raise IntegrationError("invalid_setting_key", "An integration setting key is too long", 422)
+            raise IntegrationError("invalid_setting_key", "有一个集成设置的名称太长。", 422)
         interval = max(5, min(int(poll_interval), 600))
         return clean_url, clean_settings, interval
 
     def create_instance(self, body: dict[str, Any]) -> dict[str, Any]:
         provider_id = str(body.get("provider_id", "")).strip()
         if provider_id not in PROVIDER_BY_ID:
-            raise IntegrationError("unsupported_provider", "The requested integration provider is not supported", 422)
+            raise IntegrationError("unsupported_provider", "不支持这种集成服务。", 422)
         clean_url, clean_settings, interval = self._validate_instance(
             provider_id, body.get("name", ""), body.get("base_url", ""), body.get("credentials"),
             body.get("settings"), body.get("poll_interval", 60),
@@ -128,13 +128,13 @@ class IntegrationManager:
                 bool(body.get("poll_when_hidden", False)),
             )
         except Exception as exc:
-            raise IntegrationError("instance_create_failed", "Could not save the integration instance", 500) from exc
+            raise IntegrationError("instance_create_failed", "集成实例没能保存。", 500) from exc
         return self.get_instance(instance_id) or {"instance_id": instance_id}
 
     def update_instance(self, instance_id: str, body: dict[str, Any]) -> dict[str, Any]:
         current = self.store.get_instance(instance_id, include_secret=False)
         if not current:
-            raise IntegrationError("instance_not_found", "Integration instance was not found", 404)
+            raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
         name_value = body.get("name") if body.get("name") is not None else current["name"]
         base_url_value = body.get("base_url") if body.get("base_url") is not None else current["base_url"]
         settings_value = body.get("settings") if body.get("settings") is not None else current.get("settings", {})
@@ -156,15 +156,15 @@ class IntegrationManager:
             if adapter is not None and hasattr(adapter, "forget"):
                 adapter.forget(instance_id)
         if not ok:
-            raise IntegrationError("instance_not_found", "Integration instance was not found", 404)
+            raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
         return self.get_instance(instance_id) or {}
 
     def delete_instance(self, instance_id: str) -> dict[str, Any]:
         item = self.store.get_instance(instance_id)
         if not item:
-            raise IntegrationError("instance_not_found", "Integration instance was not found", 404)
+            raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
         if item["provider_id"] == "qnap_local":
-            raise IntegrationError("protected_local_qnap", "The built-in local QNAP integration cannot be deleted", 403)
+            raise IntegrationError("protected_local_qnap", "内置的本机 QNAP 集成不能删除。", 403)
         if item["provider_id"] == "qnap_qts_api":
             adapter = ADAPTERS.get("qnap_qts_api")
             if adapter is not None and hasattr(adapter, "forget"):
@@ -191,7 +191,7 @@ class IntegrationManager:
 
     def mark_visible(self, instance_id: str, viewer_key: str, visible: bool, ttl_seconds: int = 90) -> dict[str, Any]:
         if not self.store.mark_visible(instance_id, viewer_key, visible, ttl_seconds):
-            raise IntegrationError("instance_not_found", "Integration instance was not found", 404)
+            raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
         return {"ok": True, "visible": bool(visible), "ttl_seconds": max(15, min(int(ttl_seconds), 300)) if visible else 0}
 
     async def _emit(self, event_type: str, instance: dict[str, Any], payload: dict[str, Any]) -> None:
@@ -213,9 +213,9 @@ class IntegrationManager:
         async with lock:
             instance = self.store.get_runtime_instance(instance_id)
             if not instance:
-                raise IntegrationError("instance_not_found", "Integration instance was not found", 404)
+                raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
             if not instance["enabled"]:
-                raise IntegrationError("instance_disabled", "Integration instance is disabled", 409)
+                raise IntegrationError("instance_disabled", "这个集成实例已停用。", 409)
             previous = self.store.get_snapshot(instance_id) or {}
             previous_state = previous.get("state", "unknown")
             started = time.monotonic()
@@ -223,7 +223,7 @@ class IntegrationManager:
                 provider = get_provider(instance["provider_id"])
                 if provider.adapter == "qnap_local":
                     if not self.local_qnap_provider:
-                        raise IntegrationError("local_qnap_metrics_unavailable", "Local QNAP metrics provider is unavailable", 503)
+                        raise IntegrationError("local_qnap_metrics_unavailable", "本机 QNAP 监控数据不可用。", 503)
                     value = self.local_qnap_provider()
                     if inspect.isawaitable(value):
                         value = await value
@@ -231,7 +231,7 @@ class IntegrationManager:
                 else:
                     adapter = ADAPTERS.get(provider.adapter)
                     if adapter is None:
-                        raise IntegrationError("adapter_unavailable", "The configured provider adapter is unavailable", 503)
+                        raise IntegrationError("adapter_unavailable", "这个集成的适配程序不可用。", 503)
                     snapshot = await asyncio.to_thread(adapter.collect, instance)
                 latency = int((time.monotonic() - started) * 1000)
                 state = "degraded" if snapshot.get("partial_errors") else "online"
@@ -262,12 +262,12 @@ class IntegrationManager:
                     "instance_id": instance_id, "provider_id": instance["provider_id"], "name": instance["name"],
                     "state": "offline", "observed_at": int(time.time()), "latency_ms": latency,
                     "capability_level": get_provider(instance["provider_id"]).capability_level,
-                    "error": {"code": "adapter_internal_error", "message": "Integration adapter failed"},
+                    "error": {"code": "adapter_internal_error", "message": "集成适配程序出错。"},
                 }
                 self.store.save_snapshot(instance_id, "offline", error_snapshot, latency, "adapter_internal_error")
                 if previous_state != "offline":
                     await self._emit("integration.connection_failed", instance, {"error_code": "adapter_internal_error", "reason": reason})
-                raise IntegrationError("adapter_internal_error", "Integration adapter failed", 502) from exc
+                raise IntegrationError("adapter_internal_error", "集成适配程序出错。", 502) from exc
 
     async def test_connection(self, instance_id: str) -> dict[str, Any]:
         result = await self.refresh(instance_id, reason="connection_test")
@@ -277,15 +277,15 @@ class IntegrationManager:
     async def perform_action(self, instance_id: str, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         instance = self.store.get_runtime_instance(instance_id)
         if not instance:
-            raise IntegrationError("instance_not_found", "Integration instance was not found", 404)
+            raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
         if not instance["enabled"]:
-            raise IntegrationError("instance_disabled", "Integration instance is disabled", 409)
+            raise IntegrationError("instance_disabled", "这个集成实例已停用。", 409)
         provider = get_provider(instance["provider_id"])
         if action not in provider.actions:
-            raise IntegrationError("action_not_supported", "This provider does not support the requested action", 400)
+            raise IntegrationError("action_not_supported", "这个服务不支持请求的操作。", 400)
         adapter = ADAPTERS.get(provider.adapter)
         if adapter is None:
-            raise IntegrationError("action_not_supported", "This provider does not expose actions", 400)
+            raise IntegrationError("action_not_supported", "这个服务没有可用的操作。", 400)
         try:
             result = await asyncio.to_thread(adapter.action, instance, action, payload or {})
         except IntegrationError as exc:
@@ -332,13 +332,13 @@ class IntegrationManager:
 
     async def discover_containers(self, engine: Any) -> dict[str, Any]:
         if engine is None:
-            raise IntegrationError("docker_engine_unavailable", "Docker Engine integration is unavailable", 503)
+            raise IntegrationError("docker_engine_unavailable", "Docker 集成不可用。", 503)
         try:
             response = await asyncio.to_thread(engine.list_containers, 200)
         except Exception as exc:
-            raise IntegrationError("docker_inventory_unavailable", "Could not read Docker container inventory", 503) from exc
+            raise IntegrationError("docker_inventory_unavailable", "无法读取 Docker 容器列表。", 503) from exc
         if not isinstance(response, dict) or not isinstance(response.get("items"), list):
-            raise IntegrationError("invalid_docker_inventory", "Docker Engine returned an invalid container inventory", 502)
+            raise IntegrationError("invalid_docker_inventory", "Docker 引擎返回的容器列表不正确。", 502)
 
         signatures = {
             "emby": ("emby/embyserver", "linuxserver/emby"),
@@ -414,7 +414,7 @@ class IntegrationManager:
             })
         return {"items": candidates, "count": len(candidates), "inventory_truncated": bool(response.get("truncated", False)),
                 "inventory_limit": int(response.get("limit", 200)),
-                "message": "Candidates are suggestions only. Confirm the service version, URL and credentials before creating an integration instance."}
+                "message": "这些只是建议。创建集成实例前，请确认服务版本、地址和凭据。"}
 
     def provider_for(self, provider_id: str):
         return get_provider(provider_id)

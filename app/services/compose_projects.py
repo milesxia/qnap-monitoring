@@ -46,26 +46,26 @@ class ComposeProjectManager:
 
     def _target_directory(self, name: str, root: str | None) -> Path:
         if not PROJECT_NAME_RE.fullmatch(name or ""):
-            raise ComposeEditorError("invalid_project_name", "Use lowercase letters, digits, - and _ (at most 64)", 422)
+            raise ComposeEditorError("invalid_project_name", "只能用小写字母、数字、- 和 _（最多 64 个）。", 422)
         choices = [item for item in self.writable_roots() if item["writable"]]
         if root:
             choices = [item for item in choices if item["path"] == root]
         if not choices:
-            raise ComposeEditorError("compose_root_read_only", "No writable Compose folder is mounted; check the mount inspection page", 403)
+            raise ComposeEditorError("compose_root_read_only", "没有挂载可写的 Compose 文件夹，请查看“挂载检查”页面。", 403)
         directory = Path(choices[0]["path"]) / name
         if directory.exists():
-            raise ComposeEditorError("project_exists", "A folder with this name already exists", 409)
+            raise ComposeEditorError("project_exists", "已经有同名的文件夹。", 409)
         return directory
 
     # ---- new project -------------------------------------------------------------
     def create_project(self, name: str, content: str, env: str = "", root: str | None = None) -> dict[str, Any]:
         if len(content.encode("utf-8")) > MAX_YAML_BYTES:
-            raise ComposeEditorError("compose_file_too_large", "Compose file is too large", 413)
+            raise ComposeEditorError("compose_file_too_large", "Compose 文件太大。", 413)
         if len(env.encode("utf-8")) > MAX_ENV_BYTES:
-            raise ComposeEditorError("env_file_too_large", ".env file is too large", 413)
+            raise ComposeEditorError("env_file_too_large", ".env 文件太大。", 413)
         structural = validate_compose_yaml(content)
         if not structural.get("services"):
-            raise ComposeEditorError("services_required", "Compose document has no services", 422)
+            raise ComposeEditorError("services_required", "Compose 文件里没有服务。", 422)
         directory = self._target_directory(name, root)
         directory.mkdir(mode=0o755)
         try:
@@ -73,7 +73,7 @@ class ComposeProjectManager:
                 _write_new_file(directory / ".env", env.encode("utf-8"), 0o600)
             cli = self.editor._run_compose_cli(content, directory)
             if cli.get("status") == "failed":
-                raise ComposeEditorError("compose_config_invalid", "Docker Compose config validation failed; nothing was created", 422)
+                raise ComposeEditorError("compose_config_invalid", "Docker Compose 配置校验失败，没有创建任何东西。", 422)
             _write_new_file(directory / "docker-compose.yml", content.encode("utf-8"), 0o644)
         except Exception:
             for child in directory.iterdir():
@@ -101,7 +101,7 @@ class ComposeProjectManager:
             return {"project_id": project_id, "exists": False, "content": "", "sha256": ""}
         raw, _ = _read_regular_file(path)
         if len(raw) > MAX_ENV_BYTES:
-            raise ComposeEditorError("env_file_too_large", ".env file is too large to edit here", 413)
+            raise ComposeEditorError("env_file_too_large", ".env 文件太大，不能在这里编辑。", 413)
         return {"project_id": project_id, "exists": True, "content": raw.decode("utf-8", errors="replace"),
                 "sha256": hashlib.sha256(raw).hexdigest()}
 
@@ -109,19 +109,19 @@ class ComposeProjectManager:
         directory = self._project_directory(project_id)
         allowed, writable, _ = self.editor._writable_state(directory)
         if not (allowed and writable):
-            raise ComposeEditorError("compose_mount_read_only", "This project's folder is not mounted read-write", 403)
+            raise ComposeEditorError("compose_mount_read_only", "这个项目的文件夹没有以可写方式挂载。", 403)
         encoded = content.encode("utf-8")
         if len(encoded) > MAX_ENV_BYTES:
-            raise ComposeEditorError("env_file_too_large", ".env file is too large", 413)
+            raise ComposeEditorError("env_file_too_large", ".env 文件太大。", 413)
         path = directory / ".env"
         if path.exists():
             current, info = _read_regular_file(path)
             if hashlib.sha256(current).hexdigest() != expected_sha256:
-                raise ComposeEditorError("env_file_conflict", ".env changed since it was opened; reload it first", 409)
+                raise ComposeEditorError("env_file_conflict", "打开之后 .env 被改过了，请先重新读取。", 409)
             self.editor._backup_file(project_id, ".env", current)
             mode = stat.S_IMODE(info.st_mode)
         elif expected_sha256:
-            raise ComposeEditorError("env_file_conflict", ".env was deleted since it was opened; reload it first", 409)
+            raise ComposeEditorError("env_file_conflict", "打开之后 .env 被删除了，请先重新读取。", 409)
         else:
             mode = 0o600
         fd, temp_name = tempfile.mkstemp(prefix=".env-save-", dir=str(directory))
@@ -142,7 +142,7 @@ class ComposeProjectManager:
         inspect = self.engine.inspect_container_raw(container_id)
         name = str(inspect.get("Name", "")).lstrip("/")
         if is_management_container(str(inspect.get("Id", "")), name):
-            raise ComposeGenerateError("management_container_protected", "The monitoring container cannot take itself over")
+            raise ComposeGenerateError("management_container_protected", "面板容器不能接管它自己。")
         image_ref = str(inspect.get("Image") or _dict_get(inspect, "Config", "Image"))
         try:
             image = self.engine.inspect_image_raw(image_ref)
@@ -165,7 +165,7 @@ class ComposeProjectManager:
         """Keep an edited file out of the task queue: task requests are stored and
         shown to operators, and this file holds the container's environment values."""
         if len(content.encode("utf-8")) > MAX_YAML_BYTES or not validate_compose_yaml(content).get("valid"):
-            raise ComposeEditorError("compose_config_invalid", "Compose file is not valid", 422)
+            raise ComposeEditorError("compose_config_invalid", "Compose 文件不正确。", 422)
         path = self._staging_path(container_id)
         path.unlink(missing_ok=True)
         _write_new_file(path, content.encode("utf-8"), 0o600)
@@ -178,7 +178,7 @@ class ComposeProjectManager:
         Volumes and folders are never touched.
         """
         if request.get("confirm") is not True:
-            raise ComposeOperationError("confirmation_required", "Taking over a container needs confirm=true", 400)
+            raise ComposeOperationError("confirmation_required", "接管容器需要设置 confirm=true。", 400)
         self.operations._require_engine(mutations=True)
         container_id = self.engine.validate_container_id(request.get("container_id", ""))
         plan = await asyncio.to_thread(self.preview_takeover, container_id)
@@ -187,7 +187,7 @@ class ComposeProjectManager:
             try:
                 plan["yaml"] = staged.read_text(encoding="utf-8")
             except OSError as exc:
-                raise ComposeOperationError("takeover_file_missing", "The edited Compose file is gone; open the dialog again", 409) from exc
+                raise ComposeOperationError("takeover_file_missing", "编辑过的 Compose 文件不见了，请重新打开窗口。", 409) from exc
             finally:
                 staged.unlink(missing_ok=True)
         directory = Path(plan["directory"])
@@ -200,7 +200,7 @@ class ComposeProjectManager:
         if check.returncode != 0:
             compose_file.unlink(missing_ok=True)
             directory.rmdir()
-            raise ComposeOperationError("compose_config_invalid", "The generated Compose file did not validate; the container was not touched", 422)
+            raise ComposeOperationError("compose_config_invalid", "生成的 Compose 文件没有通过校验，容器没有被改动。", 422)
 
         old_id = plan["container_id"]
         old_name = plan["container_name"]
@@ -218,7 +218,7 @@ class ComposeProjectManager:
                 await asyncio.to_thread(self.engine.start_container, old_id)
             raise ComposeOperationError(
                 "takeover_failed",
-                "Compose could not start the container; the original container was restored and the generated file kept for review",
+                "Compose 没能启动容器；已恢复原来的容器，生成的文件留着供检查。",
                 502,
                 directory=str(directory),
             )

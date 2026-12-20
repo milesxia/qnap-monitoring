@@ -31,7 +31,7 @@ _URL_CREDENTIAL_RE = re.compile(r"(://[^:/\s]+:)[^@/\s]+(@)")
 def _safe_service_name(value: Any) -> str:
     name = str(value or "")
     if not SERVICE_NAME_RE.fullmatch(name):
-        raise ComposeOperationError("invalid_service_name", "Invalid Compose service name", 422)
+        raise ComposeOperationError("invalid_service_name", "Compose 服务名称不正确。", 422)
     return name
 
 
@@ -102,9 +102,9 @@ class ComposeServiceOperations:
         except ComposeEditorError as exc:
             raise ComposeOperationError(exc.code, exc.message, exc.status_code, **exc.details) from exc
         except yaml.YAMLError as exc:
-            raise ComposeOperationError("invalid_compose_yaml", "Compose YAML could not be parsed", 422) from exc
+            raise ComposeOperationError("invalid_compose_yaml", "无法解析 Compose YAML。", 422) from exc
         if not isinstance(document, dict) or not isinstance(document.get("services"), dict):
-            raise ComposeOperationError("services_required", "Compose document has no services", 422)
+            raise ComposeOperationError("services_required", "Compose 文件里没有服务。", 422)
 
         directory = path.parent
         base = self.project_operations._compose_base(directory, selected, project)
@@ -112,17 +112,17 @@ class ComposeServiceOperations:
             base + ["config", "--quiet"], directory, timeout=self.project_operations.cli_timeout
         )
         if config.returncode != 0:
-            raise ComposeOperationError("compose_config_invalid", "Docker Compose configuration validation failed", 422)
+            raise ComposeOperationError("compose_config_invalid", "Docker Compose 配置校验失败。", 422)
         service_result = self.project_operations._run_cli(
             base + ["config", "--services"], directory, timeout=self.project_operations.cli_timeout
         )
         if service_result.returncode != 0:
-            raise ComposeOperationError("compose_services_unavailable", "Compose service inventory could not be read", 502)
+            raise ComposeOperationError("compose_services_unavailable", "无法读取 Compose 服务列表。", 502)
 
         service_names = [line.strip() for line in (service_result.stdout or "").splitlines() if line.strip()]
         service_names = [name for name in service_names if SERVICE_NAME_RE.fullmatch(name)]
         if not service_names:
-            raise ComposeOperationError("compose_services_unavailable", "Compose service inventory is empty or invalid", 422)
+            raise ComposeOperationError("compose_services_unavailable", "Compose 服务列表为空或不正确。", 422)
 
         definitions = document["services"]
         dependencies: dict[str, list[str]] = {}
@@ -183,11 +183,11 @@ class ComposeServiceOperations:
 
     def preview(self, project_id: str, service_name: str, operation: str, filename: str | None = None) -> dict[str, Any]:
         if operation not in {"start", "stop", "restart"}:
-            raise ComposeOperationError("invalid_compose_service_operation", "Service operation must be start, stop, or restart", 422)
+            raise ComposeOperationError("invalid_compose_service_operation", "服务操作只能是 start、stop 或 restart。", 422)
         service_name = _safe_service_name(service_name)
         project, path, selected, inventory, dependencies = self._load_project(project_id, filename)
         if service_name not in inventory["names"]:
-            raise ComposeOperationError("compose_service_not_found", "Service was not found in the selected Compose project", 404)
+            raise ComposeOperationError("compose_service_not_found", "选中的 Compose 项目里没有这个服务。", 404)
         containers, truncated = self.project_operations._list_project_containers(path.parent, selected, project)
         matched = [item for item in containers if item["service"] == service_name]
         if not matched:
@@ -247,13 +247,13 @@ class ComposeServiceOperations:
         if plan.get("protected_project"):
             raise ComposeOperationError(
                 "protected_compose_project",
-                "This Compose project contains or identifies the monitoring application and cannot be managed from itself",
+                "这个 Compose 项目包含面板自己，不能在面板里管理。",
                 409,
             )
         if plan["container_count"] < 1:
             raise ComposeOperationError(
                 "service_containers_not_found",
-                "This service has no existing containers. Use project Up to create containers before service-level start/stop/restart.",
+                "这个服务还没有容器。请先对整个项目执行 Up 创建容器，再单独启动、停止或重启服务。",
                 409,
             )
         return plan
@@ -265,7 +265,7 @@ class ComposeServiceOperations:
         filename = request.get("file")
         timeout = _bounded_timeout(request.get("timeout", 120))
         if operation in {"stop", "restart"} and request.get("confirm") is not True:
-            raise ComposeOperationError("confirmation_required", f"Compose service {operation} requires explicit confirm=true", 400)
+            raise ComposeOperationError("confirmation_required", f"Compose 服务 {operation} 需要明确设置 confirm=true。", 400)
 
         plan = await asyncio.to_thread(self.validate_target, project_id, service_name, operation, filename)
         # Re-resolve the project directory from the approved Compose root. Never
@@ -276,7 +276,7 @@ class ComposeServiceOperations:
         if self.project_operations._is_protected(project, all_containers):
             raise ComposeOperationError(
                 "protected_compose_project",
-                "This Compose project contains or identifies the monitoring application and cannot be managed from itself",
+                "这个 Compose 项目包含面板自己，不能在面板里管理。",
                 409,
             )
         base = self.project_operations._compose_base(directory, selected, project)
@@ -298,7 +298,7 @@ class ComposeServiceOperations:
         if result.returncode != 0:
             raise ComposeOperationError(
                 "compose_service_command_failed",
-                f"Docker Compose service {operation} failed; command output was suppressed to protect environment values",
+                f"Docker Compose 服务 {operation} 失败；为保护环境变量，没有显示命令输出。",
                 502,
                 exit_code=int(result.returncode),
             )
@@ -338,7 +338,7 @@ class ComposeServiceOperations:
         service_name = _safe_service_name(service_name)
         project, path, selected, inventory, _dependencies = self._load_project(project_id, filename)
         if service_name not in inventory["names"]:
-            raise ComposeOperationError("compose_service_not_found", "Service was not found in the selected Compose project", 404)
+            raise ComposeOperationError("compose_service_not_found", "选中的 Compose 项目里没有这个服务。", 404)
         try:
             bounded_tail = max(1, min(int(tail), MAX_SERVICE_LOG_TAIL))
         except (TypeError, ValueError):
@@ -352,7 +352,7 @@ class ComposeServiceOperations:
             command, path.parent, timeout=self.project_operations.cli_timeout, capture=True
         )
         if result.returncode != 0:
-            raise ComposeOperationError("compose_service_logs_failed", "Compose service logs could not be read", 502)
+            raise ComposeOperationError("compose_service_logs_failed", "无法读取 Compose 服务的日志。", 502)
         raw = result.stdout or ""
         safe, truncated = _bounded_log_text(_redact_log_text(raw))
         return {

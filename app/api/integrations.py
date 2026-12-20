@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/integrations", tags=["integrations"])
 def manager(request: Request):
     value = getattr(request.app.state, "integration_manager", None)
     if value is None:
-        raise HTTPException(503, detail={"code": "integration_manager_unavailable", "message": "Integration manager is unavailable"})
+        raise HTTPException(503, detail={"code": "integration_manager_unavailable", "message": "集成服务不可用。"})
     return value
 
 
@@ -90,7 +90,7 @@ def create_instance(body: InstanceCreate, request: Request, user=Depends(require
 def get_instance(instance_id: str, request: Request, user=Depends(require_role("operator"))):
     value = manager(request).get_instance(instance_id)
     if not value:
-        raise HTTPException(404, detail={"code": "instance_not_found", "message": "Integration instance was not found"})
+        raise HTTPException(404, detail={"code": "instance_not_found", "message": "没有找到这个集成实例。"})
     return value
 
 
@@ -141,7 +141,7 @@ def set_visibility(instance_id: str, body: VisibilityInput, request: Request, us
 def get_snapshot(instance_id: str, request: Request, user=Depends(require_role("operator"))):
     value = manager(request).get_instance(instance_id)
     if not value:
-        raise HTTPException(404, detail={"code": "instance_not_found", "message": "Integration instance was not found"})
+        raise HTTPException(404, detail={"code": "instance_not_found", "message": "没有找到这个集成实例。"})
     return value.get("snapshot_state") or {"state": "unknown", "snapshot": {}}
 
 
@@ -151,7 +151,7 @@ async def perform_action(instance_id: str, action: str, body: ActionInput, reque
     if action == "delete":
         # Deleting downloads (and maybe their files) is for administrators, and is recorded.
         if user.get("role") != "admin":
-            raise HTTPException(403, detail={"code": "admin_required", "message": "Only administrators can delete"})
+            raise HTTPException(403, detail={"code": "admin_required", "message": "只有管理员可以删除。"})
         request.app.state.app_db.audit(user, "integration.delete", {"instance_id": instance_id,
                                                                     "files": body.payload.get("delete_files") is True,
                                                                     "count": len(body.payload.get("hashes") or body.payload.get("ids") or [])})

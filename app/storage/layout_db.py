@@ -50,11 +50,11 @@ class LayoutStore:
     @staticmethod
     def check_key(page: str, device: str, mode: str) -> None:
         if page not in PAGES:
-            raise LayoutError("invalid_layout_page", "Unknown layout page")
+            raise LayoutError("invalid_layout_page", "未知的布局页面。")
         if device not in DEVICES:
-            raise LayoutError("invalid_layout_device", "Device must be desktop or mobile")
+            raise LayoutError("invalid_layout_device", "设备只能是 desktop 或 mobile。")
         if mode not in MODES:
-            raise LayoutError("invalid_layout_mode", "Mode must be default or display")
+            raise LayoutError("invalid_layout_mode", "模式只能是 default 或 display。")
 
     def get(self, user_id: int, page: str, device: str, mode: str = "default") -> dict[str, Any] | None:
         self.check_key(page, device, mode)
@@ -69,16 +69,16 @@ class LayoutStore:
              expected_updated_at: int | None = None) -> dict[str, Any]:
         self.check_key(page, device, mode)
         if not isinstance(layout, dict) or not isinstance(layout.get("items", []), list):
-            raise LayoutError("invalid_layout", "Layout must be an object with an items list")
+            raise LayoutError("invalid_layout", "布局必须是包含 items 列表的对象。")
         raw = json.dumps(layout, ensure_ascii=False, separators=(",", ":"))
         if len(raw.encode("utf-8")) > MAX_LAYOUT_BYTES:
-            raise LayoutError("layout_too_large", "Layout exceeds 64 KiB", 413)
+            raise LayoutError("layout_too_large", "布局超过 64 KiB。", 413)
         now = int(time.time() * 1000)
         with self._connect() as conn:
             current = conn.execute("SELECT updated_at FROM dashboard_layouts WHERE user_id=? AND page=? AND device=? AND mode=?",
                                    (user_id, page, device, mode)).fetchone()
             if expected_updated_at is not None and current and current["updated_at"] != expected_updated_at:
-                raise LayoutError("layout_conflict", "The layout was changed on another device", 409)
+                raise LayoutError("layout_conflict", "布局在另一台设备上被改过了。", 409)
             conn.execute("""INSERT INTO dashboard_layouts(user_id,page,device,mode,layout_json,updated_at) VALUES(?,?,?,?,?,?)
                 ON CONFLICT(user_id,page,device,mode) DO UPDATE SET layout_json=excluded.layout_json, updated_at=excluded.updated_at""",
                          (user_id, page, device, mode, raw, now))

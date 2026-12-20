@@ -71,16 +71,16 @@ class SSHKeyVault:
     def _check_id(key_id: str) -> str:
         key_id = str(key_id or "").strip().lower()
         if not _KEY_ID.fullmatch(key_id):
-            raise RemoteNodeError("ssh_key_not_found", "The SSH key was not found", 404)
+            raise RemoteNodeError("ssh_key_not_found", "没有找到这把 SSH 密钥。", 404)
         return key_id
 
     def generate(self, name: str, actor: str) -> dict:
         name = str(name or "").strip()
         if not name or len(name) > 100:
-            raise RemoteNodeError("invalid_ssh_key_name", "A key name of 1 to 100 characters is required", 422)
+            raise RemoteNodeError("invalid_ssh_key_name", "需要 1 到 100 个字符的密钥名称。", 422)
         with self.store.connect() as db:
             if db.execute("SELECT COUNT(*) FROM remote_ssh_keys").fetchone()[0] >= MAX_KEYS:
-                raise RemoteNodeError("ssh_key_limit", "Delete an unused key before creating another", 409)
+                raise RemoteNodeError("ssh_key_limit", "请先删除一把没在用的密钥，再创建新的。", 409)
         key_id = str(uuid.uuid4())
         private = Ed25519PrivateKey.generate()
         private_text = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
@@ -109,11 +109,11 @@ class SSHKeyVault:
         with self.store.connect() as db:
             row = db.execute("SELECT private_key_encrypted FROM remote_ssh_keys WHERE key_id=?", (key_id,)).fetchone()
         if row is None:
-            raise RemoteNodeError("ssh_key_not_found", "The SSH key was not found", 404)
+            raise RemoteNodeError("ssh_key_not_found", "没有找到这把 SSH 密钥。", 404)
         return str(self.store.secrets.decrypt(row["private_key_encrypted"]).get("private_key") or "")
 
     def delete(self, key_id: str) -> None:
         key_id = self._check_id(key_id)
         with self.store.connect() as db:
             if db.execute("DELETE FROM remote_ssh_keys WHERE key_id=?", (key_id,)).rowcount == 0:
-                raise RemoteNodeError("ssh_key_not_found", "The SSH key was not found", 404)
+                raise RemoteNodeError("ssh_key_not_found", "没有找到这把 SSH 密钥。", 404)

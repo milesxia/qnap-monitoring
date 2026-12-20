@@ -385,10 +385,10 @@ def parse_docker_panel(value: dict, warnings: list[dict]) -> dict:
 
     if stripped_urls:
         warnings.append({"code": "docker_panel.url_secret_removed", "cards": stripped_urls[:50],
-                         "message": "Access keys were removed from these cards' addresses; add them again on the card if the link needs them: " + ", ".join(stripped_urls[:50])})
+                         "message": "这些卡片地址里的访问密钥已被去掉，如果链接需要，请在卡片上重新加上：" + ", ".join(stripped_urls[:50])})
     if oversized_icons:
         warnings.append({"code": "docker_panel.icon_size_skipped", "cards": oversized_icons[:50],
-                         "message": "These cards' custom icons are larger than 512 KB and were not imported: " + ", ".join(oversized_icons[:50])})
+                         "message": "这些卡片的自定义图标超过 512 KB，没有导入：" + ", ".join(oversized_icons[:50])})
     if not cards:
         _warn(warnings, "docker_panel.empty_cards", "The Docker-Panel backup contains no shortcuts.")
     if any(item.get("container_id") for card in cards for item in [card.get("source_metadata", {}).get("docker_panel", {})]):

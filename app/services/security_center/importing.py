@@ -37,7 +37,7 @@ class ImportManager:
         self.store = store
         self.app_db = Path(app_db)
         if self.app_db.parent.resolve() != store.data_dir or self.app_db.name != "app.db":
-            raise SecurityError("unsupported_database_path", "This package requires the existing /data/app.db configuration contract", 503)
+            raise SecurityError("unsupported_database_path", "这个包需要现有的 /data/app.db 配置。", 503)
         self._schema_lock = threading.Lock()
         self._schema_ready = False
 
@@ -85,14 +85,14 @@ class ImportManager:
                 for table, columns in expected.items():
                     actual = {r["name"] for r in c.execute("PRAGMA table_info(" + table + ")")}
                     if not columns <= actual:
-                        raise SecurityError("navigation_schema_mismatch", "Install the accepted T05 navigation and icon modules before importing", 503)
+                        raise SecurityError("navigation_schema_mismatch", "导入前请先安装 T05 导航和图标模块。", 503)
                 c.execute("BEGIN IMMEDIATE")
                 try:
                     existing = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='security_import_schema'").fetchone()
                     if existing:
                         row = c.execute("SELECT version FROM security_import_schema WHERE singleton=1").fetchone()
                         if not row or row[0] not in {1, 2}:
-                            raise SecurityError("import_schema_newer", "The import schema requires a compatible package version", 503)
+                            raise SecurityError("import_schema_newer", "导入格式需要兼容的程序版本。", 503)
                         if row[0] == 1:
                             from .backup import create_app_snapshot
                             create_app_snapshot(self.store.data_dir, self.app_db)
@@ -143,7 +143,7 @@ class ImportManager:
         groups = [dict(r) for r in c.execute("SELECT * FROM navigation_groups ORDER BY group_id LIMIT ?", (MAX_ROWS+1,))]
         cards = [dict(r) for r in c.execute("SELECT * FROM navigation_cards ORDER BY card_id LIMIT ?", (MAX_ROWS+1,))]
         if len(groups)>MAX_ROWS or len(cards)>MAX_ROWS:
-            raise SecurityError("navigation_too_large", "The navigation inventory exceeds this import batch limit", 413)
+            raise SecurityError("navigation_too_large", "导航内容超过这一批导入的上限。", 413)
         icons = [dict(r) for r in c.execute("SELECT cache_id,icon_ref,mime_type,sha256,size_bytes FROM navigation_icon_cache ORDER BY cache_id")]
         links = [dict(r) for r in c.execute("SELECT * FROM security_import_sources ORDER BY source_key")]
         return {"groups":groups,"cards":cards,"icons":icons,"links":links}
@@ -160,10 +160,10 @@ class ImportManager:
         self._ensure_schema()
         decisions=decisions or {}
         if not isinstance(decisions,dict) or len(decisions)>20000 or any(not isinstance(k,str) or not isinstance(v,str) for k,v in decisions.items()):
-            raise SecurityError("invalid_decisions", "Conflict decisions must be a bounded string mapping",422)
+            raise SecurityError("invalid_decisions", "冲突选择必须是有限长度的文字映射。",422)
         batch=self.store.files(batch_id,actor,documents=True)
         if batch["state"]!="staged" or not batch["files"]:
-            raise SecurityError("batch_not_ready", "A staged batch needs at least one source file",409)
+            raise SecurityError("batch_not_ready", "一批导入至少需要一个源文件。",409)
         with self.connection() as c:
             c.execute("BEGIN")
             state=self._state(c)
@@ -180,7 +180,7 @@ class ImportManager:
             selected=decisions.get(key)
             used.add(key)
             if selected is not None and selected not in {item["id"] for item in options}:
-                raise SecurityError("invalid_conflict_choice", "A conflict choice does not belong to this preview",422)
+                raise SecurityError("invalid_conflict_choice", "有一个冲突选择不属于这次预览。",422)
             conflicts.append({"id":key,"kind":kind,"label":label,"options":options,"selected":selected,"protected":protected})
             return selected
 
@@ -207,21 +207,21 @@ class ImportManager:
             total_asset_bytes = 0
             for asset in doc.get("source_assets", []):
                 if not isinstance(asset, dict):
-                    raise SecurityError("invalid_source_asset", "A source profile asset descriptor is invalid", 422)
+                    raise SecurityError("invalid_source_asset", "源配置里有一个资源描述不正确。", 422)
                 try:
                     content = base64.b64decode(asset.get("content_base64", ""), validate=True)
                 except (ValueError, TypeError):
-                    raise SecurityError("invalid_source_asset", "A source profile asset is not valid Base64", 422) from None
+                    raise SecurityError("invalid_source_asset", "源配置里有一个资源不是有效的 Base64。", 422) from None
                 if not content or len(content) > 2 * 1024 * 1024:
-                    raise SecurityError("source_asset_limit", "A source profile asset exceeds the per-file size limit", 413)
+                    raise SecurityError("source_asset_limit", "源配置里有一个资源超过单个文件的大小上限。", 413)
                 if digest(content) != asset.get("sha256") or len(content) != asset.get("size_bytes"):
-                    raise SecurityError("source_asset_integrity", "A source profile asset failed its content integrity check", 422)
+                    raise SecurityError("source_asset_integrity", "源配置里有一个资源的完整性校验失败。", 422)
                 mime = asset.get("mime_type")
                 if mime not in {"image/png", "image/jpeg", "image/webp"}:
-                    raise SecurityError("source_asset_type", "Only raster background assets can be stored in a migration profile", 422)
+                    raise SecurityError("source_asset_type", "迁移配置里只能保存位图背景。", 422)
                 total_asset_bytes += len(content)
                 if total_asset_bytes > 12 * 1024 * 1024:
-                    raise SecurityError("source_asset_limit", "The source profile exceeds the total asset size limit", 413)
+                    raise SecurityError("source_asset_limit", "源配置的资源总大小超过上限。", 413)
                 asset_id = stable_id("source-profile-asset", [profile_id, asset.get("asset_path"), asset.get("sha256")])
                 assets.append({"asset_id": asset_id, "asset_path": asset.get("asset_path"), "mime_type": mime,
                                "sha256": asset.get("sha256"), "size_bytes": len(content), "content_base64": base64.b64encode(content).decode("ascii")})
@@ -241,7 +241,7 @@ class ImportManager:
                 **summary, "assets": len(assets), "credentials_imported": False})
 
         if sum(len(doc["cards"]) for _,doc in documents)>5000:
-            raise SecurityError("too_many_cards", "One batch supports at most 5000 source cards",413)
+            raise SecurityError("too_many_cards", "一批最多支持 5000 张源卡片。",413)
 
         # Existing group IDs/order/visibility are retained; only genuinely new names are appended.
         existing_groups={g["group_id"]:g for g in state["groups"]}
@@ -299,7 +299,7 @@ class ImportManager:
                     content,mime=sanitize_icon(base64.b64decode(icon["content_base64"],validate=True),icon["mime_type"])
                 except Exception:
                     # One unreadable icon must not block the whole import: the card keeps no icon.
-                    warnings.append({"code":"icon_skipped","message":"An embedded icon could not be read and was skipped; the card was imported without it."})
+                    warnings.append({"code":"icon_skipped","message":"有一个内嵌图标读不出来，已跳过；卡片照常导入，只是没有这个图标。"})
                     continue
                 sha_icon=digest(content)
                 ref=icons_by_hash.get(sha_icon)
@@ -321,9 +321,9 @@ class ImportManager:
                 if icon in embedded:
                     record["icon_ref"]=embedded[icon]
                 elif icon and icon.startswith("builtin:") and icon not in builtin:
-                    raise SecurityError("unknown_builtin_icon", "An imported built-in icon is absent from the installed T05 catalog",422)
+                    raise SecurityError("unknown_builtin_icon", "导入的内置图标在当前安装的图标库里不存在。",422)
                 elif icon and icon.startswith(("http://","https://")):
-                    warnings.append({"code":"remote_icon_reference","message":"A remote icon URL is retained as a reference; no remote image has been downloaded."})
+                    warnings.append({"code":"remote_icon_reference","message":"远程图标地址只作为引用保留，没有下载远程图片。"})
                 records.append(record)
         records.sort(key=lambda r:(r["source_key"],digest(r)))
         # Union source identities and exact normalized URLs. Names alone require a visible choice.
@@ -475,13 +475,13 @@ class ImportManager:
                 links.append({"source_key":key,"source_namespace":sources[0]["source_namespace"],"source_id":sources[0]["source_id"],"card_id":target,"fingerprints":sorted({r["file_sha256"] for r in sources}),"source_metadata":[r.get("source_metadata",{}) for r in sources]})
         unknown=set(decisions)-used
         if unknown:
-            raise SecurityError("stale_conflict_choices", "Some decisions refer to an earlier source set; request a fresh preview",409)
+            raise SecurityError("stale_conflict_choices", "有些选择针对的是之前的源文件，请重新预览。",409)
         unresolved=[c["id"] for c in conflicts if c["selected"] is None]
         summary["conflicts"]=len(conflicts)
         selected_icons={op["changes"].get("icon_ref") for op in operations}
         icons=[item for ref,item in sorted(new_icons.items()) if ref in selected_icons]
         if sum(i["size_bytes"] for i in state["icons"])+sum(i["size_bytes"] for i in icons)>MAX_CACHE:
-            raise SecurityError("icon_cache_full", "The import would exceed the 64 MiB icon budget; current icons were preserved",409)
+            raise SecurityError("icon_cache_full", "导入后图标会超过 64 MiB 的上限，现有图标保持不变。",409)
         referenced_groups={op["changes"].get("group_id") for op in operations}
         new_groups=[g for g in new_groups if g["group_id"] in referenced_groups]
         dedup_warnings={digest(w):w for w in warnings}
@@ -497,17 +497,17 @@ class ImportManager:
     def commit(self,preview_id,actor,preview_digest,confirmation):
         self._ensure_schema()
         if confirmation!="IMPORT "+preview_id:
-            raise SecurityError("confirmation_required", "Confirm the exact import preview identifier",409)
+            raise SecurityError("confirmation_required", "请确认准确的导入预览标识。",409)
         # The application DB receipt is authoritative, including retries after a lost HTTP response.
         with self.connection() as c:
             old=c.execute("SELECT * FROM security_import_commits WHERE preview_id=?",(preview_id,)).fetchone()
             if old:
                 if old["actor"]!=actor or old["preview_digest"]!=preview_digest:
-                    raise SecurityError("receipt_not_found", "No matching import receipt exists for this request",404)
+                    raise SecurityError("receipt_not_found", "没有找到这个请求对应的导入回执。",404)
                 return {**json.loads(old["receipt_json"]),"replayed":True}
         preview=self.store.preview(preview_id,actor)
         if preview["digest"]!=preview_digest or not preview["plan"]["ready"]:
-            raise SecurityError("preview_not_ready", "Resolve every conflict and confirm the current preview digest",409)
+            raise SecurityError("preview_not_ready", "请处理所有冲突，并确认当前预览的校验值。",409)
         plan=preview["plan"]
         with self.store.connection() as stage_db, self.connection() as c:
             # Lock staged files before the app transaction so concurrent uploads cannot change the approved set.
@@ -517,12 +517,12 @@ class ImportManager:
             try:
                 batch=self.store.batch(preview["batch_id"],actor,stage_db)
                 if batch["state"]!="staged" or batch["revision"]!=preview["revision"]:
-                    raise SecurityError("staging_changed", "The staged source set changed; generate a new preview",409)
+                    raise SecurityError("staging_changed", "暂存的源文件变了，请重新预览。",409)
                 approved=stage_db.execute("SELECT digest,expires_at,revision FROM sc_previews WHERE preview_id=? AND actor=?",(preview_id,actor)).fetchone()
                 if approved is None or approved["digest"]!=preview_digest or approved["revision"]!=preview["revision"] or approved["expires_at"]<int(time.time()):
-                    raise SecurityError("preview_replaced", "The preview was replaced or expired before commitment; use the current preview",409)
+                    raise SecurityError("preview_replaced", "提交前预览已被替换或过期，请使用当前的预览。",409)
                 if digest(self._state(c))!=preview["base_fingerprint"]:
-                    raise SecurityError("navigation_changed", "Navigation changed after the preview; generate a new preview",409)
+                    raise SecurityError("navigation_changed", "预览之后导航内容变了，请重新预览。",409)
                 from .backup import create_app_snapshot
                 backup=create_app_snapshot(self.store.data_dir,self.app_db)
                 now=int(time.time())
@@ -540,7 +540,7 @@ class ImportManager:
                     elif operation["action"]=="merge":
                         allowed={"title","group_id","icon_ref","internal_url","external_url"}
                         if not set(values)<=allowed:
-                            raise SecurityError("invalid_plan", "The stored plan contains unsupported updates",503)
+                            raise SecurityError("invalid_plan", "保存的计划里有不支持的修改。",503)
                         fields=list(sorted(values))
                         assignments=[name+"=?" for name in fields]
                         params=[values[name] for name in fields]
@@ -550,13 +550,13 @@ class ImportManager:
                             saved=c.execute("SELECT settings_json FROM navigation_cards WHERE card_id=?",(card_id,)).fetchone()
                             settings=json.loads(saved[0])
                             if not isinstance(settings,dict) or not isinstance(settings.get("addressing",{}),dict):
-                                raise SecurityError("invalid_existing_settings", "The existing address settings need repair before this merge",409)
+                                raise SecurityError("invalid_existing_settings", "合并前需要先修复现有的地址设置。",409)
                             addressing=settings.setdefault("addressing",{})
                             for field in changed_urls:
                                 addressing[field+"_source"]="manual"
                             encoded_settings=json_bytes(settings)
                             if len(encoded_settings)>16*1024:
-                                raise SecurityError("existing_settings_full", "The merged address provenance exceeds the navigation settings limit",409)
+                                raise SecurityError("existing_settings_full", "合并后的地址来源信息超过导航设置的上限。",409)
                             assignments.append("settings_json=?")
                             params.append(encoded_settings.decode())
                         assignments.append("updated_at=MAX(updated_at+1,?)")
@@ -573,11 +573,11 @@ class ImportManager:
                          profile["source_sha256"], now))
                     existing_profile = c.execute("SELECT source_sha256 FROM security_import_profiles WHERE profile_id=?", (profile["profile_id"],)).fetchone()
                     if not existing_profile or existing_profile[0] != profile["source_sha256"]:
-                        raise SecurityError("source_profile_conflict", "A migration profile identifier already exists with different source content", 409)
+                        raise SecurityError("source_profile_conflict", "已经有同一个标识的迁移配置，但来源内容不同。", 409)
                     for asset in profile["assets"]:
                         content = base64.b64decode(asset["content_base64"], validate=True)
                         if digest(content) != asset["sha256"] or len(content) != asset["size_bytes"]:
-                            raise SecurityError("source_asset_integrity", "A migration profile asset failed its content integrity check", 422)
+                            raise SecurityError("source_asset_integrity", "迁移配置的一个资源完整性校验失败。", 422)
                         c.execute("""INSERT OR IGNORE INTO security_import_assets(
                             asset_id,profile_id,asset_path,mime_type,sha256,size_bytes,content,created_at)
                             VALUES(?,?,?,?,?,?,?,?)""",
@@ -585,7 +585,7 @@ class ImportManager:
                              asset["sha256"], asset["size_bytes"], content, now))
                         saved_asset = c.execute("SELECT sha256 FROM security_import_assets WHERE asset_id=?", (asset["asset_id"],)).fetchone()
                         if not saved_asset or saved_asset[0] != asset["sha256"]:
-                            raise SecurityError("source_asset_conflict", "A migration asset identifier already exists with different content", 409)
+                            raise SecurityError("source_asset_conflict", "已经有同一个标识的迁移资源，但内容不同。", 409)
                     profile_receipts.append({"profile_id": profile["profile_id"], "source_app": profile["source_app"],
                                              "source_version": profile["source_version"], "assets": len(profile["assets"])})
                 for link in plan["source_links"]:
@@ -688,7 +688,7 @@ class ImportManager:
         with self.connection() as c:
             row = c.execute("SELECT * FROM security_import_profiles WHERE profile_id=?", (profile_id,)).fetchone()
             if row is None:
-                raise SecurityError("source_profile_not_found", "The migration profile was not found", 404)
+                raise SecurityError("source_profile_not_found", "没有找到这个迁移配置。", 404)
             assets = c.execute("SELECT asset_id,asset_path,mime_type,sha256,size_bytes FROM security_import_assets WHERE profile_id=? ORDER BY asset_path", (profile_id,)).fetchall()
         return {"profile_id": row["profile_id"], "source_namespace": row["source_namespace"],
                 "source_app": row["source_app"], "source_version": row["source_version"],
@@ -703,7 +703,7 @@ class ImportManager:
         with self.connection() as c:
             row = c.execute("SELECT asset_path,mime_type,sha256,size_bytes,content FROM security_import_assets WHERE profile_id=? AND asset_id=?", (profile_id, asset_id)).fetchone()
         if row is None:
-            raise SecurityError("source_profile_asset_not_found", "The migration profile asset was not found", 404)
+            raise SecurityError("source_profile_asset_not_found", "没有找到这个迁移配置资源。", 404)
         return dict(row)
 
     def export_navigation(self,actor):

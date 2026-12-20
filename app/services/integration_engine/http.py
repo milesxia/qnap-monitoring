@@ -88,30 +88,30 @@ def request_bytes(
         with _opener(verify_tls, cookie_jar).open(request, timeout=max(2.0, min(float(timeout), 60.0))) as response:
             body = response.read(max_bytes + 1)
             if len(body) > max_bytes:
-                raise IntegrationError("upstream_response_too_large", "Upstream response exceeded the configured size limit")
+                raise IntegrationError("upstream_response_too_large", "服务的响应超过设置的大小上限。")
             return int(response.status), dict(response.headers.items()), body
     except urllib.error.HTTPError as exc:
         if accepted_statuses and exc.code in accepted_statuses:
             body = exc.read(max_bytes + 1)
             if len(body) > max_bytes:
-                raise IntegrationError("upstream_response_too_large", "Upstream response exceeded the configured size limit") from exc
+                raise IntegrationError("upstream_response_too_large", "服务的响应超过设置的大小上限。") from exc
             return int(exc.code), dict(exc.headers.items()), body
         if exc.code in {301, 302, 303, 307, 308}:
-            raise IntegrationError("upstream_redirect_rejected", "Upstream redirected the request; redirects are not followed") from exc
-        raise IntegrationError("upstream_http_error", f"Upstream returned HTTP {exc.code}") from exc
+            raise IntegrationError("upstream_redirect_rejected", "服务要求跳转，面板不跟随跳转。") from exc
+        raise IntegrationError("upstream_http_error", f"服务返回了 HTTP {exc.code}。") from exc
     except urllib.error.URLError as exc:
         reason = getattr(exc, "reason", None)
         if isinstance(reason, TimeoutError):
-            raise IntegrationError("upstream_timeout", "Upstream request timed out") from exc
-        raise IntegrationError("upstream_unreachable", "Could not reach the configured service") from exc
+            raise IntegrationError("upstream_timeout", "服务请求超时。") from exc
+        raise IntegrationError("upstream_unreachable", "连不上设置的服务。") from exc
     except TimeoutError as exc:
-        raise IntegrationError("upstream_timeout", "Upstream request timed out") from exc
+        raise IntegrationError("upstream_timeout", "服务请求超时。") from exc
     except IntegrationError:
         raise
     except IntegrationSecurityError as exc:
-        raise IntegrationError(str(exc), "The configured upstream address is not allowed", 422) from exc
+        raise IntegrationError(str(exc), "不允许访问设置的服务地址。", 422) from exc
     except Exception as exc:
-        raise IntegrationError("upstream_request_failed", "Upstream request failed") from exc
+        raise IntegrationError("upstream_request_failed", "服务请求失败。") from exc
 
 
 def request_json(base_url: str, path: str, *, method: str = "GET", headers: dict[str, str] | None = None,
@@ -134,7 +134,7 @@ def request_json(base_url: str, path: str, *, method: str = "GET", headers: dict
     try:
         return json.loads(raw.decode("utf-8", errors="strict"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise IntegrationError("invalid_upstream_json", "Upstream returned invalid JSON") from exc
+        raise IntegrationError("invalid_upstream_json", "服务返回的 JSON 不正确。") from exc
 
 
 def request_text(base_url: str, path: str, *, headers: dict[str, str] | None = None, timeout: float = 8.0,
@@ -158,7 +158,7 @@ def parse_xml(raw: str) -> ET.Element:
     try:
         return ET.fromstring(raw)
     except ET.ParseError as exc:
-        raise IntegrationError("invalid_upstream_xml", "Upstream returned invalid XML") from exc
+        raise IntegrationError("invalid_upstream_xml", "服务返回的 XML 不正确。") from exc
 
 
 def bounded_list(value: Any, limit: int = 100) -> list[Any]:

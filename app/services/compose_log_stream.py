@@ -62,7 +62,7 @@ class ComposeLogStreamOperations:
     ) -> ComposeLogStreamSpec:
         service_name = _safe_service_name(service_name)
         if since is not None and since not in ALLOWED_SINCE:
-            raise ComposeOperationError("invalid_log_since", "since must be one of the supported recent time ranges", 422)
+            raise ComposeOperationError("invalid_log_since", "since 必须是支持的时间范围之一。", 422)
         try:
             bounded_tail = max(1, min(int(tail), MAX_SERVICE_LOG_TAIL))
         except (TypeError, ValueError):
@@ -76,7 +76,7 @@ class ComposeLogStreamOperations:
         if service_name not in inventory.get("names", []):
             raise ComposeOperationError(
                 "compose_service_not_found",
-                "Service was not found in the selected Compose project",
+                "选中的 Compose 项目里没有这个服务。",
                 404,
             )
 
@@ -86,7 +86,7 @@ class ComposeLogStreamOperations:
         current_project, current_path, current_selected = self.project_operations._resolve_target(project_id, selected)
         directory = current_path.parent
         if current_path.resolve() != path.resolve() or current_selected != selected:
-            raise ComposeOperationError("project_path_changed", "Compose project changed; refresh discovery", 409)
+            raise ComposeOperationError("project_path_changed", "Compose 项目变了，请重新扫描。", 409)
 
         base = self.project_operations._compose_base(directory, selected, current_project)
         command = base + ["logs", "--no-color", "--follow", "--tail", str(bounded_tail)]
@@ -225,14 +225,14 @@ class ComposeLogStreamOperations:
 
             return_code = getattr(process, "returncode", None)
             if stop_reason == "completed" and return_code not in (0, None):
-                yield _sse("error", {"code": "compose_service_log_stream_failed", "message": "Compose log stream ended with an error; stderr is suppressed"})
+                yield _sse("error", {"code": "compose_service_log_stream_failed", "message": "Compose 日志流出错结束（错误输出已隐藏）。"})
             yield _sse("done", {"reason": stop_reason, "bytes_sent": total_bytes, "exit_code": return_code})
         except asyncio.CancelledError:
             if process is not None:
                 await self._stop_process(process)
             raise
         except OSError:
-            yield _sse("error", {"code": "compose_cli_execution_failed", "message": "Docker Compose CLI could not be executed"})
+            yield _sse("error", {"code": "compose_cli_execution_failed", "message": "无法执行 Docker Compose。"})
             yield _sse("done", {"reason": "execution_failed", "bytes_sent": total_bytes})
         finally:
             if process is not None and getattr(process, "returncode", None) is None:

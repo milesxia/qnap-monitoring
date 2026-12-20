@@ -47,7 +47,7 @@ class RemoteNodeStore:
         self.store_dir = self.data_dir / "remote-nodes"
         self.store_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.store_dir.is_symlink():
-            raise RemoteNodeError("remote_store_symlink_rejected", "The remote node storage directory cannot be a symbolic link", 500)
+            raise RemoteNodeError("remote_store_symlink_rejected", "远程节点的存储目录不能是符号链接。", 500)
         os.chmod(self.store_dir, 0o700)
         self.path = self.store_dir / "remote-nodes.db"
         self.secrets = SecretBox(self.data_dir)
@@ -55,7 +55,7 @@ class RemoteNodeStore:
 
     def connect(self):
         if self.path.is_symlink():
-            raise RemoteNodeError("remote_database_symlink_rejected", "The remote node database cannot be a symbolic link", 500)
+            raise RemoteNodeError("remote_database_symlink_rejected", "远程节点的数据库不能是符号链接。", 500)
         db = sqlite3.connect(self.path, timeout=20)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA busy_timeout=20000")
@@ -206,11 +206,11 @@ class RemoteNodeStore:
             row = db.execute("SELECT * FROM remote_enrollments WHERE token_hash=?", (token_hash,)).fetchone()
             if row is None or row["used_at"] or row["expires_at"] < now:
                 db.rollback()
-                raise RemoteNodeError("enrollment_invalid", "The enrollment token is invalid, expired or already used", 401)
+                raise RemoteNodeError("enrollment_invalid", "注册令牌不正确、已过期或已经用过。", 401)
             used = db.execute("UPDATE remote_enrollments SET used_at=? WHERE enrollment_id=? AND used_at=0", (now, row["enrollment_id"]))
             if used.rowcount != 1:
                 db.rollback()
-                raise RemoteNodeError("enrollment_already_used", "The enrollment token has already been used", 409)
+                raise RemoteNodeError("enrollment_already_used", "这个注册令牌已经用过了。", 409)
             db.execute("""INSERT INTO remote_nodes(
                 node_id,name,transport,host,port,username,agent_secret_encrypted,agent_version,
                 agent_platform,agent_arch,capabilities_json,telemetry_json,status,last_seen_at,
@@ -271,18 +271,18 @@ class RemoteNodeStore:
                 pending_host_key_fingerprint=?,pending_host_key_expires=?,updated_at=? WHERE node_id=? AND transport='ssh'""",
                 (key_type, __import__('base64').b64encode(key_data).decode(), fingerprint, now + 300, now, node_id))
             if not cur.rowcount:
-                raise RemoteNodeError("node_not_found", "SSH node was not found", 404)
+                raise RemoteNodeError("node_not_found", "没有找到这个 SSH 节点。", 404)
 
     def trust_host_key(self, node_id: str, expected_fingerprint: str) -> dict:
         now = int(time.time())
         with self.connect() as db:
             row = db.execute("SELECT * FROM remote_nodes WHERE node_id=? AND transport='ssh'", (node_id,)).fetchone()
             if row is None:
-                raise RemoteNodeError("node_not_found", "SSH node was not found", 404)
+                raise RemoteNodeError("node_not_found", "没有找到这个 SSH 节点。", 404)
             if not row["pending_host_key_fingerprint"] or row["pending_host_key_expires"] < now:
-                raise RemoteNodeError("host_key_candidate_expired", "Probe the SSH host key again before trusting it", 409)
+                raise RemoteNodeError("host_key_candidate_expired", "信任之前请重新探测一次 SSH 主机密钥。", 409)
             if not secrets.compare_digest(row["pending_host_key_fingerprint"], expected_fingerprint):
-                raise RemoteNodeError("host_key_fingerprint_mismatch", "The entered fingerprint does not match the probed key", 409)
+                raise RemoteNodeError("host_key_fingerprint_mismatch", "输入的指纹和探测到的密钥不一致。", 409)
             db.execute("""UPDATE remote_nodes SET host_key_type=pending_host_key_type,host_key_data=pending_host_key_data,
                 host_key_fingerprint=pending_host_key_fingerprint,pending_host_key_type='',pending_host_key_data='',
                 pending_host_key_fingerprint='',pending_host_key_expires=0,updated_at=? WHERE node_id=?""", (now, node_id))
@@ -294,7 +294,7 @@ class RemoteNodeStore:
                                compose_roots: list[str] | None = None) -> dict:
         current = self.get_node(node_id, include_secret=True)
         if current is None or current["transport"] != "ssh":
-            raise RemoteNodeError("node_not_found", "SSH node was not found", 404)
+            raise RemoteNodeError("node_not_found", "没有找到这个 SSH 节点。", 404)
         now = int(time.time())
         creds = current.get("credentials", {}) if credentials is None else credentials
         with self.connect() as db:
@@ -309,7 +309,7 @@ class RemoteNodeStore:
                 _json(current["compose_roots"] if compose_roots is None else compose_roots), now, node_id,
             ))
             if cur.rowcount != 1:
-                raise RemoteNodeError("node_unavailable", "The SSH node was revoked or changed", 409)
+                raise RemoteNodeError("node_unavailable", "这个 SSH 节点已被吊销或已改动。", 409)
         return self.get_node(node_id)
 
 
@@ -317,7 +317,7 @@ class RemoteNodeStore:
                           file_roots: list[str] | None = None, compose_roots: list[str] | None = None) -> dict:
         current = self.get_node(node_id)
         if current is None or current["transport"] != "agent":
-            raise RemoteNodeError("agent_not_found", "Agent node was not found", 404)
+            raise RemoteNodeError("agent_not_found", "没有找到这个 Agent 节点。", 404)
         now = int(time.time())
         with self.connect() as db:
             cur = db.execute("""UPDATE remote_nodes SET name=?,mutations_enabled=?,file_roots_json=?,compose_roots_json=?,updated_at=?
@@ -328,7 +328,7 @@ class RemoteNodeStore:
                 _json(current["compose_roots"] if compose_roots is None else compose_roots), now, node_id,
             ))
             if cur.rowcount != 1:
-                raise RemoteNodeError("agent_unavailable", "The Agent node was revoked or changed", 409)
+                raise RemoteNodeError("agent_unavailable", "这个 Agent 节点已被吊销或已改动。", 409)
         return self.get_node(node_id)
 
     def set_expiry_warned(self, node_id: str, when: int) -> None:
@@ -373,12 +373,12 @@ class RemoteNodeStore:
                 _json([str(x)[:80] for x in capabilities[:100]]), _json(telemetry or {}), now, node_id,
             ))
             if not cur.rowcount:
-                raise RemoteNodeError("agent_revoked_or_missing", "The Agent node is revoked or unavailable", 401)
+                raise RemoteNodeError("agent_revoked_or_missing", "这个 Agent 节点已被吊销或不可用。", 401)
 
     def agent_secrets(self, node_id: str) -> tuple[str, str]:
         item = self.get_node(node_id, include_secret=True)
         if item is None or item["transport"] != "agent" or item["revoked_at"]:
-            raise RemoteNodeError("agent_revoked_or_missing", "The Agent node is revoked or unavailable", 401)
+            raise RemoteNodeError("agent_revoked_or_missing", "这个 Agent 节点已被吊销或不可用。", 401)
         pending = item.get("pending_agent_secret", "")
         if int(item.get("pending_agent_secret_expires") or 0) < int(time.time()):
             pending = ""
@@ -399,7 +399,7 @@ class RemoteNodeStore:
                 WHERE node_id=? AND transport='agent' AND revoked_at=0""", (
                 self.secrets.encrypt({"secret": secret}), now + max(60, min(ttl_seconds, 3600)), now, node_id))
             if not cur.rowcount:
-                raise RemoteNodeError("agent_not_found", "Agent node was not found", 404)
+                raise RemoteNodeError("agent_not_found", "没有找到这个 Agent 节点。", 404)
         return now + max(60, min(ttl_seconds, 3600))
 
     def revoke(self, node_id: str) -> bool:
@@ -428,11 +428,11 @@ class RemoteNodeStore:
         now = int(time.time())
         node = self.get_node(node_id)
         if node is None or node["transport"] != "agent" or not node["enabled"] or node["revoked_at"]:
-            raise RemoteNodeError("agent_not_available", "The Agent node is unavailable", 404)
+            raise RemoteNodeError("agent_not_available", "这个 Agent 节点不可用。", 404)
         if node["status"] != "online" or now - int(node["last_seen_at"] or 0) > 120:
-            raise RemoteNodeError("agent_offline_read_only", "The Agent is offline; remote mutations are disabled", 409)
+            raise RemoteNodeError("agent_offline_read_only", "Agent 离线，远程写操作已关闭。", 409)
         if job_type not in set(node.get("capabilities") or []):
-            raise RemoteNodeError("agent_capability_unavailable", "The Agent has not advertised this operation capability", 409)
+            raise RemoteNodeError("agent_capability_unavailable", "这个 Agent 没有声明支持这个操作。", 409)
         job_id = str(uuid.uuid4())
         expires = now + max(15, min(ttl_seconds, 120))
         with self.connect() as db:
@@ -467,14 +467,14 @@ class RemoteNodeStore:
         safe_result = result if isinstance(result, dict) else {}
         encoded = _json(safe_result)
         if len(encoded.encode("utf-8")) > 1_000_000:
-            raise RemoteNodeError("agent_result_too_large", "Agent result exceeded the size limit", 413)
+            raise RemoteNodeError("agent_result_too_large", "Agent 返回的结果超过大小上限。", 413)
         status = "succeeded" if success else "failed"
         with self.connect() as db:
             cur = db.execute("""UPDATE remote_agent_jobs SET status=?,finished_at=?,result_json=?,error_code=?
                 WHERE job_id=? AND node_id=? AND status='running' AND expires_at>=?""",
                 (status, now, encoded, error_code[:100], job_id, node_id, now))
             if not cur.rowcount:
-                raise RemoteNodeError("agent_job_not_running", "The Agent job is no longer active", 409)
+                raise RemoteNodeError("agent_job_not_running", "这个 Agent 任务已经结束。", 409)
         return {"job_id": job_id, "status": status, "finished_at": now}
 
     def get_agent_job(self, node_id: str, job_id: str) -> dict | None:

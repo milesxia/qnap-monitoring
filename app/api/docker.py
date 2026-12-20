@@ -47,7 +47,7 @@ def list_docker_tasks(
 def get_docker_task(task_id: int, request: Request, user=Depends(require_role("operator"))):
     task = request.app.state.docker_tasks.get_task(task_id)
     if not task:
-        raise HTTPException(status_code=404, detail="task not found")
+        raise HTTPException(status_code=404, detail="没有找到这个任务。")
     return {"task": task}
 
 
@@ -55,9 +55,9 @@ def get_docker_task(task_id: int, request: Request, user=Depends(require_role("o
 async def cancel_docker_task(task_id: int, request: Request, user=Depends(require_role("operator"))):
     task = await request.app.state.docker_tasks.cancel(task_id)
     if not task:
-        raise HTTPException(status_code=404, detail="task not found")
+        raise HTTPException(status_code=404, detail="没有找到这个任务。")
     if task["status"] != "cancelled":
-        raise HTTPException(status_code=409, detail="only queued tasks can be cancelled")
+        raise HTTPException(status_code=409, detail="只有排队中的任务可以取消。")
     request.app.state.app_db.audit(user, "docker_task_cancel", {"task_id": task_id, "task_type": task["task_type"]})
     return {"task": task}
 
@@ -103,13 +103,13 @@ def _guard_protected(request: Request, user, container_id: str) -> None:
     """Protected containers do not exist for anyone but administrators."""
     from app.services import protected_containers
     if protected_containers.hidden_for(user, container_id, request.app.state.app_db, getattr(request.app.state, "docker_engine", None)):
-        raise HTTPException(status_code=404, detail={"code": "container_not_found", "message": "Container not found"})
+        raise HTTPException(status_code=404, detail={"code": "container_not_found", "message": "没有找到这个容器。"})
 
 
 def _docker_engine_call(request: Request, method_name: str, *args):
     engine = getattr(request.app.state, "docker_engine", None)
     if engine is None:
-        raise HTTPException(status_code=503, detail={"code": "engine_not_initialized", "message": "Docker Engine service is not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "engine_not_initialized", "message": "Docker 引擎服务还没有就绪。"})
     try:
         return getattr(engine, method_name)(*args)
     except DockerEngineError as exc:
@@ -157,7 +157,7 @@ def list_engine_images(
 def get_engine_image_detail(request: Request, reference: str = Query(min_length=1, max_length=255), user=Depends(current_user)):
     engine = getattr(request.app.state, "docker_engine", None)
     if engine is None:
-        raise HTTPException(status_code=503, detail={"code": "engine_not_initialized", "message": "Docker Engine service is not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "engine_not_initialized", "message": "Docker 引擎服务还没有就绪。"})
     try:
         safe_reference = engine.validate_image_reference(reference)
     except DockerEngineError as exc:
@@ -169,21 +169,21 @@ async def _image_request_payload(request: Request) -> dict:
     try:
         declared = int(request.headers.get("content-length", "0") or 0)
     except ValueError:
-        raise HTTPException(status_code=400, detail={"code": "invalid_content_length", "message": "Request size is invalid"})
+        raise HTTPException(status_code=400, detail={"code": "invalid_content_length", "message": "请求大小不正确。"})
     if declared > 8192:
-        raise HTTPException(status_code=413, detail={"code": "request_too_large", "message": "Image request is too large"})
+        raise HTTPException(status_code=413, detail={"code": "request_too_large", "message": "镜像请求太大。"})
     body_buffer = bytearray()
     async for chunk in request.stream():
         body_buffer.extend(chunk)
         if len(body_buffer) > 8192:
-            raise HTTPException(status_code=413, detail={"code": "request_too_large", "message": "Image request is too large"})
+            raise HTTPException(status_code=413, detail={"code": "request_too_large", "message": "镜像请求太大。"})
     body = bytes(body_buffer)
     try:
         value = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
-        raise HTTPException(status_code=400, detail={"code": "invalid_json", "message": "Request body must be valid JSON"})
+        raise HTTPException(status_code=400, detail={"code": "invalid_json", "message": "请求内容必须是有效的 JSON。"})
     if not isinstance(value, dict):
-        raise HTTPException(status_code=400, detail={"code": "invalid_request", "message": "Request body must be an object"})
+        raise HTTPException(status_code=400, detail={"code": "invalid_request", "message": "请求内容必须是一个对象。"})
     return value
 
 
@@ -191,16 +191,16 @@ def _enqueue_image_action(request: Request, reference: str, user: dict, task_typ
     engine = getattr(request.app.state, "docker_engine", None)
     tasks = getattr(request.app.state, "docker_tasks", None)
     if engine is None or tasks is None:
-        raise HTTPException(status_code=503, detail={"code": "docker_services_unavailable", "message": "Docker management services are not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "docker_services_unavailable", "message": "Docker 管理服务还没有就绪。"})
     if not engine.enabled:
-        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker Engine integration is disabled"})
+        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker 集成未启用。"})
     if not engine.mutations_enabled:
-        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "Docker image operations require QNAP_DOCKER_MUTATIONS_ENABLED=true"})
+        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "镜像操作需要设置 QNAP_DOCKER_MUTATIONS_ENABLED=true。"})
     try:
         safe_reference = engine.validate_image_reference(reference)
         safe_tag = engine.validate_image_tag(tag) if task_type == "image.pull" else None
         if safe_tag and "@sha256:" in safe_reference:
-            raise DockerEngineError("invalid_image_tag", "A digest reference cannot be combined with a tag")
+            raise DockerEngineError("invalid_image_tag", "镜像摘要不能和标签同时使用。")
     except DockerEngineError as exc:
         raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.public_message}) from exc
     requested_by = user.get("id") if isinstance(user, dict) else None
@@ -224,7 +224,7 @@ async def enqueue_image_pull(request: Request, user=Depends(require_role("operat
 async def enqueue_image_remove(request: Request, user=Depends(require_role("admin"))):
     body = await _image_request_payload(request)
     if body.get("confirm") is not True:
-        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "Set confirm=true to request image removal"})
+        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "删除镜像需要设置 confirm=true。"})
     payload, requested_by, tasks = _enqueue_image_action(request, body.get("reference", ""), user, "image.remove")
     task = await tasks.enqueue("image.remove", payload, requested_by=requested_by)
     return {"task": task}
@@ -252,11 +252,11 @@ def _enqueue_container_action(request: Request, container_id: str, user: dict):
     engine = getattr(request.app.state, "docker_engine", None)
     tasks = getattr(request.app.state, "docker_tasks", None)
     if engine is None or tasks is None:
-        raise HTTPException(status_code=503, detail={"code": "docker_services_unavailable", "message": "Docker management services are not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "docker_services_unavailable", "message": "Docker 管理服务还没有就绪。"})
     if not engine.enabled:
-        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker Engine integration is disabled"})
+        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker 集成未启用。"})
     if not engine.mutations_enabled:
-        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "Container actions require QNAP_DOCKER_MUTATIONS_ENABLED=true"})
+        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "容器操作需要设置 QNAP_DOCKER_MUTATIONS_ENABLED=true。"})
     try:
         safe_id = engine.validate_container_id(container_id)
     except DockerEngineError as exc:
@@ -283,7 +283,7 @@ def set_protected_containers(body: ProtectedBody, request: Request, user=Depends
     try:
         saved = protected_containers.save(request.app.state.app_db, body.names)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail={"code": str(exc), "message": "Too many protected containers"}) from exc
+        raise HTTPException(status_code=422, detail={"code": str(exc), "message": "受保护的容器太多。"}) from exc
     request.app.state.app_db.audit(user, "docker_protected_containers", {"count": len(saved)})
     return {"names": saved}
 
@@ -321,7 +321,7 @@ async def enqueue_container_restart(container_id: str, request: Request, user=De
 async def enqueue_container_remove(container_id: str, request: Request, user=Depends(require_role("operator"))):
     body = await request.json() if request.headers.get("content-length") not in (None, "0") else {}
     if not isinstance(body, dict) or body.get("confirm") is not True:
-        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "Deleting a container needs confirm=true"})
+        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "删除容器需要设置 confirm=true。"})
     _guard_protected(request, user, container_id)
     safe_id, requested_by, tasks = _enqueue_container_action(request, container_id, user)
     task = await tasks.enqueue("container.remove", {"container_id": safe_id, "confirm": True}, requested_by=requested_by)
@@ -334,9 +334,9 @@ async def enqueue_image_prune(request: Request, user=Depends(require_role("admin
     engine = getattr(request.app.state, "docker_engine", None)
     tasks = getattr(request.app.state, "docker_tasks", None)
     if engine is None or tasks is None or not engine.enabled:
-        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker Engine integration is disabled"})
+        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker 集成未启用。"})
     if not engine.mutations_enabled:
-        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "Image actions require QNAP_DOCKER_MUTATIONS_ENABLED=true"})
+        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "镜像操作需要设置 QNAP_DOCKER_MUTATIONS_ENABLED=true。"})
     requested_by = user.get("id") if isinstance(user, dict) and isinstance(user.get("id"), int) else None
     task = await tasks.enqueue("image.prune", {}, requested_by=requested_by)
     request.app.state.app_db.audit(user, "docker_image_prune", {"task_id": task.get("id")})
@@ -373,7 +373,7 @@ def get_container_attachments(container_id: str, request: Request, user=Depends(
 def get_volume_usage(name: str, request: Request, user=Depends(require_role("operator"))):
     engine = getattr(request.app.state, "docker_engine", None)
     if engine is None:
-        raise HTTPException(status_code=503, detail={"code": "engine_not_initialized", "message": "Docker Engine service is not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "engine_not_initialized", "message": "Docker 引擎服务还没有就绪。"})
     try:
         safe_name = engine.validate_volume_name(name)
     except DockerEngineError as exc:
@@ -385,11 +385,11 @@ def _enqueue_network_attachment(request: Request, user: dict, *, admin: bool = F
     engine = getattr(request.app.state, "docker_engine", None)
     tasks = getattr(request.app.state, "docker_tasks", None)
     if engine is None or tasks is None:
-        raise HTTPException(status_code=503, detail={"code": "docker_services_unavailable", "message": "Docker management services are not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "docker_services_unavailable", "message": "Docker 管理服务还没有就绪。"})
     if not engine.enabled:
-        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker Engine integration is disabled"})
+        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker 集成未启用。"})
     if not engine.mutations_enabled:
-        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "Docker network attachment operations require QNAP_DOCKER_MUTATIONS_ENABLED=true"})
+        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "连接或断开网络需要设置 QNAP_DOCKER_MUTATIONS_ENABLED=true。"})
     requested_by = user.get("id") if isinstance(user, dict) else None
     if not isinstance(requested_by, int) or requested_by < 1:
         requested_by = None
@@ -405,10 +405,10 @@ async def enqueue_network_connect(request: Request, user=Depends(require_role("o
         container_id = engine.validate_container_id(body.get("container_id", ""))
         aliases = body.get("aliases", [])
         if not isinstance(aliases, list) or len(aliases) > 16:
-            raise DockerEngineError("invalid_network_alias", "Network aliases are invalid")
+            raise DockerEngineError("invalid_network_alias", "网络别名不正确。")
         for alias in aliases:
             if not isinstance(alias, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", alias):
-                raise DockerEngineError("invalid_network_alias", "Network aliases are invalid")
+                raise DockerEngineError("invalid_network_alias", "网络别名不正确。")
     except DockerEngineError as exc:
         raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.public_message}) from exc
     task = await tasks.enqueue("network.connect", {"network": network, "container_id": container_id, "aliases": aliases}, requested_by=requested_by)
@@ -419,7 +419,7 @@ async def enqueue_network_connect(request: Request, user=Depends(require_role("o
 async def enqueue_network_disconnect(request: Request, user=Depends(require_role("admin"))):
     body = await _image_request_payload(request)
     if body.get("confirm") is not True:
-        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "Set confirm=true to disconnect a container from a network"})
+        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "把容器从网络断开需要设置 confirm=true。"})
     engine, tasks, requested_by = _enqueue_network_attachment(request, user, admin=True)
     try:
         network = engine.validate_network_reference(body.get("network", ""))
@@ -434,7 +434,7 @@ async def enqueue_network_disconnect(request: Request, user=Depends(require_role
 def get_engine_network_detail(reference: str, request: Request, user=Depends(current_user)):
     engine = getattr(request.app.state, "docker_engine", None)
     if engine is None:
-        raise HTTPException(status_code=503, detail={"code": "engine_not_initialized", "message": "Docker Engine service is not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "engine_not_initialized", "message": "Docker 引擎服务还没有就绪。"})
     try:
         safe_reference = engine.validate_network_reference(reference)
     except DockerEngineError as exc:
@@ -446,7 +446,7 @@ def get_engine_network_detail(reference: str, request: Request, user=Depends(cur
 def get_engine_volume_detail(name: str, request: Request, user=Depends(current_user)):
     engine = getattr(request.app.state, "docker_engine", None)
     if engine is None:
-        raise HTTPException(status_code=503, detail={"code": "engine_not_initialized", "message": "Docker Engine service is not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "engine_not_initialized", "message": "Docker 引擎服务还没有就绪。"})
     try:
         safe_name = engine.validate_volume_name(name)
     except DockerEngineError as exc:
@@ -458,11 +458,11 @@ def _enqueue_network_volume_action(request: Request, user: dict):
     engine = getattr(request.app.state, "docker_engine", None)
     tasks = getattr(request.app.state, "docker_tasks", None)
     if engine is None or tasks is None:
-        raise HTTPException(status_code=503, detail={"code": "docker_services_unavailable", "message": "Docker management services are not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "docker_services_unavailable", "message": "Docker 管理服务还没有就绪。"})
     if not engine.enabled:
-        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker Engine integration is disabled"})
+        raise HTTPException(status_code=503, detail={"code": "docker_engine_disabled", "message": "Docker 集成未启用。"})
     if not engine.mutations_enabled:
-        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "Docker network and volume operations require QNAP_DOCKER_MUTATIONS_ENABLED=true"})
+        raise HTTPException(status_code=409, detail={"code": "docker_mutations_disabled", "message": "网络和数据卷操作需要设置 QNAP_DOCKER_MUTATIONS_ENABLED=true。"})
     requested_by = user.get("id") if isinstance(user, dict) else None
     if not isinstance(requested_by, int) or requested_by < 1:
         requested_by = None
@@ -481,7 +481,7 @@ async def enqueue_network_create(request: Request, user=Depends(require_role("op
     except DockerEngineError as exc:
         raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.public_message}) from exc
     if driver != "bridge" or not isinstance(internal, bool) or not isinstance(labels, dict) or len(labels) > 32:
-        raise HTTPException(status_code=400, detail={"code": "invalid_network_options", "message": "Only bridge networks with boolean internal and up to 32 labels are supported"})
+        raise HTTPException(status_code=400, detail={"code": "invalid_network_options", "message": "只支持 bridge 网络，internal 必须是布尔值，标签最多 32 个。"})
     tasks, requested_by = _enqueue_network_volume_action(request, user)
     task = await tasks.enqueue("network.create", {"name": safe_name, "driver": "bridge", "internal": internal, "labels": request.app.state.docker_engine._safe_labels(labels)}, requested_by=requested_by)
     return {"task": task}
@@ -491,7 +491,7 @@ async def enqueue_network_create(request: Request, user=Depends(require_role("op
 async def enqueue_network_remove(request: Request, user=Depends(require_role("admin"))):
     body = await _image_request_payload(request)
     if body.get("confirm") is not True:
-        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "Set confirm=true to request network removal"})
+        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "删除网络需要设置 confirm=true。"})
     reference = str(body.get("reference", "")).strip()
     try:
         safe_reference = request.app.state.docker_engine.validate_network_reference(reference)
@@ -512,7 +512,7 @@ async def enqueue_volume_create(request: Request, user=Depends(require_role("ope
     driver = str(body.get("driver", "local") or "local").lower()
     labels = body.get("labels", {})
     if driver != "local" or not isinstance(labels, dict) or len(labels) > 32:
-        raise HTTPException(status_code=400, detail={"code": "invalid_volume_options", "message": "Only local volumes with up to 32 labels are supported"})
+        raise HTTPException(status_code=400, detail={"code": "invalid_volume_options", "message": "只支持本地数据卷，标签最多 32 个。"})
     tasks, requested_by = _enqueue_network_volume_action(request, user)
     task = await tasks.enqueue("volume.create", {"name": safe_name, "driver": "local", "labels": request.app.state.docker_engine._safe_labels(labels)}, requested_by=requested_by)
     return {"task": task}
@@ -522,7 +522,7 @@ async def enqueue_volume_create(request: Request, user=Depends(require_role("ope
 async def enqueue_volume_remove(request: Request, user=Depends(require_role("admin"))):
     body = await _image_request_payload(request)
     if body.get("confirm") is not True:
-        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "Set confirm=true to request volume removal"})
+        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "删除数据卷需要设置 confirm=true。"})
     try:
         safe_name = request.app.state.docker_engine.validate_volume_name(body.get("name", ""))
     except DockerEngineError as exc:

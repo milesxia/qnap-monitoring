@@ -32,7 +32,7 @@ class TakeoverBody(BaseModel):
 def _manager(request: Request):
     manager = getattr(request.app.state, "compose_projects", None)
     if manager is None:
-        raise HTTPException(status_code=503, detail={"code": "compose_projects_unavailable", "message": "Compose project service is not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "compose_projects_unavailable", "message": "Compose 项目服务还没有就绪。"})
     return manager
 
 
@@ -81,7 +81,7 @@ def preview_takeover(container_id: str, request: Request, user=Depends(require_r
 @router.post("/takeover/{container_id}", status_code=202)
 async def enqueue_takeover(container_id: str, body: TakeoverBody, request: Request, user=Depends(require_role("admin"))):
     if body.confirm is not True:
-        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "Review the generated file, then set confirm=true"})
+        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "请先检查生成的文件，再设置 confirm=true。"})
     manager = _manager(request)
     _call(manager.preview_takeover, container_id)
     if body.yaml:

@@ -21,7 +21,7 @@ def _service(request: Request) -> ComposeServiceOperations:
     if service is None:
         raise HTTPException(
             status_code=503,
-            detail={"code": "compose_service_operations_unavailable", "message": "Compose service operations are not initialized"},
+            detail={"code": "compose_service_operations_unavailable", "message": "Compose 服务操作还没有就绪。"},
         )
     return service
 
@@ -32,7 +32,7 @@ def _task_context(request: Request, project_id: str, service_name: str, operatio
     if tasks is None:
         raise HTTPException(
             status_code=503,
-            detail={"code": "docker_tasks_unavailable", "message": "Persistent Docker task queue is not initialized"},
+            detail={"code": "docker_tasks_unavailable", "message": "Docker 任务队列还没有就绪。"},
         )
     try:
         service.validate_target(project_id, service_name, operation, filename)
@@ -107,7 +107,7 @@ async def enqueue_compose_service_stop(
     if body.confirm is not True:
         raise HTTPException(
             status_code=400,
-            detail={"code": "confirmation_required", "message": "Review the service operation preview and set confirm=true"},
+            detail={"code": "confirmation_required", "message": "请先查看服务操作的预览，再设置 confirm=true。"},
         )
     tasks, requested_by = _task_context(request, project_id, service_name, "stop", body.file, user)
     task = await tasks.enqueue(
@@ -129,7 +129,7 @@ async def enqueue_compose_service_restart(
     if body.confirm is not True:
         raise HTTPException(
             status_code=400,
-            detail={"code": "confirmation_required", "message": "Review the service operation preview and set confirm=true"},
+            detail={"code": "confirmation_required", "message": "请先查看服务操作的预览，再设置 confirm=true。"},
         )
     tasks, requested_by = _task_context(request, project_id, service_name, "restart", body.file, user)
     task = await tasks.enqueue(

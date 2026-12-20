@@ -185,7 +185,7 @@ class IntegrationStore:
         now = int(time.time())
         encoded = json.dumps(safe_json(snapshot or {}), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         if len(encoded.encode("utf-8")) > 1_000_000:
-            raise IntegrationError("snapshot_too_large", "Collected snapshot exceeded the storage size limit")
+            raise IntegrationError("snapshot_too_large", "采集到的数据超过存储上限。")
         with self.connect() as db:
             row = db.execute("SELECT last_success_at FROM integration_snapshots WHERE instance_id=?", (instance_id,)).fetchone()
             if not row:

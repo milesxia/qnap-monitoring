@@ -74,10 +74,10 @@ def generate(inspect: dict[str, Any], image: dict[str, Any] | None = None) -> di
     image_config = _dict(_dict(image).get("Config"))
     name = str(inspect.get("Name", "")).lstrip("/")
     if not name:
-        raise ComposeGenerateError("container_name_missing", "The container has no name")
+        raise ComposeGenerateError("container_name_missing", "这个容器没有名称。")
     labels = _dict(config.get("Labels"))
     if labels.get("com.docker.compose.project"):
-        raise ComposeGenerateError("already_compose", "This container already belongs to a Compose project; edit that project instead")
+        raise ComposeGenerateError("already_compose", "这个容器已经属于一个 Compose 项目，请直接编辑那个项目。")
 
     warnings: list[str] = []
     service: dict[str, Any] = {"image": str(config.get("Image", "")), "container_name": name}
@@ -92,7 +92,7 @@ def generate(inspect: dict[str, Any], image: dict[str, Any] | None = None) -> di
     top_networks: dict[str, Any] = {}
     network_mode = str(host.get("NetworkMode") or "default")
     if network_mode.startswith("container:"):
-        raise ComposeGenerateError("network_mode_container", "Containers that share another container's network cannot be taken over")
+        raise ComposeGenerateError("network_mode_container", "和其他容器共用网络的容器不能接管。")
     if network_mode in {"host", "none"}:
         service["network_mode"] = network_mode
     elif network_mode in {"default", "bridge"}:

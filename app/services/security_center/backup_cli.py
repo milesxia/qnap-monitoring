@@ -25,16 +25,16 @@ from .backup import (
 def _password(args: argparse.Namespace, *, repeat: bool = False) -> str:
     if args.password_env:
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", args.password_env):
-            raise BackupError("password_env_invalid", "The password environment variable name is invalid.")
+            raise BackupError("password_env_invalid", "密码环境变量的名称不正确。")
         value = os.environ.get(args.password_env)
         if value is None:
-            raise BackupError("password_env_missing", "The selected password environment variable is not set.")
+            raise BackupError("password_env_missing", "选择的密码环境变量没有设置。")
         return value
     if not sys.stdin.isatty():
-        raise BackupError("password_input_required", "Use an interactive terminal or explicitly select a preconfigured password environment variable.")
+        raise BackupError("password_input_required", "请在交互式终端里运行，或明确指定一个已设置好的密码环境变量。")
     value = getpass.getpass("Archive password: ")
     if repeat and value != getpass.getpass("Repeat archive password: "):
-        raise BackupError("password_mismatch", "The archive passwords do not match.")
+        raise BackupError("password_mismatch", "两次输入的备份密码不一致。")
     return value
 
 
@@ -105,11 +105,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "code": exc.code, "message": exc.message}, ensure_ascii=False), file=sys.stderr)
         return 2
     except KeyboardInterrupt:
-        print(json.dumps({"ok": False, "code": "maintenance_interrupted", "message": "Maintenance was interrupted; inspect the journal before restarting the application."}), file=sys.stderr)
+        print(json.dumps({"ok": False, "code": "maintenance_interrupted", "message": "维护被中断了；重新启动程序前请先查看日志。"}), file=sys.stderr)
         return 130
     except Exception:
         # No raw path, SQL, archive contents, secret values or traceback reach the terminal.
-        print(json.dumps({"ok": False, "code": "maintenance_io_error", "message": "Maintenance could not complete because a local file or runtime dependency was unavailable. Inspect the pending restore state before startup."}), file=sys.stderr)
+        print(json.dumps({"ok": False, "code": "maintenance_io_error", "message": "本地文件或运行环境缺少必需的部分，维护没能完成。启动前请先查看待恢复的状态。"}), file=sys.stderr)
         return 2
 
 

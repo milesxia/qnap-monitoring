@@ -42,7 +42,7 @@ class SchedulePatchBody(BaseModel):
 def _scheduler(request: Request) -> AutomationScheduler:
     service = getattr(request.app.state, "automation_scheduler", None)
     if service is None:
-        raise HTTPException(status_code=503, detail={"code": "automation_scheduler_unavailable", "message": "Automation scheduler is not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "automation_scheduler_unavailable", "message": "定时任务服务还没有就绪。"})
     return service
 
 
@@ -91,7 +91,7 @@ def update_schedule(schedule_id: str, body: SchedulePatchBody, request: Request,
 def delete_schedule(schedule_id: str, request: Request, user=Depends(require_role("admin"))):
     deleted = _call(_scheduler(request).store.delete, schedule_id)
     if not deleted:
-        raise HTTPException(status_code=404, detail={"code": "schedule_not_found", "message": "Schedule was not found"})
+        raise HTTPException(status_code=404, detail={"code": "schedule_not_found", "message": "没有找到这个定时任务。"})
     _audit(request, user, "automation.schedule.delete", {"schedule_id": schedule_id})
     return {"deleted": True, "schedule_id": schedule_id}
 
@@ -100,5 +100,5 @@ def delete_schedule(schedule_id: str, request: Request, user=Depends(require_rol
 @router.get("/schedules/{schedule_id}/runs")
 def schedule_history(schedule_id: str, request: Request, limit: int = Query(default=50, ge=1, le=200), user=Depends(require_role("operator"))):
     if _scheduler(request).store.get(schedule_id) is None:
-        raise HTTPException(status_code=404, detail={"code": "schedule_not_found", "message": "Schedule was not found"})
+        raise HTTPException(status_code=404, detail={"code": "schedule_not_found", "message": "没有找到这个定时任务。"})
     return {"runs": _scheduler(request).store.history(schedule_id, limit)}

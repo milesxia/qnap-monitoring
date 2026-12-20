@@ -25,7 +25,7 @@ def _operations(request: Request) -> ComposeProjectOperations:
     if service is None:
         raise HTTPException(
             status_code=503,
-            detail={"code": "compose_operations_unavailable", "message": "Compose operations service is not initialized"},
+            detail={"code": "compose_operations_unavailable", "message": "Compose 操作服务还没有就绪。"},
         )
     return service
 
@@ -36,7 +36,7 @@ def _task_context(request: Request, project_id: str, filename: str | None, user:
     if tasks is None:
         raise HTTPException(
             status_code=503,
-            detail={"code": "docker_tasks_unavailable", "message": "Persistent Docker task queue is not initialized"},
+            detail={"code": "docker_tasks_unavailable", "message": "Docker 任务队列还没有就绪。"},
         )
     try:
         service.validate_target(project_id, filename)
@@ -115,7 +115,7 @@ async def enqueue_compose_down(
     if body.confirm is not True:
         raise HTTPException(
             status_code=400,
-            detail={"code": "confirmation_required", "message": "Set confirm=true after reviewing the Compose Down preview"},
+            detail={"code": "confirmation_required", "message": "请先查看 Compose Down 的预览，再设置 confirm=true。"},
         )
     tasks, requested_by = _task_context(request, project_id, body.file, user)
     task = await tasks.enqueue(

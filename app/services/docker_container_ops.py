@@ -39,7 +39,7 @@ class DockerContainerOperations:
         async def handler(request: dict[str, Any], progress):
             container_id = self.engine.validate_container_id(request.get("container_id", ""))
             if not self.engine.mutations_enabled:
-                raise DockerEngineError("docker_mutations_disabled", "Docker container actions are disabled")
+                raise DockerEngineError("docker_mutations_disabled", "Docker 容器操作已关闭。")
             await progress({"phase": "connecting", "percent": 10, "action": task_type})
             result = await asyncio.to_thread(getattr(self.engine, method_name), container_id)
             await progress({"phase": "completed", "percent": 100, "action": task_type})
@@ -50,10 +50,10 @@ class DockerContainerOperations:
     async def _remove_handler(self, request: dict[str, Any], progress):
         container_id = self.engine.validate_container_id(request.get("container_id", ""))
         if request.get("confirm") is not True:
-            raise DockerEngineError("confirmation_required", "Deleting a container needs explicit confirmation")
+            raise DockerEngineError("confirmation_required", "删除容器需要明确确认。")
         detail = await asyncio.to_thread(self.engine.inspect_container, container_id)
         if is_management_container(detail.get("id", container_id), detail.get("name", "")):
-            raise DockerEngineError("management_container_protected", "The monitoring container cannot delete itself")
+            raise DockerEngineError("management_container_protected", "面板容器不能删除它自己。")
         await progress({"phase": "removing", "percent": 30, "action": "container.remove"})
         # A running container is stopped first; its volumes are always kept.
         result = await asyncio.to_thread(self.engine.remove_container, detail.get("id", container_id), True)

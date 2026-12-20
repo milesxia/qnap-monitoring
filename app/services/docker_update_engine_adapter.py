@@ -44,7 +44,7 @@ class DockerUpdateEngineAdapter:
         safe_id = self.validate_container_id(container_id)
         item = self._request(f"/containers/{safe_id}/json", max_bytes=2 * 1024 * 1024)
         if not isinstance(item, dict):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid container snapshot")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的容器快照不正确。")
         config = item.get("Config") if isinstance(item.get("Config"), dict) else {}
         host_config = json.loads(json.dumps(item.get("HostConfig") if isinstance(item.get("HostConfig"), dict) else {}))
         # Reuse the exact existing named/anonymous volumes. A new anonymous volume
@@ -91,21 +91,21 @@ class DockerUpdateEngineAdapter:
             "state": json.loads(json.dumps(item.get("State") or {})),
         }
         if len(json.dumps(snapshot, separators=(",", ":")).encode("utf-8")) > 1024 * 1024:
-            raise DockerEngineError("container_snapshot_too_large", "Container configuration snapshot exceeds the 1 MiB safety limit")
+            raise DockerEngineError("container_snapshot_too_large", "容器配置快照超过 1 MiB 的安全上限。")
         return snapshot
 
     def create_container_from_snapshot(self, snapshot: dict[str, Any], image_reference: str, name: str, expected_image_id: str | None = None) -> dict[str, Any]:
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Container recreation is disabled")
+            raise DockerEngineError("docker_mutations_disabled", "重建容器的操作已关闭。")
         if not isinstance(snapshot, dict) or not isinstance(snapshot.get("config"), dict) or not isinstance(snapshot.get("host_config"), dict):
-            raise DockerEngineError("invalid_container_snapshot", "Container recreation snapshot is invalid")
+            raise DockerEngineError("invalid_container_snapshot", "重建容器用的快照不正确。")
         safe_image_reference = self.validate_image_reference(image_reference)
         resolved_image = self.inspect_image(safe_image_reference)
         if expected_image_id and str(resolved_image.get("id", "")) != str(expected_image_id):
-            raise DockerEngineError("image_reference_changed", "Image tag changed after preview; update was blocked")
+            raise DockerEngineError("image_reference_changed", "预览之后镜像标签变了，已阻止更新。")
         safe_name = str(name or "").strip().lstrip("/")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", safe_name):
-            raise DockerEngineError("invalid_container_name", "Replacement container name is invalid")
+            raise DockerEngineError("invalid_container_name", "新容器的名称不正确。")
         config = json.loads(json.dumps(snapshot["config"]))
         host_config = json.loads(json.dumps(snapshot["host_config"]))
         config["Image"] = safe_image_reference
@@ -120,16 +120,16 @@ class DockerUpdateEngineAdapter:
             json_body=payload, max_bytes=65536,
         )
         if not isinstance(result, dict) or not re.fullmatch(r"[a-fA-F0-9]{12,64}", str(result.get("Id", ""))):
-            raise DockerEngineError("container_create_failed", "Docker Engine did not return a valid replacement container ID")
+            raise DockerEngineError("container_create_failed", "Docker 引擎没有返回新容器的有效 ID。")
         return {"id": str(result["Id"]).lower(), "warnings": [str(item)[:240] for item in (result.get("Warnings") or [])[:20] if isinstance(item, str)]}
 
     def rename_container(self, container_id: str, name: str) -> dict[str, Any]:
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Container rename is disabled")
+            raise DockerEngineError("docker_mutations_disabled", "重命名容器的操作已关闭。")
         safe_id = self.validate_container_id(container_id)
         safe_name = str(name or "").strip().lstrip("/")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", safe_name):
-            raise DockerEngineError("invalid_container_name", "Container name is invalid")
+            raise DockerEngineError("invalid_container_name", "容器名称不正确。")
         query = urlencode({"name": safe_name})
         self._request(f"/containers/{safe_id}/rename?{query}", method="POST", expect_json=False, accepted_statuses=(204,))
         return {"container_id": safe_id, "name": safe_name, "renamed": True}
@@ -137,7 +137,7 @@ class DockerUpdateEngineAdapter:
     def remove_container(self, container_id: str) -> dict[str, Any]:
         """Remove only the container object. Volumes are explicitly never removed."""
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Container removal is disabled")
+            raise DockerEngineError("docker_mutations_disabled", "删除容器的操作已关闭。")
         safe_id = self.validate_container_id(container_id)
         query = urlencode({"force": "1", "v": "0"})
         self._request(f"/containers/{safe_id}?{query}", method="DELETE", expect_json=False, accepted_statuses=(204,))
@@ -145,26 +145,26 @@ class DockerUpdateEngineAdapter:
 
     def connect_container_network_config(self, network: str, container_id: str, endpoint_config: dict[str, Any]) -> dict[str, Any]:
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker network operations are disabled")
+            raise DockerEngineError("docker_mutations_disabled", "Docker 网络操作已关闭。")
         safe_id = self.validate_container_id(container_id)
         safe_network = self.validate_network_reference(network)
         if safe_network.lower() in {"bridge", "host", "none"}:
-            raise DockerEngineError("reserved_network", "Built-in networks are not reconnected through this operation")
+            raise DockerEngineError("reserved_network", "内置网络不会通过这个操作重新连接。")
         if not isinstance(endpoint_config, dict):
-            raise DockerEngineError("invalid_network_endpoint", "Network endpoint configuration is invalid")
+            raise DockerEngineError("invalid_network_endpoint", "网络端点的配置不正确。")
         allowed = {"Aliases", "Links", "IPAMConfig", "MacAddress", "DriverOpts", "GwPriority"}
         clean = {key: endpoint_config[key] for key in allowed if key in endpoint_config}
         details = self.inspect_network(safe_network)
         network_id = str(details.get("id", ""))
         if not re.fullmatch(r"[a-fA-F0-9]{12,64}", network_id):
-            raise DockerEngineError("network_usage_unknown", "Network identifier could not be verified")
+            raise DockerEngineError("network_usage_unknown", "无法确认网络标识。")
         payload = {"Container": safe_id, "EndpointConfig": clean}
         self._request(f"/networks/{quote(network_id, safe='')}/connect", method="POST", accepted_statuses=(200, 201), expect_json=False, json_body=payload)
         return {"container_id": safe_id, "network": safe_network, "connected": True}
 
     def tag_image(self, source_reference: str, repository: str, tag: str | None = None) -> dict[str, Any]:
         if not self.enabled or not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker image tagging is disabled")
+            raise DockerEngineError("docker_mutations_disabled", "给镜像打标签的操作已关闭。")
         source = self.validate_image_reference(source_reference)
         target_repo = self.validate_image_reference(repository)
         target_tag = self.validate_image_tag(tag) or "latest"
@@ -184,7 +184,7 @@ class DockerUpdateEngineAdapter:
             max_bytes=1024 * 1024, timeout_seconds=12,
         )
         if not isinstance(body, bytes):
-            raise DockerEngineError("invalid_events_response", "Docker Engine returned an invalid event stream")
+            raise DockerEngineError("invalid_events_response", "Docker 引擎返回的事件流不正确。")
         events: list[dict[str, Any]] = []
         for line in body.splitlines()[:2000]:
             if not line.strip():
@@ -192,7 +192,7 @@ class DockerUpdateEngineAdapter:
             try:
                 item = json.loads(line.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
-                raise DockerEngineError("invalid_events_response", "Docker Engine returned malformed events")
+                raise DockerEngineError("invalid_events_response", "Docker 引擎返回的事件格式不正确。")
             if isinstance(item, dict):
                 events.append(item)
         return events

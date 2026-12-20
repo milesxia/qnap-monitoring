@@ -12,7 +12,7 @@ router = APIRouter(tags=["security-audit-integrity"])
 def _store(request):
     center = getattr(request.app.state, "security_center", None)
     if center is None or getattr(center, "store", None) is None:
-        raise HTTPException(status_code=503, detail={"code": "audit_unavailable", "message": "Security audit storage is unavailable"})
+        raise HTTPException(status_code=503, detail={"code": "audit_unavailable", "message": "安全审计存储不可用。"})
     return center.store
 
 

@@ -146,9 +146,9 @@ class AutomationScheduleStore:
         try:
             encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
         except (TypeError, ValueError) as exc:
-            raise AutomationScheduleError("invalid_schedule_payload", "Schedule data must be valid JSON", 422) from exc
+            raise AutomationScheduleError("invalid_schedule_payload", "计划数据必须是有效的 JSON。", 422) from exc
         if len(encoded.encode("utf-8")) > 32768:
-            raise AutomationScheduleError("schedule_payload_too_large", "Schedule data exceeds 32 KiB", 413)
+            raise AutomationScheduleError("schedule_payload_too_large", "计划数据超过 32 KiB。", 413)
         return encoded
 
     def create(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -191,7 +191,7 @@ class AutomationScheduleStore:
     def update(self, schedule_id: str, data: dict[str, Any]) -> dict[str, Any]:
         current = self.get(schedule_id)
         if current is None:
-            raise AutomationScheduleError("schedule_not_found", "Schedule was not found", 404)
+            raise AutomationScheduleError("schedule_not_found", "没有找到这个定时任务。", 404)
         fields = {
             "name": data.get("name", current["name"]),
             "schedule_type": data.get("schedule_type", current["schedule_type"]),

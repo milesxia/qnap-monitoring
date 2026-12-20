@@ -120,7 +120,7 @@ def _panel_log():
     from app.services import panel_log
     log = panel_log.current()
     if log is None:
-        raise HTTPException(status_code=503, detail={"code": "log_unavailable", "message": "The run log is not available"})
+        raise HTTPException(status_code=503, detail={"code": "log_unavailable", "message": "运行日志不可用。"})
     return log
 
 

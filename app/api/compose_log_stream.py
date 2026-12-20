@@ -15,7 +15,7 @@ def _compose_service(request: Request):
     if service is None:
         raise HTTPException(
             status_code=503,
-            detail={"code": "compose_service_operations_unavailable", "message": "Compose service operations are not initialized"},
+            detail={"code": "compose_service_operations_unavailable", "message": "Compose 服务操作还没有就绪。"},
         )
     return service
 

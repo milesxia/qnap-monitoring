@@ -62,7 +62,7 @@ class PullWithMirrorBody(BaseModel):
 def _manager(request: Request) -> AutomationUpdateManager:
     service = getattr(request.app.state, "automation_update_manager", None)
     if service is None:
-        raise HTTPException(status_code=503, detail={"code": "automation_update_manager_unavailable", "message": "Automation update manager is not initialized"})
+        raise HTTPException(status_code=503, detail={"code": "automation_update_manager_unavailable", "message": "自动更新服务还没有就绪。"})
     return service
 
 
@@ -128,7 +128,7 @@ def preview_container_update(container_id: str, request: Request, body: UpdatePr
 @router.post("/update-plans/{plan_id}/apply", status_code=202)
 async def apply_container_update(plan_id: str, body: ApplyUpdateBody, request: Request, user=Depends(require_role("admin"))):
     if body.confirm is not True:
-        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "Review the update preview and set confirm=true"})
+        raise HTTPException(status_code=400, detail={"code": "confirmation_required", "message": "请先查看更新预览，再设置 confirm=true。"})
     service = _manager(request)
     try:
         task = await service.enqueue_update(plan_id, requested_by=_requested_by(user))

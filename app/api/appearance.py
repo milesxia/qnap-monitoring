@@ -101,7 +101,7 @@ def wallpaper_file(wallpaper_id: str, request: Request, user=Depends(current_use
     row = wallpaper_store(request).get(user["id"], wallpaper_id) if _ID.match(wallpaper_id) else None
     path = wallpaper_store(request).path_for(row) if row else None
     if not row or not path.is_file():
-        raise HTTPException(status_code=404, detail="wallpaper not found")
+        raise HTTPException(status_code=404, detail="没有找到这张壁纸。")
     # Ids are never reused, so the browser may keep the file; wall screens
     # would otherwise download a video again on every load.
     return FileResponse(path, media_type=row["mime"], content_disposition_type="inline", headers={
@@ -113,7 +113,7 @@ def wallpaper_file(wallpaper_id: str, request: Request, user=Depends(current_use
 @router.delete("/api/appearance/wallpapers/{wallpaper_id}")
 def delete_wallpaper(wallpaper_id: str, request: Request, user=Depends(current_user)):
     if not _ID.match(wallpaper_id) or not wallpaper_store(request).delete(user["id"], wallpaper_id):
-        raise HTTPException(status_code=404, detail="wallpaper not found")
+        raise HTTPException(status_code=404, detail="没有找到这张壁纸。")
     preferences = _preferences(request, user)
     theme = normalize_theme(preferences.get("theme")) if isinstance(preferences.get("theme"), dict) else None
     if theme and drop_asset(theme, wallpaper_id):

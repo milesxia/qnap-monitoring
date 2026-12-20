@@ -166,20 +166,20 @@ class DockerEngineClient:
 
     def _socket_ready(self) -> None:
         if not self.enabled:
-            raise DockerEngineError("docker_engine_disabled", "Docker Engine integration is disabled")
+            raise DockerEngineError("docker_engine_disabled", "Docker 集成未启用。")
         if self._configuration_error:
-            raise DockerEngineError("invalid_configuration", "Docker Engine socket configuration is invalid")
+            raise DockerEngineError("invalid_configuration", "Docker socket 的配置不正确。")
         path = Path(self.socket_path)
         try:
             mode = path.stat().st_mode
         except FileNotFoundError as exc:
-            raise DockerEngineError("socket_not_found", "Docker Engine socket is not mounted") from exc
+            raise DockerEngineError("socket_not_found", "Docker socket 没有挂载。") from exc
         except PermissionError as exc:
-            raise DockerEngineError("socket_permission_denied", "Docker Engine socket cannot be accessed") from exc
+            raise DockerEngineError("socket_permission_denied", "无法访问 Docker socket。") from exc
         except OSError as exc:
-            raise DockerEngineError("socket_unavailable", "Docker Engine socket is unavailable") from exc
+            raise DockerEngineError("socket_unavailable", "Docker socket 不可用。") from exc
         if not stat.S_ISSOCK(mode):
-            raise DockerEngineError("socket_invalid", "Configured Docker Engine path is not a Unix socket")
+            raise DockerEngineError("socket_invalid", "配置的 Docker 路径不是 Unix socket。")
 
     def _request(
         self,
@@ -197,12 +197,12 @@ class DockerEngineClient:
     ) -> Any:
         route_path = path.split("?", 1)[0]
         if not path.startswith("/") or ".." in route_path.split("/"):
-            raise DockerEngineError("invalid_api_path", "Invalid Docker API path")
+            raise DockerEngineError("invalid_api_path", "Docker API 路径不正确。")
         if method not in {"GET", "POST", "DELETE"}:
-            raise DockerEngineError("invalid_api_method", "Docker API method is not allowed")
+            raise DockerEngineError("invalid_api_method", "不允许这个 Docker API 方法。")
         if method in {"POST", "DELETE"}:
             if not self.mutations_enabled:
-                raise DockerEngineError("docker_mutations_disabled", "Docker mutations are disabled")
+                raise DockerEngineError("docker_mutations_disabled", "Docker 写操作已关闭。")
             allowed_post = bool(
                 re.fullmatch(r"/containers/[a-fA-F0-9]{12,64}/(?:start|stop|restart)", route_path)
                 or route_path == "/containers/create"
@@ -220,7 +220,7 @@ class DockerEngineClient:
                 or bool(re.fullmatch(r"/containers/[a-fA-F0-9]{12,64}", route_path))
             )
             if (method == "POST" and not allowed_post) or (method == "DELETE" and not allowed_delete):
-                raise DockerEngineError("invalid_api_path", "Docker mutation endpoint is not allowed")
+                raise DockerEngineError("invalid_api_path", "不允许这个 Docker 写操作接口。")
         self._socket_ready()
         request_path = path
         if versioned:
@@ -235,7 +235,7 @@ class DockerEngineClient:
                 body = json.dumps(json_body, separators=(",", ":")).encode("utf-8")
                 max_request_bytes = 262144 if route_path == "/containers/create" else 16384
                 if len(body) > max_request_bytes:
-                    raise DockerEngineError("request_too_large", "Docker Engine request exceeded the safety limit")
+                    raise DockerEngineError("request_too_large", "发给 Docker 引擎的请求超过安全上限。")
                 headers["Content-Type"] = "application/json"
                 headers["Content-Length"] = str(len(body))
             if body is None:
@@ -246,7 +246,7 @@ class DockerEngineClient:
             if on_chunk is None:
                 body = response.read(max_bytes + 1)
                 if len(body) > max_bytes:
-                    raise DockerEngineError("response_too_large", "Docker Engine response exceeded the safety limit")
+                    raise DockerEngineError("response_too_large", "Docker 引擎的响应超过安全上限。")
             else:
                 chunks = []
                 total = 0
@@ -257,16 +257,16 @@ class DockerEngineClient:
                         break
                     total += len(chunk)
                     if total > max_bytes:
-                        raise DockerEngineError("response_too_large", "Docker Engine response exceeded the safety limit")
+                        raise DockerEngineError("response_too_large", "Docker 引擎的响应超过安全上限。")
                     chunks.append(chunk)
                     on_chunk(chunk)
                 body = b"".join(chunks)
             if response.status not in accepted_statuses:
                 if response.status in (401, 403):
-                    raise DockerEngineError("daemon_access_denied", "Docker Engine denied access to the socket", response.status)
+                    raise DockerEngineError("daemon_access_denied", "Docker 引擎拒绝访问 socket。", response.status)
                 if response.status == 404:
-                    raise DockerEngineError("api_endpoint_not_found", "Docker Engine API endpoint is not available", response.status)
-                raise DockerEngineError("daemon_http_error", "Docker Engine returned an unsuccessful response", response.status)
+                    raise DockerEngineError("api_endpoint_not_found", "Docker 引擎没有这个 API 接口。", response.status)
+                raise DockerEngineError("daemon_http_error", "Docker 引擎返回了失败的响应。", response.status)
             if response.status == 304:
                 return {"http_status": 304, "changed": False}
             if not expect_json:
@@ -274,19 +274,19 @@ class DockerEngineClient:
             try:
                 return json.loads(body.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise DockerEngineError("invalid_daemon_response", "Docker Engine returned invalid JSON") from exc
+                raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的 JSON 不正确。") from exc
         except DockerEngineError:
             raise
         except (socket.timeout, TimeoutError) as exc:
-            raise DockerEngineError("daemon_timeout", "Docker Engine did not respond before the timeout") from exc
+            raise DockerEngineError("daemon_timeout", "Docker 引擎在超时前没有响应。") from exc
         except (FileNotFoundError, ConnectionRefusedError, BrokenPipeError) as exc:
-            raise DockerEngineError("daemon_unavailable", "Docker Engine is not accepting socket connections") from exc
+            raise DockerEngineError("daemon_unavailable", "Docker 引擎不接受 socket 连接。") from exc
         except PermissionError as exc:
-            raise DockerEngineError("socket_permission_denied", "Docker Engine socket access was denied") from exc
+            raise DockerEngineError("socket_permission_denied", "访问 Docker socket 被拒绝。") from exc
         except OSError as exc:
-            raise DockerEngineError("socket_unavailable", "Docker Engine socket is unavailable") from exc
+            raise DockerEngineError("socket_unavailable", "Docker socket 不可用。") from exc
         except http.client.HTTPException as exc:
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid HTTP response") from exc
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的 HTTP 响应不正确。") from exc
         finally:
             connection.close()
 
@@ -296,11 +296,11 @@ class DockerEngineClient:
                 return self._api_version
             info = self._request("/version", versioned=False, expect_json=True)
             if not isinstance(info, dict):
-                raise DockerEngineError("invalid_daemon_response", "Docker Engine version response is invalid")
+                raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的版本信息不正确。")
             raw_version = info.get("ApiVersion")
             match = _API_VERSION_RE.fullmatch(str(raw_version or ""))
             if not match or int(match.group(1)) < MIN_API_VERSION[1]:
-                raise DockerEngineError("unsupported_api_version", "Docker Engine API version is unsupported")
+                raise DockerEngineError("unsupported_api_version", "不支持这个版本的 Docker 引擎 API。")
             self._api_version = str(raw_version)
             self._version_info = self._safe_version(info)
             self._version_checked_at = time.monotonic()
@@ -335,7 +335,7 @@ class DockerEngineClient:
         try:
             ping = self._request("/_ping", versioned=False, expect_json=False).strip()
             if ping.upper() != "OK":
-                raise DockerEngineError("invalid_daemon_response", "Docker Engine ping response is invalid")
+                raise DockerEngineError("invalid_daemon_response", "Docker 引擎的 ping 响应不正确。")
             version = self.version()
             return {
                 "enabled": True,
@@ -381,7 +381,7 @@ class DockerEngineClient:
     @staticmethod
     def _bounded_items(items: Any, limit: int, mapper) -> dict[str, Any]:
         if not isinstance(items, list):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid resource list")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的列表不正确。")
         safe_items = [mapper(item) for item in items[:limit] if isinstance(item, dict)]
         return {"items": safe_items, "count": len(safe_items), "truncated": len(items) > limit, "limit": limit}
 
@@ -435,13 +435,13 @@ class DockerEngineClient:
     def validate_container_id(container_id: str) -> str:
         value = str(container_id or "").strip()
         if not _CONTAINER_ID_RE.fullmatch(value):
-            raise DockerEngineError("invalid_container_id", "Container ID must be a 12-64 character hexadecimal Docker ID")
+            raise DockerEngineError("invalid_container_id", "容器 ID 必须是 12 到 64 位十六进制的 Docker ID。")
         return value
 
     def _container_action(self, container_id: str, action: str) -> dict[str, Any]:
         safe_id = self.validate_container_id(container_id)
         if action not in {"start", "stop", "restart"}:
-            raise DockerEngineError("invalid_container_action", "Container action is not allowed")
+            raise DockerEngineError("invalid_container_action", "不允许这个容器操作。")
         result = self._request(
             f"/containers/{safe_id}/{action}",
             method="POST",
@@ -464,7 +464,7 @@ class DockerEngineClient:
         safe_id = self.validate_container_id(container_id)
         item = self._request(f"/containers/{safe_id}/json")
         if not isinstance(item, dict):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid container detail")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的容器详情不正确。")
         config = item.get("Config") if isinstance(item.get("Config"), dict) else {}
         state = item.get("State") if isinstance(item.get("State"), dict) else {}
         host_config = item.get("HostConfig") if isinstance(item.get("HostConfig"), dict) else {}
@@ -501,7 +501,7 @@ class DockerEngineClient:
         safe_id = self.validate_container_id(container_id)
         item = self._request(f"/containers/{safe_id}/json")
         if not isinstance(item, dict):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid container detail")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的容器详情不正确。")
         return item
 
     def inspect_image_raw(self, reference: str) -> dict[str, Any]:
@@ -509,12 +509,12 @@ class DockerEngineClient:
         encoded = quote(safe_reference, safe="/:@._-")
         item = self._request(f"/images/{encoded}/json")
         if not isinstance(item, dict):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid image detail")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的镜像详情不正确。")
         return item
 
     def _require_mutations(self, message: str) -> None:
         if not self.enabled:
-            raise DockerEngineError("docker_engine_disabled", "Docker Engine integration is disabled")
+            raise DockerEngineError("docker_engine_disabled", "Docker 集成未启用。")
         if not self.mutations_enabled:
             raise DockerEngineError("docker_mutations_disabled", message)
 
@@ -530,7 +530,7 @@ class DockerEngineClient:
         self._require_mutations("Docker container actions are disabled")
         safe_id = self.validate_container_id(container_id)
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", new_name or ""):
-            raise DockerEngineError("invalid_container_name", "Container name is not valid")
+            raise DockerEngineError("invalid_container_name", "容器名称不正确。")
         self._request(f"/containers/{safe_id}/rename?{urlencode({'name': new_name})}", method="POST", expect_json=False, accepted_statuses=(204,))
         return {"container_id": safe_id, "name": new_name}
 
@@ -588,61 +588,61 @@ class DockerEngineClient:
         self.inspect_volume(safe_name)
         containers = self._request("/containers/json?all=1")
         if not isinstance(containers, list) or len(containers) > MAX_LIST_LIMIT:
-            raise DockerEngineError("volume_usage_unknown", "Cannot verify volume consumers because container inventory is incomplete")
+            raise DockerEngineError("volume_usage_unknown", "容器列表不完整，无法确认哪些容器在用这个数据卷。")
         consumers = []
         for item in containers:
             if not isinstance(item, dict):
-                raise DockerEngineError("volume_usage_unknown", "Cannot verify volume consumers because container inventory is invalid")
+                raise DockerEngineError("volume_usage_unknown", "容器列表不正确，无法确认哪些容器在用这个数据卷。")
             cid = self.validate_container_id(item.get("Id", ""))
             detail = self._request(f"/containers/{cid}/json")
             mounts = detail.get("Mounts") if isinstance(detail, dict) else None
             if not isinstance(mounts, list):
-                raise DockerEngineError("volume_usage_unknown", "Cannot verify volume consumers because mount information is unavailable")
+                raise DockerEngineError("volume_usage_unknown", "拿不到挂载信息，无法确认哪些容器在用这个数据卷。")
             for mount in mounts:
                 if isinstance(mount, dict) and mount.get("Type") == "volume" and mount.get("Name") == safe_name:
                     consumers.append({"container_id": cid, "container_name": str(detail.get("Name", "")).lstrip("/")[:160], "destination": str(mount.get("Destination", ""))[:512], "read_write": bool(mount.get("RW", False)), "state": str((detail.get("State") or {}).get("Status", "unknown"))[:40]})
                     if len(consumers) >= 200:
-                        raise DockerEngineError("volume_usage_unknown", "Volume consumer count exceeds the safe inspection limit")
+                        raise DockerEngineError("volume_usage_unknown", "使用这个数据卷的容器太多，超出安全检查的上限。")
         return {"name": safe_name, "in_use": bool(consumers), "consumer_count": len(consumers), "consumers": consumers, "complete": True}
 
     def connect_container_network(self, network: str, container_id: str, aliases: list[str] | None = None) -> dict[str, Any]:
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker network attachment operations are disabled")
+            raise DockerEngineError("docker_mutations_disabled", "连接或断开网络的操作已关闭。")
         safe_network = self.validate_network_reference(network)
         safe_id = self.validate_container_id(container_id)
         if safe_network.lower() in {"bridge", "host", "none"}:
-            raise DockerEngineError("reserved_network", "Built-in Docker networks cannot be changed through this operation")
+            raise DockerEngineError("reserved_network", "内置的 Docker 网络不能用这个操作修改。")
         safe_aliases = []
         if aliases is not None and not isinstance(aliases, list):
-            raise DockerEngineError("invalid_network_alias", "Network aliases are invalid")
+            raise DockerEngineError("invalid_network_alias", "网络别名不正确。")
         for alias in (aliases or [])[:16]:
             value = str(alias)
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value):
-                raise DockerEngineError("invalid_network_alias", "Network alias is invalid")
+                raise DockerEngineError("invalid_network_alias", "网络别名不正确。")
             safe_aliases.append(value)
         network_details = self.inspect_network(safe_network)
         if str(network_details.get("name", "")).lower() in {"bridge", "host", "none"}:
-            raise DockerEngineError("reserved_network", "Built-in Docker networks cannot be changed through this operation")
+            raise DockerEngineError("reserved_network", "内置的 Docker 网络不能用这个操作修改。")
         network_id = str(network_details.get("id", ""))
         if not re.fullmatch(r"[a-fA-F0-9]{12,64}", network_id):
-            raise DockerEngineError("network_usage_unknown", "Docker network identifier could not be verified")
+            raise DockerEngineError("network_usage_unknown", "无法确认 Docker 网络的标识。")
         payload = {"Container": safe_id, "EndpointConfig": {"Aliases": safe_aliases}}
         self._request(f"/networks/{quote(network_id, safe='')}/connect", method="POST", accepted_statuses=(200, 201), json_body=payload)
         return {"network": safe_network, "network_id": network_id, "container_id": safe_id, "connected": True, "aliases": safe_aliases}
 
     def disconnect_container_network(self, network: str, container_id: str) -> dict[str, Any]:
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker network attachment operations are disabled")
+            raise DockerEngineError("docker_mutations_disabled", "连接或断开网络的操作已关闭。")
         safe_network = self.validate_network_reference(network)
         safe_id = self.validate_container_id(container_id)
         if safe_network.lower() in {"bridge", "host", "none"}:
-            raise DockerEngineError("reserved_network", "Built-in Docker networks cannot be changed through this operation")
+            raise DockerEngineError("reserved_network", "内置的 Docker 网络不能用这个操作修改。")
         network_details = self.inspect_network(safe_network)
         if str(network_details.get("name", "")).lower() in {"bridge", "host", "none"}:
-            raise DockerEngineError("reserved_network", "Built-in Docker networks cannot be changed through this operation")
+            raise DockerEngineError("reserved_network", "内置的 Docker 网络不能用这个操作修改。")
         network_id = str(network_details.get("id", ""))
         if not re.fullmatch(r"[a-fA-F0-9]{12,64}", network_id):
-            raise DockerEngineError("network_usage_unknown", "Docker network identifier could not be verified")
+            raise DockerEngineError("network_usage_unknown", "无法确认 Docker 网络的标识。")
         payload = {"Container": safe_id, "Force": False}
         self._request(f"/networks/{quote(network_id, safe='')}/disconnect", method="POST", accepted_statuses=(200, 204), expect_json=False, json_body=payload)
         return {"network": safe_network, "network_id": network_id, "container_id": safe_id, "disconnected": True}
@@ -654,7 +654,7 @@ class DockerEngineClient:
         safe_id = self.validate_container_id(container_id)
         payload = self._request(f"/containers/{safe_id}/stats?stream=false")
         if not isinstance(payload, dict):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned invalid container statistics")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的容器统计不正确。")
         return {"container_id": safe_id, "stats": parse_container_stats(payload)}
 
     def container_logs(self, container_id: str, tail: int = 200, timestamps: bool = True) -> dict[str, Any]:
@@ -674,7 +674,7 @@ class DockerEngineClient:
             max_bytes=MAX_LOG_RESPONSE_BYTES,
         )
         if not isinstance(body, bytes):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned invalid container logs")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的容器日志不正确。")
         result = decode_docker_log_stream(body, max_lines=safe_tail)
         result.update({"container_id": safe_id, "tail": safe_tail, "timestamps": bool(timestamps), "bytes": len(body)})
         return result
@@ -683,7 +683,7 @@ class DockerEngineClient:
     def validate_image_reference(reference: str) -> str:
         value = str(reference or "").strip()
         if not _IMAGE_REFERENCE_RE.fullmatch(value) or ".." in value or any(ord(ch) < 32 for ch in value):
-            raise DockerEngineError("invalid_image_reference", "Image reference is invalid")
+            raise DockerEngineError("invalid_image_reference", "镜像名称不正确。")
         return value
 
     @staticmethod
@@ -692,7 +692,7 @@ class DockerEngineClient:
             return None
         value = str(tag).strip()
         if not _IMAGE_TAG_RE.fullmatch(value):
-            raise DockerEngineError("invalid_image_tag", "Image tag is invalid")
+            raise DockerEngineError("invalid_image_tag", "镜像标签不正确。")
         return value
 
     def list_images(self, limit: int = 100, all_images: bool = False) -> dict[str, Any]:
@@ -719,7 +719,7 @@ class DockerEngineClient:
         encoded = quote(safe_reference, safe="/:@._-")
         item = self._request(f"/images/{encoded}/json")
         if not isinstance(item, dict):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned invalid image details")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的镜像详情不正确。")
         config = item.get("Config") if isinstance(item.get("Config"), dict) else {}
         rootfs = item.get("RootFS") if isinstance(item.get("RootFS"), dict) else {}
         layers = rootfs.get("Layers") if isinstance(rootfs.get("Layers"), list) else []
@@ -741,13 +741,13 @@ class DockerEngineClient:
 
     def pull_image(self, reference: str, tag: str | None = None, on_progress=None) -> dict[str, Any]:
         if not self.enabled:
-            raise DockerEngineError("docker_engine_disabled", "Docker Engine integration is disabled")
+            raise DockerEngineError("docker_engine_disabled", "Docker 集成未启用。")
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker image operations are disabled")
+            raise DockerEngineError("docker_mutations_disabled", "Docker 镜像操作已关闭。")
         safe_reference = self.validate_image_reference(reference)
         safe_tag = self.validate_image_tag(tag)
         if "@sha256:" in safe_reference and safe_tag:
-            raise DockerEngineError("invalid_image_tag", "A digest reference cannot be combined with a tag")
+            raise DockerEngineError("invalid_image_tag", "镜像摘要不能和标签同时使用。")
         query = {"fromImage": safe_reference}
         if safe_tag:
             query["tag"] = safe_tag
@@ -764,7 +764,7 @@ class DockerEngineClient:
             try:
                 message = json.loads(raw_line.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
-                raise DockerEngineError("invalid_pull_response", "Docker Engine returned an invalid image-pull stream")
+                raise DockerEngineError("invalid_pull_response", "Docker 引擎返回的拉取进度不正确。")
             if not isinstance(message, dict):
                 return
             parsed_message_count += 1
@@ -813,7 +813,7 @@ class DockerEngineClient:
         if errors:
             raise DockerEngineError("image_pull_failed", errors[0])
         if parsed_message_count == 0:
-            raise DockerEngineError("invalid_pull_response", "Docker Engine returned an empty image-pull response")
+            raise DockerEngineError("invalid_pull_response", "Docker 引擎拉取镜像时没有返回内容。")
         return {
             "reference": safe_reference,
             "tag": safe_tag,
@@ -825,22 +825,22 @@ class DockerEngineClient:
 
     def remove_image(self, reference: str) -> dict[str, Any]:
         if not self.enabled:
-            raise DockerEngineError("docker_engine_disabled", "Docker Engine integration is disabled")
+            raise DockerEngineError("docker_engine_disabled", "Docker 集成未启用。")
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker image operations are disabled")
+            raise DockerEngineError("docker_mutations_disabled", "Docker 镜像操作已关闭。")
         safe_reference = self.validate_image_reference(reference)
         details = self.inspect_image(safe_reference)
         image_id = str(details.get("id", ""))
         if not _IMAGE_ID_RE.fullmatch(image_id):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid image identifier")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的镜像标识不正确。")
         inventory = self.list_images(limit=MAX_LIST_LIMIT, all_images=True)
         if inventory.get("truncated"):
-            raise DockerEngineError("image_usage_unknown", "Cannot safely remove image while image inventory is incomplete")
+            raise DockerEngineError("image_usage_unknown", "镜像列表不完整，不能安全地删除镜像。")
         summary = next((item for item in inventory.get("items", []) if item.get("id") == image_id), None)
         if summary is None or summary.get("containers") is None:
-            raise DockerEngineError("image_usage_unknown", "Docker Engine cannot confirm whether this image is in use")
+            raise DockerEngineError("image_usage_unknown", "Docker 引擎无法确认这个镜像是否在使用。")
         if summary["containers"] > 0:
-            raise DockerEngineError("image_in_use", "Image is used by one or more containers and cannot be removed")
+            raise DockerEngineError("image_in_use", "这个镜像正被容器使用，不能删除。")
         encoded = quote(safe_reference, safe="/:@._-")
         query = urlencode({"force": "0", "noprune": "1"})
         result = self._request(
@@ -893,21 +893,21 @@ class DockerEngineClient:
     def validate_network_reference(reference: str) -> str:
         value = str(reference or "").strip()
         if not re.fullmatch(r"(?:[a-fA-F0-9]{12,64}|[A-Za-z0-9][A-Za-z0-9_.-]{0,127})", value):
-            raise DockerEngineError("invalid_network_reference", "Docker network reference is invalid")
+            raise DockerEngineError("invalid_network_reference", "Docker 网络名称不正确。")
         return value
 
     @staticmethod
     def validate_volume_name(name: str) -> str:
         value = str(name or "").strip()
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value):
-            raise DockerEngineError("invalid_volume_name", "Docker volume name is invalid")
+            raise DockerEngineError("invalid_volume_name", "Docker 数据卷名称不正确。")
         return value
 
     def inspect_network(self, reference: str) -> dict[str, Any]:
         safe = self.validate_network_reference(reference)
         item = self._request(f"/networks/{quote(safe, safe='')}")
         if not isinstance(item, dict):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid network")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的网络不正确。")
         containers_raw = item.get("Containers")
         containers = containers_raw if isinstance(containers_raw, dict) else None
         ipam = item.get("IPAM") if isinstance(item.get("IPAM"), dict) else {}
@@ -932,29 +932,29 @@ class DockerEngineClient:
 
     def create_network(self, name: str, internal: bool = False, labels: dict[str, str] | None = None) -> dict[str, Any]:
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker network operations are disabled")
+            raise DockerEngineError("docker_mutations_disabled", "Docker 网络操作已关闭。")
         safe_name = self.validate_volume_name(name)
         payload = {"Name": safe_name, "Driver": "bridge", "CheckDuplicate": True, "Internal": bool(internal), "Attachable": False, "Labels": self._safe_labels(labels or {})}
         result = self._request("/networks/create", method="POST", accepted_statuses=(201,), json_body=payload)
         if not isinstance(result, dict) or not re.fullmatch(r"[a-fA-F0-9]{12,64}", str(result.get("Id", ""))):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine did not return a valid network identifier")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎没有返回有效的网络标识。")
         return {"id": str(result["Id"]), "name": safe_name, "driver": "bridge", "created": True, "warning": "Network is created but no containers are attached."}
 
     def remove_network(self, reference: str) -> dict[str, Any]:
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker network operations are disabled")
+            raise DockerEngineError("docker_mutations_disabled", "Docker 网络操作已关闭。")
         safe = self.validate_network_reference(reference)
         if safe.lower() in {"bridge", "host", "none"}:
-            raise DockerEngineError("reserved_network", "Built-in Docker networks cannot be removed")
+            raise DockerEngineError("reserved_network", "内置的 Docker 网络不能删除。")
         details = self.inspect_network(safe)
         if details["name"].lower() in {"bridge", "host", "none"}:
-            raise DockerEngineError("reserved_network", "Built-in Docker networks cannot be removed")
+            raise DockerEngineError("reserved_network", "内置的 Docker 网络不能删除。")
         if not isinstance(details.get("container_count"), int):
-            raise DockerEngineError("network_usage_unknown", "Cannot safely remove network because attached containers could not be verified")
+            raise DockerEngineError("network_usage_unknown", "无法确认连接的容器，不能安全地删除网络。")
         if details["container_count"] != 0:
-            raise DockerEngineError("network_in_use", "Network is attached to one or more containers")
+            raise DockerEngineError("network_in_use", "这个网络还连着容器。")
         if not re.fullmatch(r"[a-fA-F0-9]{12,64}", str(details.get("id", ""))):
-            raise DockerEngineError("network_usage_unknown", "Cannot safely remove network because its identifier could not be verified")
+            raise DockerEngineError("network_usage_unknown", "无法确认网络标识，不能安全地删除网络。")
         self._request(f"/networks/{quote(details['id'], safe='')}", method="DELETE", expect_json=False, accepted_statuses=(204,))
         return {"id": details["id"], "name": details["name"], "removed": True}
 
@@ -962,7 +962,7 @@ class DockerEngineClient:
         safe = self.validate_volume_name(name)
         item = self._request(f"/volumes/{quote(safe, safe='')}")
         if not isinstance(item, dict):
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine returned an invalid volume")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的数据卷不正确。")
         usage = item.get("UsageData") if isinstance(item.get("UsageData"), dict) else {}
         return {
             "name": str(item.get("Name", safe))[:128],
@@ -978,30 +978,30 @@ class DockerEngineClient:
 
     def create_volume(self, name: str, labels: dict[str, str] | None = None, *, driver: str = "local") -> dict[str, Any]:
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker volume operations are disabled")
+            raise DockerEngineError("docker_mutations_disabled", "Docker 数据卷操作已关闭。")
         safe_name = self.validate_volume_name(name)
         if driver != "local":
-            raise DockerEngineError("unsupported_volume_driver", "Only the local volume driver is currently supported")
+            raise DockerEngineError("unsupported_volume_driver", "目前只支持 local 数据卷驱动。")
         payload = {"Name": safe_name, "Driver": "local", "Labels": self._safe_labels(labels or {})}
         result = self._request("/volumes/create", method="POST", accepted_statuses=(201,), json_body=payload)
         if not isinstance(result, dict) or result.get("Name") != safe_name:
-            raise DockerEngineError("invalid_daemon_response", "Docker Engine did not return the created volume")
+            raise DockerEngineError("invalid_daemon_response", "Docker 引擎没有返回创建的数据卷。")
         return {"name": safe_name, "driver": "local", "created": True}
 
     def _volume_mount_usage(self, name: str) -> int:
         # Do not rely solely on UsageData.RefCount: it may be unavailable or stale.
         containers = self._request("/containers/json?all=1")
         if not isinstance(containers, list) or len(containers) > MAX_LIST_LIMIT:
-            raise DockerEngineError("volume_usage_unknown", "Cannot safely remove volume because container inventory is incomplete")
+            raise DockerEngineError("volume_usage_unknown", "容器列表不完整，不能安全地删除数据卷。")
         used = 0
         for item in containers:
             if not isinstance(item, dict):
-                raise DockerEngineError("volume_usage_unknown", "Cannot safely remove volume because container inventory is invalid")
+                raise DockerEngineError("volume_usage_unknown", "容器列表不正确，不能安全地删除数据卷。")
             cid = self.validate_container_id(item.get("Id", ""))
             inspect = self._request(f"/containers/{cid}/json")
             mounts = inspect.get("Mounts") if isinstance(inspect, dict) else None
             if not isinstance(mounts, list):
-                raise DockerEngineError("volume_usage_unknown", "Cannot safely remove volume because mount usage could not be verified")
+                raise DockerEngineError("volume_usage_unknown", "无法确认挂载情况，不能安全地删除数据卷。")
             for mount in mounts:
                 if isinstance(mount, dict) and mount.get("Type") == "volume" and mount.get("Name") == name:
                     used += 1
@@ -1009,7 +1009,7 @@ class DockerEngineClient:
 
     def remove_volume(self, name: str) -> dict[str, Any]:
         if not self.mutations_enabled:
-            raise DockerEngineError("docker_mutations_disabled", "Docker volume operations are disabled")
+            raise DockerEngineError("docker_mutations_disabled", "Docker 数据卷操作已关闭。")
         safe_name = self.validate_volume_name(name)
         self.inspect_volume(safe_name)
         try:
@@ -1017,8 +1017,8 @@ class DockerEngineClient:
         except DockerEngineError as exc:
             if exc.code == "volume_usage_unknown":
                 raise
-            raise DockerEngineError("volume_usage_unknown", "Cannot safely remove volume because container usage could not be verified") from exc
+            raise DockerEngineError("volume_usage_unknown", "无法确认容器的使用情况，不能安全地删除数据卷。") from exc
         if references > 0:
-            raise DockerEngineError("volume_in_use", "Volume is mounted by one or more containers")
+            raise DockerEngineError("volume_in_use", "这个数据卷正被容器挂载。")
         self._request(f"/volumes/{quote(safe_name, safe='')}", method="DELETE", expect_json=False, accepted_statuses=(204,))
         return {"name": safe_name, "removed": True}

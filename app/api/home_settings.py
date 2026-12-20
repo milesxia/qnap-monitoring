@@ -157,7 +157,7 @@ def put_settings(body: HomeSettingsBody, request: Request, user=Depends(require_
         engines = clean_engines([item.dict() for item in body.search_engines])
         if len(engines) != len(body.search_engines):
             raise HTTPException(status_code=422, detail={"code": "invalid_search_engine",
-                                                         "message": "Each search engine needs a name and an http(s) address containing {query}"})
+                                                         "message": "每个搜索引擎都需要名称，以及包含 {query} 的 http(s) 地址。"})
         value["search_engines"] = engines
     if body.default_engine is not None:
         value["default_engine"] = body.default_engine
@@ -192,17 +192,17 @@ def apply_docker_panel(body: ApplyImportBody, request: Request, user=Depends(req
     from app.services.theme import normalize_theme
     manager = _imports(request)
     if manager is None:
-        raise HTTPException(status_code=503, detail={"code": "imports_unavailable", "message": "Imports are not available"})
+        raise HTTPException(status_code=503, detail={"code": "imports_unavailable", "message": "导入功能不可用。"})
     actor = _actor(user)
     profile_ref = body.profile_id or (_latest_docker_panel(manager, actor) or {}).get("profile_id")
     if not profile_ref:
-        raise HTTPException(status_code=404, detail={"code": "no_docker_panel_profile", "message": "Import a Docker-Panel backup first"})
+        raise HTTPException(status_code=404, detail={"code": "no_docker_panel_profile", "message": "请先导入 Docker-Panel 备份。"})
     try:
         profile = manager.get_profile(profile_ref, actor)
     except Exception as exc:
-        raise HTTPException(status_code=404, detail={"code": "source_profile_not_found", "message": "The imported Docker-Panel settings were not found"}) from exc
+        raise HTTPException(status_code=404, detail={"code": "source_profile_not_found", "message": "没有找到导入的 Docker-Panel 设置。"}) from exc
     if profile["source_app"] != "Docker-Panel":
-        raise HTTPException(status_code=422, detail={"code": "not_docker_panel", "message": "This profile is not from Docker-Panel"})
+        raise HTTPException(status_code=422, detail={"code": "not_docker_panel", "message": "这份设置不是来自 Docker-Panel。"})
     source = profile.get("settings") or {}
     value = load(request.app.state.app_db)
     applied: dict[str, Any] = {}

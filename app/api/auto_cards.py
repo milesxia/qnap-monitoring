@@ -90,7 +90,7 @@ def install(app: Any, settings: Any) -> None:
 def _service(request: Request):
     service = getattr(request.app.state, "auto_container_cards", None)
     if service is None:
-        raise HTTPException(status_code=503, detail={"code": "auto_cards_unavailable", "message": "Automatic container cards are not available"})
+        raise HTTPException(status_code=503, detail={"code": "auto_cards_unavailable", "message": "自动容器卡片功能不可用。"})
     return service
 
 

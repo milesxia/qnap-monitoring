@@ -224,19 +224,19 @@ class AddressPolicyService:
     def _lucky_client(self, node_id: str = "local") -> LuckyClient:
         policy = self.store.get_policy(node_id)
         if not policy["lucky_enabled"]:
-            raise AddressPolicyError("lucky_not_enabled", "Lucky integration is not enabled", 409)
+            raise AddressPolicyError("lucky_not_enabled", "Lucky 集成没有启用。", 409)
         if not policy["lucky_base_url"]:
-            raise AddressPolicyError("lucky_base_url_missing", "Configure the Lucky base URL first", 409)
+            raise AddressPolicyError("lucky_base_url_missing", "请先设置 Lucky 地址。", 409)
         token = self.store.get_lucky_token(node_id)
         if not token:
-            raise AddressPolicyError("lucky_token_missing", "Configure the Lucky OpenToken first", 409)
+            raise AddressPolicyError("lucky_token_missing", "请先设置 Lucky 的 OpenToken。", 409)
         return LuckyClient(policy["lucky_base_url"], token)
 
     def test_lucky(self, node_id: str = "local") -> dict[str, Any]:
         try:
             return self._lucky_client(node_id).test()
         except LuckyClientError as exc:
-            raise AddressPolicyError(exc.code, "Lucky connection test failed; check the connection and OpenToken", exc.status_code) from exc
+            raise AddressPolicyError(exc.code, "Lucky 连接测试失败，请检查连接和 OpenToken。", exc.status_code) from exc
 
     @staticmethod
     def _manual_external_override(card: dict[str, Any]) -> bool:
@@ -251,7 +251,7 @@ class AddressPolicyService:
     def sync_lucky(self, *, apply: bool = False, node_id: str = "local") -> dict[str, Any]:
         policy = self.store.get_policy(node_id)
         if not policy["lucky_enabled"]:
-            raise AddressPolicyError("lucky_not_enabled", "Lucky integration is not enabled", 409)
+            raise AddressPolicyError("lucky_not_enabled", "Lucky 集成没有启用。", 409)
         self.store.claim_sync(node_id)
         try:
             rules = self._lucky_client(node_id).fetch_rules()
@@ -302,13 +302,13 @@ class AddressPolicyService:
             }
         except LuckyClientError as exc:
             self.store.set_sync_result("error", exc.code, node_id)
-            raise AddressPolicyError(exc.code, "Lucky request failed; check the connection, OpenToken and Lucky API availability", exc.status_code) from exc
+            raise AddressPolicyError(exc.code, "Lucky 请求失败，请检查连接、OpenToken 以及 Lucky 接口是否可用。", exc.status_code) from exc
         except AddressPolicyError as exc:
             self.store.set_sync_result("error", exc.code, node_id)
             raise
         except NavigationError as exc:
             self.store.set_sync_result("error", "navigation_card_update_failed", node_id)
-            raise AddressPolicyError("navigation_card_update_failed", "A mapped navigation card could not be updated", 409) from exc
+            raise AddressPolicyError("navigation_card_update_failed", "有一张关联的导航卡片没能更新。", 409) from exc
         except Exception:
             self.store.set_sync_result("error", "sync_processing_failed", node_id)
             raise
@@ -356,9 +356,9 @@ class AddressPolicyService:
     def refresh_internal_urls(self, engine: Any, *, apply: bool = False, node_id: str = "local") -> dict[str, Any]:
         policy = self.store.get_policy(node_id)
         if not policy["internal_host"]:
-            raise AddressPolicyError("internal_host_missing", "Configure the NAS internal host or IP first", 409)
+            raise AddressPolicyError("internal_host_missing", "请先设置 NAS 的内网主机名或 IP。", 409)
         if engine is None:
-            raise AddressPolicyError("docker_engine_unavailable", "Docker Engine inventory is unavailable", 503)
+            raise AddressPolicyError("docker_engine_unavailable", "无法读取 Docker 容器列表。", 503)
         try:
             inventory = engine.list_containers(200)
         except Exception as exc:
@@ -427,7 +427,7 @@ class AddressPolicyService:
                 try:
                     self.navigation.update_card(card["card_id"], changes)
                 except NavigationError as exc:
-                    raise AddressPolicyError("navigation_card_update_failed", "A navigation card could not be updated", 409) from exc
+                    raise AddressPolicyError("navigation_card_update_failed", "有一张导航卡片没能更新。", 409) from exc
                 updated += 1
         return {"ok": True, "apply": bool(apply), "updates_proposed": len(proposed), "updated": updated, "skipped": skipped, "proposed_updates": proposed}
 
@@ -469,7 +469,7 @@ class AddressPolicyService:
         try:
             card = self.navigation.get_card(card_id)
         except NavigationError as exc:
-            raise AddressPolicyError("card_not_found", "Navigation card was not found", 404) from exc
+            raise AddressPolicyError("card_not_found", "没有找到这张导航卡片。", 404) from exc
         policy = self.store.get_policy(node_id)
         client_ip, ip_source = self._client_ip(peer_ip, forwarded_for, policy["trusted_proxy_cidrs"])
         selected_mode = policy["mode"]

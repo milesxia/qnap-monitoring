@@ -145,7 +145,7 @@ class NavigationReconciliation:
             return {
                 **snapshot, "apply": False, "inserted": additions, "updated": changed,
                 "marked_missing": 0, "preview_only": True,
-                "message": "Preview only. Use apply=true to persist discovery candidates; no navigation cards are created.",
+                "message": "这只是预览。设置 apply=true 才会保存发现结果；不会创建导航卡片。",
             }
         result = self.discovery_store.upsert_snapshot(snapshot["items"], inventory_complete=snapshot["inventory_complete"])
         identity_result = {"status": "not_configured", "bound": 0, "rebound": 0}
@@ -164,7 +164,7 @@ class NavigationReconciliation:
                 identity_result = {"status": "pending", "reason": "identity_reconciliation_failed", "bound": 0, "rebound": 0}
         return {
             **snapshot, **result, "identity_reconciliation": identity_result, "apply": True, "preview_only": False,
-            "message": "Discovery state saved. Existing cards are rebound using app-owned identity, built-in Compose metadata, or a conservative match against the previously observed container fingerprint. Ambiguous matches require administrator confirmation.",
+            "message": "发现结果已保存。已有的卡片会按面板自己的标识、Compose 自带的信息，或和上次看到的容器特征做保守匹配来重新绑定；有歧义的需要管理员确认。",
         }
 
     def list_candidates(self, *, lifecycle_state: str | None = None, presence_state: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
@@ -178,7 +178,7 @@ class NavigationReconciliation:
             except NavigationError:
                 pass
         if candidate["presence_state"] != "active":
-            raise DiscoveryStateError("candidate_not_active", "A missing container cannot be accepted; reconcile the Docker inventory first", 409)
+            raise DiscoveryStateError("candidate_not_active", "不存在的容器不能接受，请先同步 Docker 容器列表。", 409)
         existing = next((card for card in self.navigation_store.list_cards(include_hidden=True) if card.get("card_type") == "container" and card.get("node_id") == candidate["node_id"] and card.get("container_id") == candidate["container_id"]), None)
         if existing:
             identity_binding = self._bind_candidate_identity(candidate, existing["card_id"])
@@ -245,11 +245,11 @@ class NavigationReconciliation:
     def ignore(self, candidate_id: str) -> dict[str, Any]:
         candidate = self.discovery_store.get_candidate(candidate_id)
         if candidate["lifecycle_state"] == "accepted":
-            raise DiscoveryStateError("candidate_already_accepted", "An accepted candidate cannot be ignored", 409)
+            raise DiscoveryStateError("candidate_already_accepted", "已接受的候选项不能忽略。", 409)
         return self.discovery_store.set_lifecycle(candidate_id, "ignored")
 
     def reopen(self, candidate_id: str) -> dict[str, Any]:
         candidate = self.discovery_store.get_candidate(candidate_id)
         if candidate["lifecycle_state"] == "accepted":
-            raise DiscoveryStateError("candidate_already_accepted", "An accepted candidate cannot be reopened", 409)
+            raise DiscoveryStateError("candidate_already_accepted", "已接受的候选项不能重新打开。", 409)
         return self.discovery_store.set_lifecycle(candidate_id, "pending")
