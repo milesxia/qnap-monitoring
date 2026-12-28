@@ -187,7 +187,7 @@ a.tile:hover { transform: translateY(-3px); }
 @media (min-height: 560px) and (max-width: 999.98px), (min-height: 560px) and (max-aspect-ratio: 11/10) {
   .is-home { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
   :root[data-design] .is-home .page { min-height: 0; padding-top: 0; padding-bottom: 0; }
-  .split { height: 100%; gap: 0; grid-template-rows: minmax(0, var(--share)) 20px minmax(0, 1fr); }
+  .is-home .split { height: 100%; gap: 0; } .split { grid-template-rows: minmax(0, var(--share)) 20px minmax(0, 1fr); }
   .split[data-swap="true"] { grid-template-rows: minmax(0, 1fr) 20px minmax(0, var(--share)); }
   .split[data-swap="true"] .pane-services { order: -1; } .split[data-swap="true"] .pane-system { order: 1; }
   .is-display .split { grid-template-rows: minmax(0, var(--share)) minmax(0, 1fr); }
@@ -231,6 +231,6 @@ a.tile:hover { transform: translateY(-3px); }
   .pane-system .ty-rows { padding: 6px 20px; } .pane-system .ty-rows > div { min-height: 36px; } .pane-system .ty-rows dt { font-size: 15px; } .pane-system .ty-rows dd { font-size: 16px; }
   .pane-system .sys-dots { gap: 10px; } .pane-system .sys-dots header { padding: 14px 18px; } .pane-system .sys-dots header svg { max-height: 66px; } .pane-system .sys-dots header h1 { margin-bottom: 10px; } .pane-system .sys-dots header p { font-size: 14px; } .pane-system .sys-dots > header + .dt { padding: 14px 18px; } .pane-system .dt-cols { margin-top: 8px; max-height: 56px; }
   .pane-system .dt-rings { gap: 10px; } .pane-system .dt-rings .dt { padding: 10px 8px; gap: 4px; } .pane-system .dt-rings .dt > div { width: 78px; } .pane-system .dt-rings strong { font-size: 18px; }
-  .pane-system .sys-grid { gap: 10px; } .pane-system .gr-rows > div { grid-template-columns: 124px minmax(0, 1fr); } .pane-system .gr-rows p { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 10px; } .pane-system .gr-rows p > small { display: none; } .pane-system .gr-rows strong { font-size: 18px; line-height: 28px; } .pane-system .gr-rows strong small { font-size: 11px; margin-left: 3px; } .pane-system .gr-chart .flowchart { height: 40px !important; }
+  .pane-system .sys-grid { gap: 10px; } .pane-system .gr-rows > div { grid-template-columns: 136px minmax(0, 1fr); } .pane-system .gr-rows p span { white-space: nowrap; } .pane-system .gr-rows p { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 10px; } .pane-system .gr-rows p > small { display: none; } .pane-system .gr-rows strong { font-size: 18px; line-height: 28px; } .pane-system .gr-rows strong small { font-size: 11px; margin-left: 3px; } .pane-system .gr-chart .flowchart { height: 40px !important; }
   .pane-system .sys-keys { gap: 14px; padding: 16px; min-height: 0; } .pane-system .sys-keys h1 { font-size: 38px; } .pane-system .ks-scales { gap: 8px; }
 }
