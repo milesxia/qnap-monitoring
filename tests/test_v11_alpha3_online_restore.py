@@ -14,7 +14,7 @@ class OnlineRestoreTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.data = Path(self.tmp.name)
-        self.db = AppDB(self.data / "app.db", "lite", "admin", "initial-pass-123")
+        self.db = AppDB(self.data / "app.db", "admin", "initial-pass-123")
         self.db.set_setting("device_name", "before")
 
     def tearDown(self):
@@ -41,7 +41,7 @@ class OnlineRestoreTests(unittest.TestCase):
         self.assertEqual(outcome["status"], "restored", outcome)
         self.assertFalse(request.exists(), "the password file is removed")
         self.assertFalse((self.data / online_restore.FOLDER / online_restore.ARCHIVE).exists())
-        self.assertEqual(AppDB(self.data / "app.db", "lite", "admin", "initial-pass-123").get_setting("device_name"), "before")
+        self.assertEqual(AppDB(self.data / "app.db", "admin", "initial-pass-123").get_setting("device_name"), "before")
         self.assertEqual(online_restore.last_result(self.data)["status"], "restored")
         self.assertIsNone(online_restore.run_pending(self.data))
 

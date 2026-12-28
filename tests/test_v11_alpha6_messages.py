@@ -39,9 +39,8 @@ class CollectorErrorTests(unittest.TestCase):
         self.assertIn("Connection refused", state.last_error_detail)
         state.succeeded()
         self.assertEqual((state.ok, state.last_error, state.last_error_detail), (True, "", ""))
-        app_vue = (ROOT / "frontend/src/App.vue").read_text(encoding="utf-8")
-        self.assertEqual(app_vue.count(':title="state.last_error_detail || state.last_error"'), 3)
-        self.assertNotIn(':title="state.last_error"', app_vue)
+        page = (ROOT / "frontend/src/settings/HistoryPage.vue").read_text(encoding="utf-8")
+        self.assertIn(':title="item.last_error_detail', page)
 
 
 class DockerDisabledTests(unittest.TestCase):
@@ -68,19 +67,3 @@ class IntegrationValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class PhoneAndFrameTests(unittest.TestCase):
-    def test_phone_tap_targets(self):
-        css = (ROOT / "frontend/src/admin/admin.css").read_text(encoding="utf-8")
-        self.assertIn(".admin-button, .admin-button.small, .admin-segmented button, .wb-tabs button { min-height: 40px; }", css)
-        switch = (ROOT / "frontend/src/components/LanguageSwitch.vue").read_text(encoding="utf-8")
-        self.assertIn("@media (max-width: 760px) { .lang-switch button { min-height: 40px; } }", switch)
-
-    def test_blank_settings_frame_offers_the_home_page(self):
-        page = (ROOT / "frontend/src/admin/pages/HomeSettingsPage.vue").read_text(encoding="utf-8")
-        self.assertIn('href="/?open=settings"', page)
-        self.assertIn("contentDocument", page)
-        app_vue = (ROOT / "frontend/src/App.vue").read_text(encoding="utf-8")
-        self.assertIn("get('open') === 'settings'", app_vue)
-        self.assertEqual(app_vue.count("if (embedSettings || (openSettingsOnLoad && !data.user?.display)) openSettings('appearance')"), 2)

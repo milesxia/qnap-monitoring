@@ -1,0 +1,69 @@
+/* Plain elements and the few shared pieces every page uses. */
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--skin-bg); color: var(--skin-text); font-family: var(--font); -webkit-text-size-adjust: 100%; font-synthesis: none; }
+body { margin: 0; min-width: 320px; font-size: 15px; line-height: 1.5; }
+:where(h1, h2, h3, p, dl, dd, ul, ol, figure) { margin: 0; }
+/* Text inside the longer pages, drawers and dialogs keeps its spacing. */
+:where(.module-page, .drawer-body, .drawer-section, .dialog-body) :where(h2, h3, h4) { margin: 22px 0 8px; font-size: 17px; font-weight: 600; }
+:where(.module-page, .drawer-body, .drawer-section, .dialog-body) :where(p, ul, dl) { margin: 0 0 12px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, summary, label[for], select { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .5; }
+a { color: inherit; }
+img, svg, video, canvas { display: block; }
+.app :focus-visible, dialog :focus-visible { outline: 2px solid var(--skin-accent); outline-offset: 2px; }
+input, select, textarea { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--skin-border); border-radius: min(var(--control-radius), 12px); background: var(--skin-input); outline: none; }
+input::placeholder, textarea::placeholder { color: var(--skin-muted-2); opacity: 1; }
+.app :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus, dialog :is(input, select, textarea):focus { border-color: var(--skin-accent); outline: none; box-shadow: 0 0 0 1px var(--skin-accent); }
+select { width: auto; max-width: 100%; } label > select { width: 100%; }
+select option { background: var(--skin-surface-strong); color: var(--skin-text); }
+input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; box-shadow: none; accent-color: var(--skin-accent); }
+input[type="range"] { padding: 0; border: 0; background: none; box-shadow: none; accent-color: var(--skin-accent); }
+input[type="search"]::-webkit-search-cancel-button { display: none; }
+label { display: grid; gap: 6px; color: var(--skin-muted); font-size: 14px; }
+code, .mono { font-family: var(--font-mono); }
+
+.primary, .ghost, .danger, .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 18px; border: 1px solid transparent; border-radius: var(--control-radius); font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap; transition: background .2s, transform .2s; }
+.primary { background: var(--skin-accent); color: var(--on-accent); font-weight: 600; }
+.primary:hover:not(:disabled) { background: var(--skin-accent-hover); }
+.ghost, .button { border-color: var(--skin-border); background: transparent; color: var(--skin-text); }
+.ghost:hover:not(:disabled), .button:hover { background: var(--skin-nav-active); }
+.danger { border-color: color-mix(in srgb, var(--bad) 55%, transparent); background: transparent; color: var(--bad); }
+.primary.small, .ghost.small, .danger.small { min-height: 32px; padding: 0 12px; font-size: 14px; }
+.link-button { padding: 0; border: 0; background: none; color: var(--skin-accent); font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 4px; }
+.error-box { padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--bad) 50%, transparent); border-radius: min(var(--control-radius), 12px); background: color-mix(in srgb, var(--bad) 10%, transparent); color: var(--bad); font-size: 14px; }
+.muted { color: var(--skin-muted); }
+.num { font-variant-numeric: tabular-nums; font-family: var(--font-num); }
+
+.segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: calc(var(--control-radius) + 3px); background: var(--skin-nav-active); }
+.segmented button { min-height: 36px; padding: 0 14px; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--skin-text); font-size: 14px; }
+.segmented button[aria-pressed="true"] { background: var(--skin-surface-strong); font-weight: 600; box-shadow: 0 0 0 1px var(--skin-border-soft); }
+:root[data-scheme="dark"] .segmented button[aria-pressed="true"] { background: var(--skin-accent); color: var(--on-accent); box-shadow: none; }
+
+.center-screen { position: relative; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.spinner { width: 36px; height: 36px; border: 3px solid var(--track); border-top-color: var(--skin-accent); border-radius: 50%; animation: turn .8s linear infinite; }
+.gate { width: min(100%, 420px); display: grid; gap: 18px; padding: 34px; border-radius: var(--skin-radius); background: var(--skin-surface-strong); box-shadow: 0 0 0 1px var(--skin-border-soft), 0 20px 60px rgba(0, 0, 0, .22); }
+.gate h1 { font-size: 26px; line-height: 1.25; font-weight: var(--head-weight); }
+.gate p { color: var(--skin-muted); line-height: 1.65; }
+.gate .button, .gate .link-button { justify-self: start; }
+.gate.inline { margin: 60px auto; }
+.gate .lang-switch { justify-self: center; }
+.password-form { display: grid; gap: 14px; }
+
+/* A panel on a settings-style page. */
+.panel { padding: 22px 24px; border-radius: var(--skin-radius); background: var(--skin-surface); }
+.panel + .panel { margin-top: 16px; }
+.panel h2 { font-size: 18px; font-weight: var(--head-weight); }
+.panel-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 12px; }
+.panel-title span { color: var(--skin-muted); font-size: 14px; }
+:root[data-design="grid"] .panel { box-shadow: inset 0 0 0 1px var(--skin-border); }
+:root[data-design="glass"][data-scheme="light"] .panel, :root[data-design="type"] .panel { box-shadow: var(--skin-shadow); }
+
+@keyframes turn { to { transform: rotate(360deg); } }
+
+/* Motion. "off": nothing moves. "soft": only the data does (curves, lamps).
+   A hidden tab stops everything. */
+:root[data-motion="off"] .app, :root[data-motion="off"] .app *, :root[data-motion="off"] .app *::before, :root[data-motion="off"] .app *::after { animation: none !important; transition: none !important; }
+:root[data-motion="off"] .spinner { animation: turn 1.6s linear infinite !important; }
+:root[data-motion="soft"] .backdrop *, :root[data-motion="soft"] .m-frame, :root[data-motion="soft"] .m-frame *, :root[data-motion="soft"] .m-frame::before { animation: none !important; }
+:root[data-paused] .app *, :root[data-paused] .app *::before, :root[data-paused] .app *::after { animation-play-state: paused !important; }

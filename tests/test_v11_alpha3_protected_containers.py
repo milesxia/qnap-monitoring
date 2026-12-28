@@ -52,7 +52,7 @@ class ProtectedContainerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         path = Path(self.tmp.name) / "app.db"
-        self.db = AppDB(path, "lite", "admin", "initial-pass-123")
+        self.db = AppDB(path, "admin", "initial-pass-123")
         self.db.set_password(1, PASSWORDS["admin"], must_change=False)
         user = self.db.create_user("ops", PASSWORDS["ops"], "operator")
         self.db.set_password(user["id"], PASSWORDS["ops"], must_change=False)

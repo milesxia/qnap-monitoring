@@ -8,7 +8,6 @@
 | QNAP_HOSTNAME | QNAP-NAS | 默认显示名；登录后可修改 |
 | QNAP_ADMIN_USER | qnap | 首次初始化管理员 |
 | QNAP_ADMIN_PASSWORD | qnap1234 | 首次初始化管理员密码 |
-| QNAP_DEFAULT_MODE | lite | 第一次初始化运行模式 |
 | QNAP_HISTORY_RETENTION_DAYS | 30 | 1 分钟历史保留天数 |
 | QNAP_RAW_RETENTION_HOURS | 24 | Raw 历史保留小时数 |
 | QNAP_SESSION_HOURS | 12 | Session 有效小时数 |
@@ -18,7 +17,7 @@
 | QNAP_DISK_STARTUP_RETRY_SECONDS | 60 | 启动硬盘识别失败后的重试周期 |
 | QNAP_SHARE_STARTUP_RETRY_SECONDS | 30 | 首次共享目录扫描失败后的重试周期 |
 | QNAP_PROCESS_SAMPLE_INTERVAL | 60 | 高负载进程采样周期 |
-| QNAP_PROCESS_TOP_N | 15 | 看板显示进程数量 |
+| QNAP_PROCESS_TOP_N | 15 | 监控页显示进程数量 |
 | QNAP_PROCESS_COMMAND_LIMIT | 220 | 命令摘要最大长度 |
 | QNAP_PCIE_INCLUDE_BDFS | 空 | 可选手动包含 PCIe BDF；默认自动识别 |
 | QNAP_PCIE_EXCLUDE_BDFS | 空 | 可选手动排除 PCIe BDF |

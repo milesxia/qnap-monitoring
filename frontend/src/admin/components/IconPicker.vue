@@ -143,10 +143,10 @@ onMounted(searchBuiltin)
 <style scoped>
 .icon-picker { display: grid; gap: 10px; }
 .icon-current { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.icon-current img { width: 40px; height: 40px; object-fit: contain; border-radius: 8px; }
+.icon-current img { width: 40px; height: 40px; object-fit: contain; border-radius: min(var(--control-radius), 8px); }
 .icon-current .mono { overflow-wrap: anywhere; }
 .icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; max-height: 240px; overflow-y: auto; }
-.icon-option { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--skin-muted); font-size: 11px; }
+.icon-option { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border: 1px solid transparent; border-radius: min(var(--control-radius), 8px); background: transparent; color: var(--skin-muted); font-size: 11px; }
 .icon-option:hover { background: var(--skin-nav-active); }
 .icon-option[aria-pressed="true"] { border-color: var(--skin-accent); color: var(--skin-text); }
 .icon-option img { width: 32px; height: 32px; object-fit: contain; }

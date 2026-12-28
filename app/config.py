@@ -9,7 +9,6 @@ from pathlib import Path
 class Settings:
     data_dir: Path = Path(os.environ.get("QNAP_DATA_DIR", "/data"))
     hostname: str = os.environ.get("QNAP_HOSTNAME", "QNAP-NAS")
-    default_mode: str = os.environ.get("QNAP_DEFAULT_MODE", "lite").lower()
     admin_user: str = os.environ.get("QNAP_ADMIN_USER", "qnap")
     admin_password: str = os.environ.get("QNAP_ADMIN_PASSWORD", "")
     session_hours: int = max(1, int(os.environ.get("QNAP_SESSION_HOURS", "12")))
@@ -18,7 +17,7 @@ class Settings:
     retention_days: int = max(1, int(os.environ.get("QNAP_HISTORY_RETENTION_DAYS", "30")))
     raw_retention_hours: int = max(1, int(os.environ.get("QNAP_RAW_RETENTION_HOURS", "24")))
     web_port: int = int(os.environ.get("QNAP_WEB_PORT", "3000"))
-    version: str = os.environ.get("QNAP_MONITORING_VERSION", "11.0.0-alpha.7")
+    version: str = os.environ.get("QNAP_MONITORING_VERSION", "11.0.0-alpha.8")
 
     @property
     def app_db(self) -> Path:

@@ -33,10 +33,10 @@ class CatalogueTests(unittest.TestCase):
         main = (ROOT / "frontend" / "src" / "main.js").read_text(encoding="utf-8")
         self.assertIn("prepareI18n().finally(", main)
         self.assertIn("startTranslating()", main)
-        app = (ROOT / "frontend" / "src" / "App.vue").read_text(encoding="utf-8")
-        self.assertIn("localizeChart(echarts.init(el))", app)
-        self.assertEqual(app.count("<LanguageSwitch />"), 2, "sign-in page and settings")
-        self.assertIn("<LanguageSwitch />", (ROOT / "frontend" / "src" / "admin" / "AdminShell.vue").read_text(encoding="utf-8"))
+        src = ROOT / "frontend" / "src"
+        self.assertIn("localizeChart(echarts.init(el.value))", (src / "components" / "LineChart.vue").read_text(encoding="utf-8"))
+        for rel in ("shell/LoginView.vue", "shell/AccountMenu.vue", "settings/AppearancePage.vue"):
+            self.assertIn("<LanguageSwitch />", (src / rel).read_text(encoding="utf-8"), rel)
         runtime = (ROOT / "frontend" / "src" / "i18n" / "index.js").read_text(encoding="utf-8")
         self.assertNotRegex(runtime, r"\(\?<[=!]", "no regex lookbehind: older Safari cannot parse it")
         for path in (ROOT / "frontend" / "src").rglob("*"):
@@ -46,14 +46,3 @@ class CatalogueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class AdaptiveLabelTests(unittest.TestCase):
-    def test_adaptive_layer_is_loaded_and_keeps_its_core_rules(self):
-        src = ROOT / "frontend" / "src"
-        self.assertIn("import './adaptive.css'", (src / "main.js").read_text(encoding="utf-8"))
-        css = (src / "adaptive.css").read_text(encoding="utf-8")
-        for rule in ("white-space: normal;", "text-wrap: balance;", "hyphens: auto;", "flex-wrap: wrap;",
-                     "container-type: inline-size;", "font-size: clamp(9px, 15cqi, 13px);", ":root .topbar { width: auto;",
-                     ":root .content { grid-template-columns: minmax(0, 1fr); }"):
-            self.assertIn(rule, css)

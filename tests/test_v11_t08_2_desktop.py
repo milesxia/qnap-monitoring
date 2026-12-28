@@ -59,7 +59,7 @@ class DesktopTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         path = Path(self.tmp.name) / "app.db"
-        self.db = AppDB(path, "lite", "admin", "initial-pass-123")
+        self.db = AppDB(path, "admin", "initial-pass-123")
         self.db.set_password(1, PASSWORDS["admin"], must_change=False)
         self.ids = {"admin": 1}
         for name, role in (("kid", "viewer"), ("parent", "operator")):

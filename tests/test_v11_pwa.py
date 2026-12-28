@@ -24,7 +24,7 @@ class PwaTests(unittest.TestCase):
         self.assertTrue({("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")} <= sizes)
         for icon in manifest["icons"]:
             self.assertTrue((PUBLIC / icon["src"].lstrip("/")).is_file(), icon["src"])
-        self.assertEqual({item["url"] for item in manifest["shortcuts"]}, {"/?page=history", "/admin"})
+        self.assertEqual({item["url"] for item in manifest["shortcuts"]}, {"/monitor?range=24h", "/containers"})
 
     def test_icons_have_the_declared_sizes(self):
         for name, size in (("icon-192.png", 192), ("icon-512.png", 512), ("icon-maskable-512.png", 512), ("apple-touch-icon.png", 180), ("favicon-32.png", 32)):
@@ -43,7 +43,8 @@ class PwaTests(unittest.TestCase):
         main = (ROOT / "frontend" / "src" / "main.js").read_text(encoding="utf-8")
         self.assertIn("'serviceWorker' in navigator && window.isSecureContext", main)
         self.assertIn('mimetypes.add_type("application/manifest+json", ".webmanifest")', (ROOT / "app" / "main.py").read_text(encoding="utf-8"))
-        self.assertIn("new URLSearchParams(window.location.search).get('page')", (ROOT / "frontend" / "src" / "App.vue").read_text(encoding="utf-8"))
+        # Shortcuts of an app installed from an earlier version still work.
+        self.assertIn("to.query.page === 'history'", (ROOT / "frontend" / "src" / "router.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

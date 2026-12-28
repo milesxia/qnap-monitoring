@@ -16,6 +16,7 @@ router = APIRouter(prefix="/api/navigation/auto-cards", tags=["navigation"])
 class AutoCardSettings(BaseModel):
     enabled: bool | None = None
     scan_interval_seconds: int | None = Field(default=None, ge=60, le=3600)
+    group_mode: str | None = Field(default=None, pattern="^(purpose|project|single)$")
     group_name: str | None = Field(default=None, min_length=1, max_length=64)
     remote_nodes: bool | None = None
 

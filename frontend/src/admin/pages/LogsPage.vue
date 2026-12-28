@@ -126,10 +126,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.log-table { max-height: calc(100vh - 260px); min-height: 280px; overflow: auto; border: 1px solid var(--skin-border); border-radius: 10px; background: color-mix(in srgb, var(--skin-surface-strong) 70%, transparent); }
+.log-table { max-height: calc(100vh - 260px); min-height: 280px; overflow: auto; margin-top: 12px; border: 1px solid var(--skin-border); border-radius: min(var(--control-radius), 10px); background: color-mix(in srgb, var(--skin-surface-strong) 70%, transparent); }
 .log-row { display: grid; grid-template-columns: 118px 76px 84px 1fr; gap: 10px; align-items: baseline; padding: 6px 12px; border-bottom: 1px solid color-mix(in srgb, var(--skin-border) 60%, transparent); font-size: 13px; }
-.log-row[data-level="ERROR"], .log-row[data-level="CRITICAL"] { background: color-mix(in srgb, #dc2626 8%, transparent); }
-.log-row[data-level="WARNING"] { background: color-mix(in srgb, #d97706 7%, transparent); }
+.log-row[data-level="ERROR"], .log-row[data-level="CRITICAL"] { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.log-row[data-level="WARNING"] { background: color-mix(in srgb, var(--warn) 10%, transparent); }
 .log-time, .log-source { color: var(--skin-muted); white-space: nowrap; }
 .log-message { white-space: pre-wrap; word-break: break-word; }
 @media (max-width: 720px) {

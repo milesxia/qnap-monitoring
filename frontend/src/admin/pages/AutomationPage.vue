@@ -5,12 +5,13 @@ import { confirmAction } from '../../lib/confirm.js'
 import { formatDateTime, formatRelative, shortId } from '../../lib/format.js'
 import { waitForDockerTask } from '../../lib/jobs.js'
 import { useSession } from '../../lib/session.js'
+import { automationError } from '../../lib/auditNames.js'
 import { notify } from '../../lib/toast.js'
 import AdminDialog from '../components/AdminDialog.vue'
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const RUN_STATES = { succeeded: ['ok', '成功'], success: ['ok', '成功'], completed: ['ok', '完成'], failed: ['error', '失败'], partial: ['warn', '部分失败'], skipped: ['muted', '已跳过'], running: ['pending', '执行中'], rolled_back: ['warn', '已回滚'] }
-const MANAGER_STATES = { running: ['ok', '运行中'], read_only: ['warn', '只读'], disabled: ['muted', '未启用'], recovery_blocked: ['error', '需要处理'], stopped: ['muted', '已停止'] }
+const MANAGER_STATES = { running: ['ok', '运行中'], degraded: ['warn', '部分可用'], read_only: ['warn', '只读'], disabled: ['muted', '未启用'], recovery_blocked: ['error', '需要处理'], stopped: ['muted', '已停止'] }
 const ERRORS = {
   docker_mutations_disabled: '面板的 Docker 写操作没有开启（QNAP_DOCKER_MUTATIONS_ENABLED）。',
   docker_engine_disabled: 'Docker 集成未启用。',
@@ -424,7 +425,7 @@ onMounted(() => {
     </section>
     <p v-if="health && health.state === 'read_only'" class="admin-hint">面板的 Docker 写操作没有开启，定时重启和镜像更新都不会执行。在部署文件中设置 QNAP_DOCKER_MUTATIONS_ENABLED=true 后重启面板即可开启。</p>
     <p v-else-if="health && health.state === 'disabled'" class="admin-hint">Docker 集成未启用，自动化功能不可用。</p>
-    <p v-if="health?.last_error" class="admin-error">最近一次检查出错：{{ health.last_error }}</p>
+    <p v-if="health?.last_error" class="admin-error">{{ automationError(health.last_error) }}</p>
 
     <div class="admin-toolbar">
       <div v-if="sectionTabs.length > 1" class="admin-segmented" role="tablist" :aria-label="TAB_NAMES[sectionTabs[0]]">
@@ -673,7 +674,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.pick-chip { min-height: 30px; padding: 0 12px; border: 1px solid var(--skin-border); border-radius: 999px; background: transparent; color: var(--skin-muted); font-size: 13px; }
+.pick-chip { min-height: 30px; padding: 0 12px; border: 1px solid var(--skin-border); border-radius: min(var(--control-radius), 14px); background: transparent; color: var(--skin-muted); font-size: 13px; }
 .pick-chip[aria-pressed="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 18%, transparent); color: var(--skin-text); }
 .policy-section { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--skin-border-soft); }
 </style>
@@ -683,7 +684,7 @@ onMounted(() => {
 .network-form h2:first-child { margin-top: 0; }
 .check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0; }
 .mode-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin: 6px 0 10px; }
-.mode-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--skin-border); border-radius: 10px; cursor: pointer; }
+.mode-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--skin-border); border-radius: min(var(--control-radius), 10px); cursor: pointer; }
 .mode-option[data-active="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 10%, transparent); }
 .mode-option span { display: grid; gap: 2px; }
 </style>

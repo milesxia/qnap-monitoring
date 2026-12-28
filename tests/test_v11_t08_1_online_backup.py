@@ -24,7 +24,7 @@ class OnlineBackupTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.data = Path(self.tmp.name)
-        self.db = AppDB(self.data / "app.db", "lite", "admin", "initial-pass-123")
+        self.db = AppDB(self.data / "app.db", "admin", "initial-pass-123")
         self.db.set_password(1, ADMIN_PW, must_change=False)
         self.db.create_user("before-backup", "user-pass-12345", "viewer")
         app = FastAPI()
@@ -72,7 +72,7 @@ class OnlineBackupTests(unittest.TestCase):
         self.db.create_user("after-backup", "user-pass-12345", "viewer")
         self.client.close()  # release the test client before an offline restore
         restore_native(self.data, path, ARCHIVE_PW, digest, confirm_restore=True)
-        restored = {user["username"] for user in AppDB(self.data / "app.db", "lite", "admin", "unused-pass-123").list_users()}
+        restored = {user["username"] for user in AppDB(self.data / "app.db", "admin", "unused-pass-123").list_users()}
         self.assertIn("before-backup", restored)
         self.assertNotIn("after-backup", restored)
 

@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
 from dataclasses import dataclass
 from typing import Callable
 
@@ -70,6 +71,9 @@ def describe_collector_error(exc: BaseException, target: "CollectorTarget | None
 # Keep the V8.17 exporter responsibilities and collection cadence. V9 only
 # consumes the exporter output differently; it does not replace the QNAP data
 # acquisition paths with model-specific logic.
+# About ten minutes at the realtime target's five-second pace.
+RECENT_POINTS = 120
+
 DEFAULT_TARGETS = [
     CollectorTarget("qnap", "http://127.0.0.1:9273/metrics", 10, 6.0),
     CollectorTarget("host", "http://127.0.0.1:9274/metrics", 30, 10.0),
@@ -81,7 +85,7 @@ DEFAULT_TARGETS = [
 
 
 def should_persist(sample: MetricSample) -> bool:
-    """Select Full-mode history metrics without changing exporter acquisition."""
+    """Select the metrics kept as history without changing exporter acquisition."""
     name = sample.name
     if name.endswith(("_build_info", "_last_success_timestamp_seconds", "_sample_timestamp_seconds")):
         return False
@@ -104,9 +108,9 @@ def should_persist(sample: MetricSample) -> bool:
 
 
 class CollectorManager:
-    def __init__(self, metrics_db: MetricsDB, mode_provider: Callable[[], str]):
+    def __init__(self, metrics_db: MetricsDB, recording: Callable[[], bool]):
         self.metrics_db = metrics_db
-        self.mode_provider = mode_provider
+        self.recording = recording
         self.latest: dict[tuple[str, tuple[tuple[str, str], ...]], MetricSample] = {}
         self.status: dict[str, CollectorStatus] = {target.name: CollectorStatus() for target in DEFAULT_TARGETS}
         self._lock = asyncio.Lock()
@@ -114,6 +118,9 @@ class CollectorManager:
         self.started_at = int(time.time())
         self._counter_state: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[float, float]] = {}
         self._manual_refresh_lock = asyncio.Lock()
+        # The last minutes in memory, so charts are full the moment a page opens,
+        # with or without saved history.
+        self.recent: deque[dict] = deque(maxlen=RECENT_POINTS)
 
     async def start(self) -> None:
         if self._tasks:
@@ -246,7 +253,7 @@ class CollectorManager:
                 state.last_success = now
                 state.sample_count = len(realtime_samples)
                 state.latency_ms = int((time.monotonic() - started) * 1000)
-                if self.mode_provider() == "full":
+                if self.recording():
                     persistent = [sample for sample in realtime_samples if should_persist(sample)]
                     if persistent:
                         await asyncio.to_thread(self.metrics_db.write_batch, persistent, now)
@@ -318,13 +325,15 @@ class CollectorManager:
                     samples.extend(self._derive_pcie_rates(samples, time.monotonic()))
                 now = int(time.time())
                 await self._merge_samples(samples, replace_network=(target.name == "realtime"))
+                if target.name == "realtime":
+                    await self._remember(now)
                 elapsed = int((time.monotonic() - started) * 1000)
                 state = self.status[target.name]
                 state.succeeded()
                 state.last_success = now
                 state.sample_count = len(samples)
                 state.latency_ms = elapsed
-                if self.mode_provider() == "full":
+                if self.recording():
                     persistent = [sample for sample in samples if should_persist(sample)]
                     if persistent:
                         await asyncio.to_thread(self.metrics_db.write_batch, persistent, now)
@@ -340,6 +349,27 @@ class CollectorManager:
     async def snapshot(self) -> list[MetricSample]:
         async with self._lock:
             return list(self.latest.values())
+
+    async def _remember(self, now: int) -> None:
+        samples = await self.snapshot()
+
+        def value(name: str, labels: dict[str, str] | None = None) -> float | None:
+            item = first_matching(samples, name, labels)
+            return round(item.value, 2) if item else None
+
+        network = first_matching(samples, "qnap_host_network_primary_info", None)
+        interface = {"interface": network.labels["interface"]} if network and network.labels.get("interface") else None
+        fans = [item.value for item in samples if item.name == "qnap_fan_speed_rpm" and item.value > 0]
+        self.recent.append({
+            "ts": now,
+            "cpu": value("qnap_host_cpu_usage_percent", {"cpu": "total"}),
+            "memory": value("qnap_host_memory_used_percent"),
+            "rx": value("qnap_host_network_primary_receive_bytes_per_second", interface),
+            "tx": value("qnap_host_network_primary_transmit_bytes_per_second", interface),
+            "cpu_temp": value("qnap_system_cpu_temperature_celsius"),
+            "system_temp": value("qnap_system_system_temperature_celsius"),
+            "fan": round(max(fans)) if fans else None,
+        })
 
     async def summary(self) -> dict:
         samples = await self.snapshot()

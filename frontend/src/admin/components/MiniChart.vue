@@ -93,15 +93,15 @@ const hoverText = computed(() => {
 <style>
 .mini-chart { display: grid; gap: 6px; min-width: 0; margin: 0; }
 .mini-chart figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
-.mini-legend { display: inline-flex; flex-wrap: wrap; gap: 10px; color: var(--skin-muted, #94a3b8); font-size: 12px; }
+.mini-legend { display: inline-flex; flex-wrap: wrap; gap: 10px; color: var(--skin-muted); font-size: 13px; }
 .mini-legend i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; border-radius: 2px; }
-.mini-plot { position: relative; height: 96px; border: 1px solid var(--skin-border-soft, rgba(148, 163, 184, .25)); border-radius: 8px; overflow: hidden; }
+.mini-plot { position: relative; height: 96px; border: 1px solid var(--skin-border-soft); border-radius: min(var(--control-radius), 10px); overflow: hidden; }
 .mini-plot svg { display: block; width: 100%; height: 100%; }
-.mini-grid { stroke: rgba(148, 163, 184, .18); stroke-dasharray: 3 3; }
+.mini-grid { stroke: var(--skin-border-soft); stroke-dasharray: 3 3; }
 .mini-line { fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
-.mini-cursor { stroke: rgba(148, 163, 184, .6); stroke-width: 1; }
-.mini-axis { position: absolute; top: 4px; right: 6px; color: var(--skin-muted, #94a3b8); font-size: 11px; }
-.mini-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--skin-muted, #94a3b8); font-size: 12px; }
-.mini-foot { display: flex; justify-content: space-between; gap: 8px; color: var(--skin-muted, #94a3b8); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mini-cursor { stroke: var(--skin-border); stroke-width: 1; }
+.mini-axis { position: absolute; top: 4px; right: 6px; color: var(--skin-muted); font-size: 12px; }
+.mini-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--skin-muted); font-size: 13px; }
+.mini-foot { display: flex; justify-content: space-between; gap: 8px; color: var(--skin-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .mini-hover { overflow: hidden; color: var(--skin-text, inherit); text-overflow: ellipsis; white-space: nowrap; }
 </style>

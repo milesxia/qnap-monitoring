@@ -63,7 +63,7 @@ class FakeCollectors:
 
 
 def make_app(tmp):
-    db = AppDB(Path(tmp) / "app.db", "lite", "admin", "initial-pass-123")
+    db = AppDB(Path(tmp) / "app.db", "admin", "initial-pass-123")
     db.set_setting("protected_containers", '["vault"]')
     state = SimpleNamespace(app_db=db, docker_engine=FakeEngine(), collectors=FakeCollectors())
     return SimpleNamespace(state=state)
@@ -195,7 +195,7 @@ class WeComTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         path = Path(self.tmp.name)
-        self.db = AppDB(path / "app.db", "lite", "admin", "initial-pass-123")
+        self.db = AppDB(path / "app.db", "admin", "initial-pass-123")
         self.manager = NotificationManager(path / "app.db", path)
         self.manager.ensure_worker = lambda: None
         self.channel = self.manager.save_channel("wecom_app", "企业微信应用", {

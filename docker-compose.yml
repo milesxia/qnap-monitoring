@@ -1,4 +1,4 @@
-# QNAP Monitoring 11.0.0-alpha.7
+# QNAP Monitoring 11.0.0-alpha.8
 #
 # 部署：Container Station → 创建 → 创建应用程序，应用名称填 qnap-monitoring，粘贴本文件。
 # Deploy: Container Station → Create → Create Application, name it qnap-monitoring, paste this file.
@@ -15,7 +15,7 @@
 
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:11.0.0-alpha.7
+    image: milesxia/qnap-monitoring:11.0.0-alpha.8
     container_name: qnap-monitoring
     restart: unless-stopped
     # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged。
@@ -42,9 +42,9 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
 
       # Compose 项目，可在面板里编辑、重建（必须按原路径挂载）：自己的项目，以及 Container Station 的应用。
-      # 如果 Container Station 不在第一个存储卷，“管理后台 → 挂载检查”会告诉你该改成哪一行。
+      # 如果 Container Station 不在第一个存储卷，“设置 → 容器与更新 → 挂载检查”会告诉你该改成哪一行。
       # Compose projects, editable and rebuildable from the panel (must keep the same path): your own, and Container Station's applications.
-      # If Container Station is not on the first volume, Admin → Mount check shows the line to use instead.
+      # If Container Station is not on the first volume, Settings → Containers & updates → Mount check shows the line to use instead.
       - /share/Container:/share/Container
       - /share/CACHEDEV1_DATA/.qpkg/container-station/data/application:/share/CACHEDEV1_DATA/.qpkg/container-station/data/application
 
@@ -59,7 +59,7 @@ services:
       # Change: exactly the community set in QTS Control Panel → Network & File Services → SNMP (SNMP V1/V2).
       SNMP_COMMUNITY: public
 
-      # 看板上显示的设备名称，登录后也可以修改。 / Device name on the dashboard; can be changed after signing in.
+      # 面板上显示的设备名称，登录后也可以修改。 / Device name shown in the panel; can be changed after signing in.
       QNAP_HOSTNAME: QNAP-NAS
 
       # 管理员用户名。不填密码时首次启动随机生成；只在第一次创建数据库时生效。
@@ -67,9 +67,8 @@ services:
       QNAP_ADMIN_USER: qnap
       # QNAP_ADMIN_PASSWORD: ""
 
-      # lite：只看实时数据，不记录历史；full：同时记录历史，供“历史分析”使用。
-      # lite: live data only; full: also records history for the History page.
-      QNAP_DEFAULT_MODE: lite
+      # 历史数据保留多久；是否保存在面板的“设置 → 监控与历史”里开关（默认开）。
+      # How long history is kept; the switch itself is in Settings → Monitoring & history (on by default).
       QNAP_HISTORY_RETENTION_DAYS: "30"
       QNAP_RAW_RETENTION_HOURS: "24"
       QNAP_SESSION_HOURS: "12"
@@ -86,7 +85,7 @@ services:
       # Compose project folders (the two mounts above, separated by a colon).
       QNAP_COMPOSE_ROOTS: /share/Container:/share/CACHEDEV1_DATA/.qpkg/container-station/data/application
 
-      # 管理后台检查 Docker Hub 上是否有新版本（只读取版本号）；设为 "false" 关闭。
+      # “设置 → 系统”检查 Docker Hub 上是否有新版本（只读取版本号）；设为 "false" 关闭。
       # The admin area checks Docker Hub for a newer version (reads tags only); set to "false" to turn off.
       QNAP_UPDATE_CHECK: "true"
 

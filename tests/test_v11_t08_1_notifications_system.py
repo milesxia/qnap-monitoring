@@ -202,7 +202,7 @@ class PostJsonErrorTests(unittest.TestCase):
 class NotificationApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        db = AppDB(Path(self.tmp.name) / "app.db", "lite", "admin", "initial-pass-123")
+        db = AppDB(Path(self.tmp.name) / "app.db", "admin", "initial-pass-123")
         db.set_password(1, "admin-pass-1234", must_change=False)
         viewer = db.create_user("viewer", "viewer-pass-123", "viewer")
         db.set_password(viewer["id"], "viewer-pass-123", must_change=False)

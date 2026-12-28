@@ -10,6 +10,7 @@ import { notify } from '../../lib/toast.js'
 import AdminDialog from '../components/AdminDialog.vue'
 import AutoCardsPanel from '../components/AutoCardsPanel.vue'
 import IconPicker from '../components/IconPicker.vue'
+import CardIcon from '../../home/CardIcon.vue'
 import ImportDrawer from '../components/ImportDrawer.vue'
 
 const UNGROUPED = '__ungrouped__'
@@ -318,8 +319,7 @@ onMounted(load)
         </div>
         <ul class="remote-list nav-list">
           <li v-for="(card, index) in section.cards" :key="card.card_id" :class="{ dimmed: card.hidden }">
-            <span v-if="textIcon(card)" class="nav-icon text-icon" translate="no" :data-len="textIcon(card).text.length" :style="{ '--text-icon': textIcon(card).color }">{{ textIcon(card).text }}</span>
-            <img v-else class="nav-icon" :src="iconUrl(card.icon_ref)" alt="" loading="lazy" @error="onIconError" />
+            <CardIcon :card="card" :size="32" />
             <div class="grow">
               <strong>{{ card.title }}</strong>
               <span v-if="card.hidden" class="chip">已隐藏</span>
@@ -417,7 +417,7 @@ onMounted(load)
             <span v-if="!restrictable.length" class="cell-sub">还没有非管理员账号。管理员总能看到全部卡片。</span>
           </div>
         </div>
-        <label class="form-check wide"><input v-model="form.hidden" type="checkbox" /> 在看板上隐藏这张卡片</label>
+        <label class="form-check wide"><input v-model="form.hidden" type="checkbox" /> 在首页隐藏这张卡片</label>
         <p v-if="form.error" class="admin-error wide">{{ form.error }}</p>
         <div class="admin-actions admin-dialog-actions wide">
           <button type="button" class="admin-button" @click="form.open = false">取消</button>
@@ -444,7 +444,7 @@ onMounted(load)
 .group-head h2 { margin: 0; }
 .nav-list li { align-items: flex-start; }
 .nav-list li.dimmed { opacity: .55; }
-.nav-icon { flex: none; width: 36px; height: 36px; object-fit: contain; border-radius: 8px; }
+.nav-icon { flex: none; width: 36px; height: 36px; object-fit: contain; border-radius: min(var(--control-radius), 8px); }
 .text-icon { display: inline-flex; align-items: center; justify-content: center; overflow: hidden; background: var(--text-icon, #2563eb); color: #fff; font-size: 14px; font-weight: 700; line-height: 1; white-space: nowrap; }
 .text-icon[data-len="3"], .text-icon[data-len="4"] { font-size: 10px; }
 .text-icon-field { display: grid; gap: 6px; }
@@ -453,10 +453,11 @@ onMounted(load)
 .swatches button[aria-pressed="true"] { border-color: var(--skin-text, currentColor); }
 .nav-list .chip { margin-left: 6px; }
 .access-list { margin-top: 8px; }
-.rule-chip { min-height: 28px; padding: 0 10px; border: 1px solid var(--skin-border); border-radius: 999px; background: transparent; color: var(--skin-muted); font-size: 13px; }
+.rule-chip { min-height: 28px; padding: 0 10px; border: 1px solid var(--skin-border); border-radius: min(var(--control-radius), 14px); background: transparent; color: var(--skin-muted); font-size: 13px; }
 .rule-chip[aria-pressed="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 18%, transparent); color: var(--skin-text); }
 @media (max-width: 860px) {
   .nav-list li { flex-wrap: wrap; }
+  .row-actions { flex-wrap: wrap; }
   .nav-list .row-actions { width: 100%; justify-content: flex-start; padding-left: 48px; }
 }
 </style>

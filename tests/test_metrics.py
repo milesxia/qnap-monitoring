@@ -56,7 +56,7 @@ class PcieRateTests(unittest.TestCase):
     def test_v817_counter_sources_are_transformed_not_replaced(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MetricsDB(Path(tmp) / "metrics.db", raw_retention_hours=24, retention_days=30)
-            manager = CollectorManager(db, lambda: "lite")
+            manager = CollectorManager(db, lambda: False)
             labels = {"is_expansion": "1", "slot": "PCIe 1", "interface": "eth1"}
             first = [MetricSample("qnap_pcie_nic_receive_bytes_total", labels, 1000)]
             second = [MetricSample("qnap_pcie_nic_receive_bytes_total", labels, 2500)]
@@ -72,7 +72,7 @@ class V817ParitySummaryTests(unittest.IsolatedAsyncioTestCase):
     async def test_summary_uses_legacy_memory_and_storage_sources(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MetricsDB(Path(tmp) / "metrics.db", raw_retention_hours=24, retention_days=30)
-            manager = CollectorManager(db, lambda: "lite")
+            manager = CollectorManager(db, lambda: False)
             rows = [
                 MetricSample("qnap_host_cpu_usage_percent", {"cpu": "total", "source": "proc"}, 22.5),
                 MetricSample("qnap_host_memory_used_percent", {"platform": "qts", "mode": "qts"}, 41.25),

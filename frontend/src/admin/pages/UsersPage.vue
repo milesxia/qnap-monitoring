@@ -8,7 +8,7 @@ import { notify } from '../../lib/toast.js'
 import AdminDialog from '../components/AdminDialog.vue'
 
 const ROLES = ['viewer', 'operator', 'admin']
-const ROLE_HINTS = { viewer: '只能查看看板。', operator: '可以操作容器和远程节点，不能管理用户和设置。', admin: '可以管理用户、节点和全部设置。' }
+const ROLE_HINTS = { viewer: '只能查看，不能操作。', operator: '可以操作容器和远程节点，不能管理用户和设置。', admin: '可以管理用户、节点和全部设置。' }
 
 const { user: me, hasRole } = useSession()
 const isAdmin = computed(() => hasRole('admin'))
@@ -239,11 +239,11 @@ onMounted(loadUsers)
         <button type="button" role="tab" :aria-selected="tab === 'displays'" @click="showTab('displays')">展示链接</button>
       </div>
     </div>
-    <p v-if="!isAdmin" class="admin-hint">只有管理员可以管理用户。你自己的密码和登录设备可以在看板设置的“我的账号”里管理。</p>
+    <p v-if="!isAdmin" class="admin-hint">只有管理员可以管理用户。你自己的密码和登录设备可以在右上角头像菜单的“密码和登录设备”里管理。</p>
     <p v-if="listError" class="admin-error">{{ listError }}</p>
 
     <template v-if="isAdmin && tab === 'displays'">
-      <p class="admin-hint">展示链接用于墙上的平板或电视：只能在局域网内打开，以只读的查看者身份长期显示看板，不会因为会话过期而掉线。屏幕会显示所绑定账号可见的卡片。</p>
+      <p class="admin-hint">展示链接用于墙上的平板或电视：只能在局域网内打开，以只读的查看者身份长期显示首页，不会因为会话过期而掉线。屏幕会显示所绑定账号可见的卡片。</p>
       <p v-if="displays.error" class="admin-error">{{ displays.error }}</p>
       <div class="admin-table-wrap">
         <table class="admin-table">

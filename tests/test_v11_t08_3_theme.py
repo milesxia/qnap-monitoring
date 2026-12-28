@@ -34,11 +34,11 @@ class ThemeNormalizeTests(unittest.TestCase):
         self.assertEqual(set(theme), {"dashboard", "admin"})
         self.assertEqual(theme["dashboard"]["accent"], "#abcdef")
         self.assertEqual((theme["dashboard"]["blur"], theme["dashboard"]["opacity"]), (40, 30))
-        self.assertEqual(theme["dashboard"]["wallpaper"], {"kind": "stars", "asset": None, "palette": "aurora", "dim": 0, "blur": 12, "mobile": "animate",
+        self.assertEqual(theme["dashboard"]["wallpaper"], {"kind": "stars", "scene": "hills", "asset": None, "palette": "aurora", "dim": 0, "blur": 12, "mobile": "animate",
                                                          "url": None, "phone": "same", "phone_asset": None, "phone_url": None})
         self.assertEqual(theme["admin"]["accent"], None)
         self.assertIsNone(theme["admin"]["blur"])
-        self.assertEqual(theme["admin"]["wallpaper"]["kind"], "none", "an image wallpaper without a file is turned off")
+        self.assertEqual(theme["admin"]["wallpaper"]["kind"], "scene", "an image wallpaper without a file gives way to the landscape")
 
     def test_file_types_come_from_their_bytes(self):
         self.assertEqual(sniff(PNG), "image/png")
@@ -55,7 +55,7 @@ class WallpaperApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = Path(self.tmp.name) / "app.db"
-        self.db = AppDB(self.path, "lite", "admin", "initial-pass-123")
+        self.db = AppDB(self.path, "admin", "initial-pass-123")
         self.db.set_password(1, PASSWORDS["admin"], must_change=False)
         kid = self.db.create_user("kid", PASSWORDS["kid"], "viewer")
         self.db.set_password(kid["id"], PASSWORDS["kid"], must_change=False)
@@ -146,15 +146,15 @@ class WallpaperApiTests(unittest.TestCase):
             self.assertEqual((wrong.status_code, wrong.json()["code"]), (422, "wallpaper_not_found"))
 
         # Saving the other appearance settings keeps the theme.
-        self.assertEqual(self.kid.put("/api/auth/appearance", json={"preferences": {"skin": "light", "theme": {}}}).status_code, 200)
+        self.assertEqual(self.kid.put("/api/auth/appearance", json={"preferences": {"design": "keys", "theme": {}}}).status_code, 200)
         stored = self.kid.get("/api/auth/appearance").json()["preferences"]
-        self.assertEqual((stored["skin"], stored["theme"]["dashboard"]["accent"]), ("light", "#16a34a"))
+        self.assertEqual((stored["design"], stored["theme"]["dashboard"]["accent"]), ("keys", "#16a34a"))
 
-        # Deleting the wallpaper in use turns that wallpaper off.
+        # Deleting the wallpaper in use brings the landscape back.
         result = self.kid.delete(mine["url"]).json()
-        self.assertEqual(result["theme"]["dashboard"]["wallpaper"]["kind"], "none")
+        self.assertEqual(result["theme"]["dashboard"]["wallpaper"]["kind"], "scene")
         stored = self.kid.get("/api/auth/appearance").json()["preferences"]["theme"]
-        self.assertEqual((stored["dashboard"]["wallpaper"]["kind"], stored["dashboard"]["accent"]), ("none", "#16a34a"))
+        self.assertEqual((stored["dashboard"]["wallpaper"]["kind"], stored["dashboard"]["accent"]), ("scene", "#16a34a"))
 
     def test_display_screens_see_the_owner_wallpaper_but_cannot_change_anything(self):
         item = self.upload(self.kid, PNG).json()

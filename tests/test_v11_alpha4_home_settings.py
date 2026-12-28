@@ -46,7 +46,7 @@ class HomeSettingsTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.data = Path(self.tmp.name)
-        self.db = AppDB(self.data / "app.db", "lite", "admin", "initial-pass-123")
+        self.db = AppDB(self.data / "app.db", "admin", "initial-pass-123")
         self.db.set_password(1, "admin-pass-1234", must_change=False)
         viewer = self.db.create_user("kid", "viewer-pass-1234", "viewer")
         self.db.set_password(viewer["id"], "viewer-pass-1234", must_change=False)

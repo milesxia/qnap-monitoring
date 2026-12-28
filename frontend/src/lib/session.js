@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { ApiError, apiGet, apiPost } from './api.js'
+import { ApiError, apiGet, apiPost, onUnauthorized } from './api.js'
 
 const ROLE_LEVEL = { viewer: 1, operator: 2, admin: 3 }
 export const ROLE_NAMES = { viewer: '查看者', operator: '运维', admin: '管理员' }
@@ -26,10 +26,21 @@ async function load() {
   }
 }
 
-async function logout() {
-  try { await apiPost('/api/auth/logout') } catch { /* the session may already be gone */ }
+async function login(username, password) {
+  const data = await apiPost('/api/auth/login', { username, password })
+  user.value = data.user
+  status.value = 'ready'
+}
+
+function signedOut() {
   user.value = null
   status.value = 'signed-out'
+}
+onUnauthorized(signedOut)
+
+async function logout() {
+  try { await apiPost('/api/auth/logout') } catch { /* the session may already be gone */ }
+  signedOut()
 }
 
 function hasRole(minimum) {
@@ -37,5 +48,5 @@ function hasRole(minimum) {
 }
 
 export function useSession() {
-  return { user, status, error, load, logout, hasRole }
+  return { user, status, error, load, login, logout, signedOut, hasRole }
 }

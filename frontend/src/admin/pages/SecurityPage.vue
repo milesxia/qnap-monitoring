@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { auditName } from '../../lib/auditNames.js'
 import { ApiError, apiGet, apiPost, apiRequest } from '../../lib/api.js'
 import { formatBytes, formatDateTime } from '../../lib/format.js'
 import { useSession } from '../../lib/session.js'
@@ -9,16 +10,6 @@ import StepUpDialog from '../components/StepUpDialog.vue'
 const IMAGE = 'milesxia/qnap-monitoring'
 const DATA_DIR = '/share/Container/qnap-monitoring'
 
-const ACCOUNT_ACTIONS = {
-  login: '登录', login_failed: '登录失败', logout: '退出登录',
-  change_password: '修改密码', change_password_failed: '修改密码时输错原密码',
-  step_up: '再次验证密码', step_up_failed: '再次验证密码失败',
-  revoke_session: '退出一台设备', revoke_other_sessions: '退出其他所有设备', revoke_user_sessions: '管理员强制下线',
-  create_user: '新建用户', update_user: '修改用户', delete_user: '删除用户', reset_password: '重置密码',
-  display_link_create: '新建展示链接', display_link_revoke: '吊销展示链接', display_claim: '展示屏启用',
-  display_claim_failed: '展示链接无效', display_claim_rejected: '外网尝试使用展示链接',
-  backup_download: '下载备份', change_mode: '切换运行模式', update_settings: '修改系统设置', docker_task_cancel: '取消 Docker 任务',
-}
 const FILE_NAMES = {
   'app.db': '账号、设置与导航', 'integrations.db': '集成中心', 'security-center.db': '安全中心与审计',
   'metrics.db': '历史监控数据', 'notifications.key': '通知渠道密钥', 'integrations.key': '集成凭据密钥',
@@ -293,7 +284,7 @@ onMounted(() => {
               <tr v-for="item in account.items" :key="item.id">
                 <td>{{ formatDateTime(item.created_at) }}</td>
                 <td>{{ item.username || '—' }}</td>
-                <td><span class="tone-label" :data-tone="/_(failed|rejected)$/.test(item.action) ? 'warn' : 'ok'">{{ ACCOUNT_ACTIONS[item.action] || item.action }}</span></td>
+                <td><span class="tone-label" :title="item.action" :data-tone="/_(failed|rejected)$/.test(item.action) ? 'warn' : 'ok'">{{ auditName(item.action) }}</span></td>
                 <td class="hide-narrow">{{ describeAccount(item) }}</td>
               </tr>
               <tr v-if="account.loaded && !account.items.length && !account.error"><td colspan="4" class="admin-empty">没有记录。</td></tr>

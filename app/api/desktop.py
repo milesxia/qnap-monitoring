@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from app.api.navigation import _store as navigation_store, card_visible_to
 from app.auth.dependencies import current_user
 from app.config import settings
+from app.services import app_catalog
 from app.storage.layout_db import LayoutError, LayoutStore
 
 router = APIRouter(tags=["desktop"])
@@ -88,6 +89,7 @@ def desktop(request: Request, user=Depends(current_user)):
     from app.services import protected_containers
     if not protected_containers.is_admin(user):
         cards = protected_containers.filter_cards(cards, request.app.state.app_db, getattr(request.app.state, "docker_engine", None))
+    cards = [{**card, "look": app_catalog.look(card)} for card in cards]
     return {"groups": groups, "cards": cards, "live": _live(request, cards, user),
             "containers": _containers(request, cards), "nodes": _nodes(request, cards)}
 

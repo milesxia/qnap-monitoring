@@ -1,5 +1,8 @@
-// Shared fetch wrapper for new frontend code (admin shell and later phases).
-// App.vue keeps its own helper until the dashboard is migrated.
+// Shared fetch wrapper.
+
+let unauthorized = () => {}
+// The shell shows the sign-in page when any request finds the session gone.
+export function onUnauthorized(handler) { unauthorized = handler }
 
 export class ApiError extends Error {
   constructor(message, status, code, detail) {
@@ -33,6 +36,8 @@ export async function apiRequest(path, options = {}) {
   if (!response.ok) {
     const detail = data ? data.detail : undefined
     const code = detail && typeof detail === 'object' ? detail.code : undefined
+    // Other 401s (a remote node or router refusing its password) carry their own code.
+    if (response.status === 401 && path !== '/api/auth/login' && (!code || code === 'authentication_required')) unauthorized()
     throw new ApiError(detailMessage(detail, response.status), response.status, code, detail)
   }
   return data

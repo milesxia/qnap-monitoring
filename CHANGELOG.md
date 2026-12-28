@@ -1,5 +1,19 @@
 # Changelog / 版本记录
 
+## 11.0.0-alpha.8
+
+The interface is new. / 界面整个重做。
+
+- One tile per container, sorted by purpose. Automatic cards recognise about 200 common apps and give them their name, icon and group (media, files and photos, smart home, downloads, network, AI, tools, monitoring, databases); the others go to a group named after their Compose project. Cards made automatically by earlier versions and never edited are sorted once. The grouping can be changed to Compose projects or a single group. / 容器一个一格，按用途自动分组；认识约 200 种常见应用；旧的自动卡片没改过的会重新归类一次。
+- Home page in two parts, system data and websites with Docker projects, each scrolling on its own on computers, tablets and phones. The divider can be dragged (wide screens and phones remember their own size); system data can be left, right, on top or at the bottom. / 首页分两边，各自滑动，中间的线可以拖。
+- Six design languages, each light and dark and laid out for phones: Clear glass, Blocks, Big type, Dot matrix, Grid, Keys. They replace the twelve skins and twenty templates. Frames, curves and backgrounds move; stopped containers stay still. Motion has three levels, follows the system's reduced-motion setting and stops in background tabs. Clear glass has four moving landscapes besides your own wallpaper. / 六款设计语言替代原来的 12 套皮肤和 20 套模板，有动态，可调可关。
+- One set of places: Home, Monitor, Containers, Nodes, Settings. The admin area is part of Settings now, and each setting exists once; the account menu only holds personal things. Old addresses redirect. / 管理后台并进设置，每项设置只有一处；旧网址自动跳转。
+- Lite and Full are gone; "Save history" is a switch, on by default (also after an update), 30 days unless changed. `QNAP_DEFAULT_MODE` is ignored. / 取消 Lite 和 Full，改为“保存历史数据”开关，默认开。
+- Monitor page: live and 1 hour to 30 days in one place, with CSV export. The live curves are filled from the server when the page opens. / 监控页合并实时和历史。
+- The container list shows the same icons as the home page. Audit entries and the state of the update service are written in words. / 容器列表用同样的图标；审计和更新状态不再显示英文代号。
+- Fix: containers without a Compose working-directory label lost their project name. / 修复：部分容器读不到所属的 Compose 项目。
+- API: `PUT /api/system/mode` is replaced by `PUT /api/system/history`; new `GET /api/dashboard/recent`.
+
 ## 11.0.0-alpha.7
 
 The second iteration: a fresh evaluation of alpha.6 first (docs/EVALUATION.md, second round), then the fixes. / 第二轮迭代：先重新评估 alpha.6，再修改。

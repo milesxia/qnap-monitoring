@@ -101,7 +101,7 @@ class AuthFlowTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmp.name) / "app.db"
         app = FastAPI()
-        app.state.app_db = AppDB(self.db_path, "lite", "admin", INITIAL)
+        app.state.app_db = AppDB(self.db_path, "admin", INITIAL)
         app.state.login_guard = LoginGuard(account_limit=3, address_limit=50, window=600, base_lock=60)
         app.include_router(auth_api.router)
         app.include_router(users_api.router)
@@ -188,10 +188,7 @@ class ExposureHardeningTests(unittest.TestCase):
         self.assertIn('user.get("role") != "admin" or user.get("must_change_password")', source)
 
     def test_frontends_route_forced_password_changes(self):
-        app_vue = (ROOT / "frontend" / "src" / "App.vue").read_text(encoding="utf-8")
-        self.assertIn("if (user.value?.must_change_password) {\n    openSettings('account')", app_vue)
-        self.assertIn("path !== '/api/auth/login'", app_vue)
-        shell = (ROOT / "frontend" / "src" / "admin" / "AdminShell.vue").read_text(encoding="utf-8")
+        shell = (ROOT / "frontend" / "src" / "shell" / "AppShell.vue").read_text(encoding="utf-8")
         self.assertIn('v-else-if="user.must_change_password"', shell)
 
 

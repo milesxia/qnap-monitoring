@@ -23,7 +23,7 @@ PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mob
 class SessionApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.db = AppDB(Path(self.tmp.name) / "app.db", "lite", "admin", "initial-pass-123")
+        self.db = AppDB(Path(self.tmp.name) / "app.db", "admin", "initial-pass-123")
         self.db.set_password(1, ADMIN_PW, must_change=False)
         alice = self.db.create_user("alice", ALICE_PW, "viewer")
         self.db.set_password(alice["id"], ALICE_PW, must_change=False)
@@ -121,7 +121,7 @@ class MigrationTests(unittest.TestCase):
                     INSERT INTO users(username,password_hash,role,created_at,updated_at) VALUES('old','x','admin',1,1);
                     INSERT INTO sessions VALUES('aaa',1,1,9999999999,1),('bbb',1,1,9999999999,1);
                 """)
-            db = AppDB(path, "lite", "admin", "initial-pass-123")
+            db = AppDB(path, "admin", "initial-pass-123")
             ids = [item["session_id"] for item in db.list_sessions(1)]
             self.assertEqual(len(ids), 2)
             self.assertTrue(all(ids))
@@ -132,9 +132,7 @@ class MigrationTests(unittest.TestCase):
 class FrontendWiringTests(unittest.TestCase):
     def test_dashboard_account_section_lists_signed_in_devices(self):
         root = Path(__file__).resolve().parents[1] / "frontend" / "src"
-        app_vue = (root / "App.vue").read_text(encoding="utf-8")
-        self.assertIn("import MySessions from './components/MySessions.vue'", app_vue)
-        self.assertIn('<MySessions @signed-out="user = null" />', app_vue)
+        self.assertIn('<MySessions @signed-out="signedOut" />', (root / "settings" / "AccountPage.vue").read_text(encoding="utf-8"))
         users_page = (root / "admin" / "pages" / "UsersPage.vue").read_text(encoding="utf-8")
         self.assertIn("/sessions/revoke-all", users_page)
 

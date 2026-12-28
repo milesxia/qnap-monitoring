@@ -95,6 +95,6 @@ onBeforeUnmount(() => window.clearTimeout(resetTimer))
 .session-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--skin-border-soft); }
 .session-list li > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .session-list small { overflow-wrap: anywhere; }
-.session-current { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--skin-accent) 20%, transparent); font-size: 12px; font-weight: 500; }
+.session-current { margin-left: 8px; padding: 1px 8px; border-radius: min(var(--control-radius), 14px); background: color-mix(in srgb, var(--skin-accent) 20%, transparent); font-size: 12px; font-weight: 500; }
 .session-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 </style>

@@ -84,6 +84,11 @@ def _normalized_candidate(item: dict[str, Any]) -> dict[str, Any] | None:
             metadata["compose_project"] = stable_identity["project_name"]
         if stable_identity.get("service_name"):
             metadata["compose_service"] = stable_identity["service_name"]
+    # Grouping only needs the project's name, which containers carry even when
+    # the project folder that makes a stable identity is missing.
+    project = _clean(labels.get("com.docker.compose.project"), 64)
+    if project and not metadata.get("compose_project"):
+        metadata["compose_project"] = project
     fingerprint_source = {
         "name": name, "image": image, "state": state, "status": status,
         "title": title, "group_name": group_name, "icon_ref": icon_ref,

@@ -30,9 +30,8 @@ INITIAL_PASSWORD_NOTE = "initial-admin-password.txt"
 
 
 class AppDB:
-    def __init__(self, path: Path, default_mode: str, initial_user: str, initial_password: str):
+    def __init__(self, path: Path, initial_user: str, initial_password: str):
         self.path = path
-        self.default_mode = default_mode if default_mode in {"lite", "full"} else "lite"
         self.initial_user = initial_user
         self.initial_password = initial_password
         # Set when the first administrator received a generated password.
@@ -157,10 +156,6 @@ class AppDB:
                 )
                 if self.generated_password:
                     self._write_initial_password_note(password)
-            conn.execute(
-                "INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES('mode',?,?)",
-                (self.default_mode, now),
-            )
             conn.commit()
 
     def cleanup_sessions(self) -> None:

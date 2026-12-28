@@ -139,8 +139,11 @@ def list_engine_containers(
     limit: int = Query(default=100, ge=1, le=200),
     user=Depends(current_user),
 ):
-    from app.services import protected_containers
-    return protected_containers.filter_listing(_docker_engine_call(request, "list_containers", limit), request.app.state.app_db, user)
+    from app.services import app_catalog, protected_containers
+    listing = protected_containers.filter_listing(_docker_engine_call(request, "list_containers", limit), request.app.state.app_db, user)
+    if isinstance(listing, dict) and isinstance(listing.get("items"), list):
+        listing = {**listing, "items": [{**item, "look": app_catalog.container_look(item)} for item in listing["items"]]}
+    return listing
 
 
 @router.get("/images")

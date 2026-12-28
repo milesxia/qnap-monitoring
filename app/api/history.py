@@ -5,6 +5,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.auth.dependencies import current_user
+from app.services import history_policy
 
 router = APIRouter(prefix="/api/history", tags=["history"])
 
@@ -109,7 +110,7 @@ def standard_history(
         "metric_name": metric_name,
         "unit": unit,
         "range": range,
-        "recording": request.app.state.app_db.get_setting("mode", "lite") == "full",
+        "recording": history_policy.enabled(request.app.state.app_db),
         "points": points,
     }
 
@@ -229,7 +230,7 @@ def dashboard_history(
 
     return {
         "range": range,
-        "recording": request.app.state.app_db.get_setting("mode", "lite") == "full",
+        "recording": history_policy.enabled(request.app.state.app_db),
         "groups": {
             "cpu_memory": cpu_memory,
             "network": network,

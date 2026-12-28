@@ -96,8 +96,8 @@ onMounted(load)
 </template>
 
 <style scoped>
-.address-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; align-items: end; margin: 10px 0; }
+.address-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; align-items: end; margin: 14px 0; }
 .address-form .wide { grid-column: span 2; }
-h3 { margin: 14px 0 0; font-size: 14px; }
+h3 { margin: 18px 0 0; }
 @media (max-width: 560px) { .address-form .wide { grid-column: auto; } }
 </style>

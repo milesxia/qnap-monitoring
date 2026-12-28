@@ -4,6 +4,8 @@ import { uiLocale } from '../i18n/index.js'
 import { RouterLink } from 'vue-router'
 import { apiGet } from '../lib/api.js'
 import { useSession } from '../lib/session.js'
+import { AUTOMATION_STATES, automationError } from '../lib/auditNames.js'
+import { PATHS } from '../shell/nav.js'
 import { OVERVIEW_GROUPS, moduleByKey } from './modules.js'
 
 const REFRESH_MS = 30000
@@ -101,11 +103,11 @@ const builders = {
     if (!health.ok) return unavailable(health)
     const h = health.data || {}
     const facts = [
-      ['更新管理', h.state === 'read_only' ? '只读模式' : (h.state || '—')],
+      ['更新管理', AUTOMATION_STATES[h.state] || '—'],
       ['自动更新', h.automatic_updates_default ? '默认开启' : '默认关闭'],
       ['定时任务', schedules.ok ? (schedules.data?.schedules || []).length : '—'],
     ]
-    if (h.last_error) return { tone: 'warn', label: '需要注意', facts, note: `最近一次检查出错：${String(h.last_error)}` }
+    if (h.last_error) return { tone: 'warn', label: '需要注意', facts, note: automationError(h.last_error) }
     return h.running ? { tone: 'ok', label: '运行中', facts } : { tone: 'warn', label: '未运行', facts }
   },
   notifications([result]) {
@@ -218,7 +220,7 @@ onBeforeUnmount(() => {
       <ul class="ledger">
         <li v-for="key in group.items" :key="key" class="ledger-row" :data-tone="rows[key]?.tone || 'pending'">
           <span class="ledger-state"><i class="dot" aria-hidden="true"></i>{{ rows[key]?.label || '读取中' }}</span>
-          <RouterLink class="ledger-name" :to="`/admin/${moduleByKey[key].path}`">{{ moduleByKey[key].title }}</RouterLink>
+          <RouterLink class="ledger-name" :to="PATHS[key]">{{ moduleByKey[key].title }}</RouterLink>
           <dl v-if="rows[key]?.facts?.length" class="ledger-facts">
             <div v-for="[name, value] in rows[key].facts" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
           </dl>

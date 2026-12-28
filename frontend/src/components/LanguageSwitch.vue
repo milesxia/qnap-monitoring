@@ -16,8 +16,8 @@ function choose(next) {
 </template>
 
 <style>
-.lang-switch { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--skin-border); border-radius: 10px; }
-.lang-switch button { min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--skin-muted); font-size: 13px; cursor: pointer; }
+.lang-switch { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--skin-border); border-radius: min(var(--control-radius), 10px); }
+.lang-switch button { min-height: 28px; padding: 0 10px; border: 0; border-radius: min(var(--control-radius), 7px); background: transparent; color: var(--skin-muted); font-size: 13px; cursor: pointer; }
 .lang-switch button[aria-pressed="true"] { background: var(--skin-nav-active); color: var(--skin-text); font-weight: 600; }
 .login-card .lang-switch { justify-self: center; margin-top: 4px; }
 @media (max-width: 760px) { .lang-switch button { min-height: 40px; } }

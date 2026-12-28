@@ -17,7 +17,10 @@ REQUIRED = [
     "app/storage/app_db.py",
     "app/storage/metrics_db.py",
     "frontend/package.json",
-    "frontend/src/App.vue",
+    "frontend/src/main.js",
+    "frontend/src/router.js",
+    "frontend/src/shell/AppShell.vue",
+    "frontend/src/design/tokens.css",
     "config/supervisord.conf",
     "exporters/qnap-exporter/telegraf.conf",
     "exporters/qnap-host-exporter/telegraf.conf",
@@ -156,12 +159,10 @@ dashboard_api = ROOT / "app/api/dashboard.py"
 if dashboard_api.exists() and '@router.post("/refresh")' not in dashboard_api.read_text(encoding="utf-8"):
     errors.append("Alpha.3 manual core refresh API is missing")
 
-frontend_app = ROOT / "frontend/src/App.vue"
-if frontend_app.exists():
-    frontend_text = frontend_app.read_text(encoding="utf-8")
-    for required in ("manualRefreshCore", "/api/dashboard/refresh", "刷新实时数据"):
-        if required not in frontend_text:
-            errors.append(f"Alpha.3 frontend linked refresh feature missing: {required}")
+# One interface: the page of earlier versions and its styles must not come back.
+for rel in ("App.vue", "Root.vue", "style.css", "dashboardTemplates.js", "admin/AdminShell.vue"):
+    if (ROOT / "frontend/src" / rel).exists():
+        errors.append(f"replaced in 11.0.0-alpha.8, must be removed: frontend/src/{rel}")
 
 if not compileall.compile_dir(ROOT / "app", quiet=1):
     errors.append("Python compile check failed under app/")

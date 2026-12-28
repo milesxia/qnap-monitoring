@@ -7,12 +7,14 @@ from pydantic import BaseModel, Field
 
 from app.auth.dependencies import current_user, require_role
 from app.config import settings
+from app.services import history_policy
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
 
-class ModeBody(BaseModel):
-    mode: str = Field(pattern="^(lite|full)$")
+class HistoryBody(BaseModel):
+    recording: bool | None = None
+    retention_days: int | None = Field(default=None, ge=history_policy.MIN_DAYS, le=history_policy.MAX_DAYS)
 
 
 class SettingsBody(BaseModel):
@@ -21,14 +23,13 @@ class SettingsBody(BaseModel):
 
 @router.get("/status")
 def status(request: Request, user=Depends(current_user)):
-    mode = request.app.state.app_db.get_setting("mode", "lite")
+    db = request.app.state.app_db
     return {
         "version": settings.version,
-        "mode": mode,
-        "recording": mode == "full",
-        "device_name": request.app.state.app_db.get_setting("device_name", settings.hostname),
+        "recording": history_policy.enabled(db),
+        "device_name": db.get_setting("device_name", settings.hostname),
         "metrics_db": request.app.state.metrics_db.stats(),
-        "retention_days": settings.retention_days,
+        "retention_days": history_policy.retention_days(db),
         "raw_retention_hours": settings.raw_retention_hours,
         "legacy_data": {
             "grafana_exists": (settings.data_dir / "grafana").exists(),
@@ -38,14 +39,13 @@ def status(request: Request, user=Depends(current_user)):
     }
 
 
-@router.put("/mode")
-def change_mode(body: ModeBody, request: Request, user=Depends(require_role("operator"))):
-    previous = request.app.state.app_db.get_setting("mode", "lite")
-    request.app.state.app_db.set_setting("mode", body.mode)
-    if body.mode == "full":
-        request.app.state.metrics_db.ensure_initialized()
-    request.app.state.app_db.audit(user, "change_mode", {"from": previous, "to": body.mode})
-    return {"mode": body.mode, "recording": body.mode == "full"}
+@router.put("/history")
+def change_history(body: HistoryBody, request: Request, user=Depends(require_role("operator"))):
+    """Turn history on or off and choose how long it is kept."""
+    state = request.app.state
+    result = history_policy.save(state.app_db, state.metrics_db, on=body.recording, days=body.retention_days)
+    state.app_db.audit(user, "change_history", result)
+    return result
 
 
 @router.put("/settings")

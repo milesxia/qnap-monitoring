@@ -23,7 +23,7 @@ RECENT = NOW - 10 * DAY
 
 def _app_db(tmp_path: Path) -> Path:
     path = tmp_path / "app.db"
-    AppDB(path, "lite", "qnap", "pass-12345678")
+    AppDB(path, "qnap", "pass-12345678")
     NotificationStore(path)
     AutomationScheduleStore(path).initialize()
     NavigationIdentityStore(path).initialize()

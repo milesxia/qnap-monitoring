@@ -114,9 +114,9 @@ function credentialNote(node) {
 
 const chartTimes = computed(() => monitor.points.map((point) => point.at))
 const percentOf = (used, total) => monitor.points.map((point) => (point[used] !== null && point[total] ? Math.round((point[used] / point[total]) * 1000) / 10 : null))
-const cpuSeries = computed(() => [{ name: 'CPU', color: '#3b82f6', values: monitor.points.map((point) => point.cpu) }])
-const memorySeries = computed(() => [{ name: '内存', color: '#a855f7', values: percentOf('mem_used', 'mem_total') }, { name: '硬盘', color: '#f59e0b', values: percentOf('disk_used', 'disk_total') }])
-const networkSeries = computed(() => [{ name: '下载', color: '#22c55e', values: monitor.points.map((point) => point.rx_rate) }, { name: '上传', color: '#0ea5e9', values: monitor.points.map((point) => point.tx_rate) }])
+const cpuSeries = computed(() => [{ name: 'CPU', color: 'var(--line)', values: monitor.points.map((point) => point.cpu) }])
+const memorySeries = computed(() => [{ name: '内存', color: 'var(--line)', values: percentOf('mem_used', 'mem_total') }, { name: '硬盘', color: 'var(--line-2)', values: percentOf('disk_used', 'disk_total') }])
+const networkSeries = computed(() => [{ name: '下载', color: 'var(--line)', values: monitor.points.map((point) => point.rx_rate) }, { name: '上传', color: 'var(--line-2)', values: monitor.points.map((point) => point.tx_rate) }])
 const percentText = (value) => `${Math.round(value)}%`
 const rateText = (value) => `${formatBytes(value)}/s`
 

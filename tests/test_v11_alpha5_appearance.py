@@ -28,17 +28,15 @@ class ThemeFieldTests(unittest.TestCase):
         self.assertEqual(dashboard["wallpaper"]["kind"], "url")
         self.assertEqual((dashboard["wallpaper"]["phone"], dashboard["wallpaper"]["phone_asset"]), ("image", ASSET))
         self.assertEqual((admin["card_radius"], admin["icon_shape"]), (None, "rounded"))
-        self.assertEqual(admin["wallpaper"]["kind"], "none", "an address wallpaper without a usable address is off")
+        self.assertEqual(admin["wallpaper"]["kind"], "scene", "without a usable address the landscape is shown")
         self.assertEqual(admin["wallpaper"]["phone"], "same")
         self.assertIn(("dashboard", "image", ASSET), referenced_assets(theme))
         self.assertTrue(drop_asset(theme, ASSET))
         self.assertEqual((theme["dashboard"]["wallpaper"]["phone"], theme["dashboard"]["wallpaper"]["phone_asset"]), ("same", None))
 
-    def test_open_mode_and_dark_skin_preferences(self):
-        prefs = normalize_appearance_preferences({"openMode": "viewer", "darkSkin": "glass"})
-        self.assertEqual((prefs["openMode"], prefs["darkSkin"]), ("viewer", "glass"))
-        prefs = normalize_appearance_preferences({"openMode": "popup", "darkSkin": "light"})
-        self.assertEqual((prefs["openMode"], prefs["darkSkin"]), ("tab", "classic"))
+    def test_open_mode_preference(self):
+        self.assertEqual(normalize_appearance_preferences({"openMode": "viewer"})["openMode"], "viewer")
+        self.assertEqual(normalize_appearance_preferences({"openMode": "popup"})["openMode"], "tab")
 
 
 class PhoneWallpaperApiTests(unittest.TestCase):

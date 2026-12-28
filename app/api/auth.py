@@ -27,54 +27,38 @@ class AppearancePreferencesBody(BaseModel):
     preferences: dict[str, Any] = Field(default_factory=dict)
 
 
-_ALLOWED_SKINS = {"classic", "tech", "light", "glass", "wallboard"}
-_ALLOWED_DENSITIES = {"compact", "standard", "spacious"}
-_ALLOWED_LAYOUTS = {"auto", "wide", "focus"}
-_ALLOWED_OVERVIEW_MODES = {"number", "ring", "gauge", "bar", "led", "lcd"}
-_ALLOWED_CHART_MODES = {"line", "area", "smooth", "bar", "step"}
-# Share of the home page given to live monitoring; the service cards take the rest.
-_ALLOWED_HOME_SPLITS = {"40", "50", "60"}
-
-
-def _clean_mode_map(raw: Any, allowed: set[str], max_items: int = 32) -> dict[str, str]:
-    if not isinstance(raw, dict):
-        return {}
-    cleaned: dict[str, str] = {}
-    for key, value in list(raw.items())[:max_items]:
-        if isinstance(key, str) and isinstance(value, str) and value in allowed:
-            cleaned[key[:64]] = value
-    return cleaned
+# The six design languages, and how each one is shown.
+DESIGNS = ("glass", "blocks", "type", "dots", "grid", "keys")
+DEFAULT_APPEARANCE: dict[str, Any] = {
+    "design": "glass", "scheme": "auto", "motion": "full", "tileSize": "m",
+    # Share of the home page given to the system data, side by side or stacked,
+    # and whether the two sides trade places.
+    # "phoneSplit" is the upper part's share on phones, which are always stacked.
+    "homeSplit": 34, "phoneSplit": 40, "homeDirection": "row", "homeSwap": False,
+    # How cards open: new tab, same tab, a small window, or the built-in viewer.
+    "openMode": "tab",
+}
+_CHOICES = {
+    "design": set(DESIGNS), "scheme": {"auto", "light", "dark"}, "motion": {"off", "soft", "full"},
+    "tileSize": {"s", "m", "l"}, "homeDirection": {"row", "column"}, "openMode": {"tab", "same", "window", "viewer"},
+}
+SPLIT_MIN, SPLIT_MAX = 22, 70
 
 
 def normalize_appearance_preferences(raw: dict[str, Any]) -> dict[str, Any]:
-    skin = raw.get("skin") if raw.get("skin") in _ALLOWED_SKINS else "classic"
-    density = raw.get("density") if raw.get("density") in _ALLOWED_DENSITIES else "standard"
-    layout = raw.get("layout") if raw.get("layout") in _ALLOWED_LAYOUTS else "auto"
-    dashboard_template = raw.get("dashboardTemplate")
-    if not isinstance(dashboard_template, str) or not dashboard_template.strip():
-        dashboard_template = "p03-classic-panel"
-    custom_templates = raw.get("customTemplates")
-    if not isinstance(custom_templates, list):
-        custom_templates = []
-    custom_templates = [item for item in custom_templates[:24] if isinstance(item, dict)]
-    return {
-        "skin": skin,
-        "density": density,
-        "layout": layout,
-        "homeSplit": raw.get("homeSplit") if raw.get("homeSplit") in _ALLOWED_HOME_SPLITS else "50",
-        # Home layout: monitoring and cards side by side ("row") or stacked ("column"),
-        # and whether the two sides trade places.
-        "homeDirection": raw.get("homeDirection") if raw.get("homeDirection") in {"row", "column"} else "row",
-        "homeSwap": raw.get("homeSwap") is True,
-        # How cards open: new tab, same tab, a small window, or the built-in viewer.
-        "openMode": raw.get("openMode") if raw.get("openMode") in {"tab", "same", "window", "viewer"} else "tab",
-        # The dark skin the light/dark switch returns to.
-        "darkSkin": raw.get("darkSkin") if raw.get("darkSkin") in _ALLOWED_SKINS - {"light"} else "classic",
-        "dashboardTemplate": dashboard_template[:96],
-        "widgetOverrides": _clean_mode_map(raw.get("widgetOverrides"), _ALLOWED_OVERVIEW_MODES),
-        "chartOverrides": _clean_mode_map(raw.get("chartOverrides"), _ALLOWED_CHART_MODES),
-        "customTemplates": custom_templates,
-    }
+    raw = raw if isinstance(raw, dict) else {}
+    cleaned = dict(DEFAULT_APPEARANCE)
+    for key, allowed in _CHOICES.items():
+        if raw.get(key) in allowed:
+            cleaned[key] = raw[key]
+    cleaned["homeSwap"] = raw.get("homeSwap") is True
+    # Preferences saved before 11.0.0-alpha.8 have no design; their 40/50/60 split was for the old page.
+    if raw.get("design") in _CHOICES["design"]:
+        for key in ("homeSplit", "phoneSplit"):
+            share = raw.get(key)
+            if isinstance(share, (int, float)) and not isinstance(share, bool) and share == share:
+                cleaned[key] = round(max(SPLIT_MIN, min(SPLIT_MAX, share)))
+    return cleaned
 
 
 def public_user(user: dict) -> dict:
@@ -159,7 +143,7 @@ def update_appearance_preferences(body: AppearancePreferencesBody, request: Requ
     request.app.state.app_db.audit(
         user,
         "update_appearance",
-        {"skin": cleaned["skin"], "density": cleaned["density"], "layout": cleaned["layout"], "dashboardTemplate": cleaned["dashboardTemplate"]},
+        {"design": cleaned["design"], "scheme": cleaned["scheme"], "motion": cleaned["motion"]},
     )
     return result
 

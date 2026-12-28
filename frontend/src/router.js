@@ -1,50 +1,62 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import DashboardApp from './App.vue'
-import { ADMIN_MODULES } from './admin/modules.js'
+import AppShell from './shell/AppShell.vue'
+import HomePage from './home/HomePage.vue'
+import { CONTAINER_PAGES, OLD_ADDRESSES, SETTINGS } from './shell/nav.js'
 
-// The admin shell is split into its own chunks so the dashboard bundle
-// does not grow.
-const AdminShell = () => import('./admin/AdminShell.vue')
-const AdminOverview = () => import('./admin/AdminOverview.vue')
-const AdminModulePending = () => import('./admin/AdminModulePending.vue')
-const MODULE_PAGES = {
+// Only the home page is in the first download; everything else loads when opened.
+const PAGES = {
   docker: () => import('./admin/pages/DockerPage.vue'),
-  nodes: () => import('./admin/pages/NodesPage.vue'),
-  users: () => import('./admin/pages/UsersPage.vue'),
-  notifications: () => import('./admin/pages/NotificationsPage.vue'),
-  system: () => import('./admin/pages/SystemPage.vue'),
-  security: () => import('./admin/pages/SecurityPage.vue'),
   compose: () => import('./admin/pages/ComposePage.vue'),
+  automation: () => import('./admin/pages/AutomationPage.vue'),
   navigation: () => import('./admin/pages/NavigationPage.vue'),
   integrations: () => import('./admin/pages/IntegrationsPage.vue'),
-  automation: () => import('./admin/pages/AutomationPage.vue'),
+  notifications: () => import('./admin/pages/NotificationsPage.vue'),
+  users: () => import('./admin/pages/UsersPage.vue'),
+  security: () => import('./admin/pages/SecurityPage.vue'),
   mounts: () => import('./admin/pages/MountsPage.vue'),
   logs: () => import('./admin/pages/LogsPage.vue'),
-  homesettings: () => import('./admin/pages/HomeSettingsPage.vue'),
+  system: () => import('./settings/SystemPage.vue'),
+  status: () => import('./admin/AdminOverview.vue'),
+  history: () => import('./settings/HistoryPage.vue'),
+  appearance: () => import('./settings/AppearancePage.vue'),
+  homeOptions: () => import('./settings/HomeOptionsPage.vue'),
+  autoCards: () => import('./settings/AutoCardsPage.vue'),
 }
 
+// Older pages are one long sheet; the others bring their own panels.
+const SHEETS = new Set(['automation', 'navigation', 'integrations', 'notifications', 'users', 'security', 'mounts', 'logs', 'status'])
+const child = (item) => ({
+  path: item.path,
+  component: PAGES[item.page],
+  props: item.props ? { ...item.props } : false,
+  meta: { title: item.title, role: item.role, sheet: SHEETS.has(item.page) },
+})
+
 export const routes = [
-  { path: '/', name: 'dashboard', component: DashboardApp },
   {
-    path: '/admin',
-    component: AdminShell,
+    path: '/',
+    component: AppShell,
     children: [
-      { path: '', name: 'admin-overview', component: AdminOverview, meta: { title: '概览' } },
-      ...ADMIN_MODULES.map((module) => ({
-        path: module.path,
-        name: `admin-${module.key}`,
-        component: MODULE_PAGES[module.page || module.key] || AdminModulePending,
-        props: module.section ? { section: module.section } : false,
-        meta: { title: module.title, moduleKey: module.key },
-      })),
+      { path: '', name: 'home', component: HomePage, meta: { title: '首页', home: true }, beforeEnter: (to) => {
+        // App shortcuts of earlier versions opened /?page=history.
+        if (to.query.page === 'history') return { path: '/monitor', query: { range: '24h' } }
+        if (to.query.open === 'settings') return '/settings'
+        return true
+      } },
+      { path: 'monitor', component: () => import('./monitor/MonitorPage.vue'), meta: { title: '监控' } },
+      { path: 'containers', component: () => import('./shell/ContainersLayout.vue'), meta: { role: 'operator' }, children: CONTAINER_PAGES.map(child) },
+      { path: 'nodes', component: () => import('./shell/NodesLayout.vue'), meta: { title: '节点', role: 'operator' } },
+      { path: 'settings', component: () => import('./shell/SettingsLayout.vue'), redirect: '/settings/appearance', children: SETTINGS.flatMap((section) => section.pages).map(child) },
+      { path: 'account', component: () => import('./settings/AccountPage.vue'), meta: { title: '我的账号' } },
     ],
   },
-  { path: '/display/:token', name: 'display-claim', component: () => import('./DisplayClaim.vue') },
+  { path: '/display/:token', component: () => import('./DisplayClaim.vue') },
+  ...Object.entries(OLD_ADDRESSES).map(([path, redirect]) => ({ path, redirect: (to) => ({ path: redirect, query: to.query }) })),
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
 export default createRouter({
   history: createWebHistory(),
   routes,
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior: (to, from, saved) => saved || { top: 0 },
 })

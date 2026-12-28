@@ -98,12 +98,12 @@ class ExporterMergeTests(unittest.TestCase):
 
 class ChartLoadingTests(unittest.TestCase):
     def test_charts_are_a_separate_trimmed_import(self):
-        app = (ROOT / "frontend/src/App.vue").read_text(encoding="utf-8")
-        self.assertNotIn("from 'echarts'", app)
-        self.assertIn("import('./lib/echarts.js')", app)
+        chart = (ROOT / "frontend/src/components/LineChart.vue").read_text(encoding="utf-8")
+        self.assertNotIn("from 'echarts'", chart)
+        self.assertIn("import('../lib/echarts.js')", chart)
         trimmed = (ROOT / "frontend/src/lib/echarts.js").read_text(encoding="utf-8")
         self.assertIn("from 'echarts/core'", trimmed)
-        for part in ("LineChart", "BarChart", "GridComponent", "LegendComponent", "TooltipComponent", "CanvasRenderer"):
+        for part in ("LineChart", "GridComponent", "LegendComponent", "TooltipComponent", "CanvasRenderer"):
             self.assertIn(part, trimmed)
 
 

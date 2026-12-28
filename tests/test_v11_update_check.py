@@ -29,7 +29,7 @@ class VersionTests(unittest.TestCase):
             self.assertIsNone(parse_version(junk))
 
     def test_newest_respects_the_release_channel(self):
-        tags = ["latest", "10.0.0-alpha.2", "11.0.0-alpha.1", "11.0.0-alpha.7", "11.0.0-beta.1", "garbage"]
+        tags = ["latest", "10.0.0-alpha.2", "11.0.0-alpha.1", "11.0.0-alpha.8", "11.0.0-beta.1", "garbage"]
         self.assertEqual(newest(tags, "11.0.0-alpha.1"), "11.0.0-beta.1")
         self.assertIsNone(newest(["11.0.0-alpha.1", "latest"], "11.0.0-alpha.1"))
         self.assertIsNone(newest(["11.1.0-alpha.1"], "11.0.0"), "stable installs ignore pre-releases")
@@ -69,7 +69,7 @@ class CheckerTests(unittest.TestCase):
 class EndpointTests(unittest.TestCase):
     def test_only_administrators_can_ask(self):
         with tempfile.TemporaryDirectory() as folder:
-            db = AppDB(Path(folder) / "app.db", "lite", "admin", "admin-pass-1234")
+            db = AppDB(Path(folder) / "app.db", "admin", "admin-pass-1234")
             db.set_password(1, "admin-pass-1234", must_change=False)
             viewer = db.create_user("kid", "kid-pass-12345", "viewer")
             db.set_password(viewer["id"], "kid-pass-12345", must_change=False)

@@ -23,7 +23,7 @@ class StepUpTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmp.name) / "app.db"
-        self.db = AppDB(self.db_path, "lite", "admin", "initial-pass-123")
+        self.db = AppDB(self.db_path, "admin", "initial-pass-123")
         self.db.set_password(1, ADMIN_PW, must_change=False)
         app = FastAPI()
         app.state.app_db = self.db

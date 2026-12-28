@@ -56,7 +56,7 @@ class AutomaticProxyTrustTests(unittest.TestCase):
 class DisplayLinkTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.db = AppDB(Path(self.tmp.name) / "app.db", "lite", "admin", "initial-pass-123")
+        self.db = AppDB(Path(self.tmp.name) / "app.db", "admin", "initial-pass-123")
         self.db.set_password(1, ADMIN_PW, must_change=False)
         app = FastAPI()
         app.state.app_db = self.db
@@ -172,9 +172,8 @@ class FrontendWiringTests(unittest.TestCase):
         claim = (root / "DisplayClaim.vue").read_text(encoding="utf-8")
         self.assertIn("replaceState", claim)
         self.assertLess(claim.index("replaceState"), claim.index("/api/display/claim"))
-        app_vue = (root / "App.vue").read_text(encoding="utf-8")
-        # Wall screens get no Settings buttons (header and phone bar) and no light/dark switch.
-        self.assertEqual(app_vue.count('v-if="!user?.display"'), 3)
+        # Wall screens get no top bar, so no settings and no account menu.
+        self.assertIn('<header v-if="!isDisplay" class="topnav">', (root / "shell" / "AppShell.vue").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

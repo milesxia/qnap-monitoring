@@ -624,7 +624,7 @@ onBeforeUnmount(() => {
           <template v-if="current.files_reachable === false">
             <p class="admin-hint">Docker 记录这个项目在上面的目录里，但这个目录没有挂载进面板，所以无法读取和编辑它的文件。在面板的 docker-compose.yml 的 volumes 下加上这一行，再重新部署面板：</p>
             <div class="wb-hint-line">{{ current.mount_hint }}</div>
-            <p class="admin-hint">“管理后台 → 挂载检查”里能看到所有项目的检查结果。</p>
+            <p class="admin-hint">“设置 → 容器与更新 → 挂载检查”里能看到所有项目的检查结果。</p>
           </template>
         </div>
       </template>

@@ -3,7 +3,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PCIE = (ROOT / "exporters/qnap-pcie-exporter/qnap-pcie-collect.sh").read_text(encoding="utf-8")
-APP = (ROOT / "frontend/src/App.vue").read_text(encoding="utf-8")
 DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 TELEGRAF = (ROOT / "exporters/qnap-pcie-exporter/telegraf.conf").read_text(encoding="utf-8")
 
@@ -53,19 +52,9 @@ class Alpha8NvidiaTelemetryTests(unittest.TestCase):
     def test_pcie_interval_stays_30_seconds(self):
         self.assertIn('interval = "30s"', TELEGRAF)
 
-    def test_single_pcie_point_is_visible(self):
-        self.assertIn('ALPHA8_PCIE_SINGLE_POINT_FIX', APP)
-        self.assertIn('showSinglePoint && item.data.length === 1', APP)
-        self.assertIn('function pcieLineOption(', APP)
-        self.assertIn('showSinglePoint: true', APP)
-
-    def test_cpu_network_charts_do_not_enable_single_point_mode(self):
-        self.assertIn("styledLineOption('cpuMemory'", APP)
-        self.assertIn("styledLineOption('network'", APP)
-
     def test_version_is_not_promoted_to_rc(self):
         package_json = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
-        self.assertIn('11.0.0-alpha.7', package_json)
+        self.assertIn('11.0.0-alpha.8', package_json)
         self.assertNotIn('10.0.0-rc.', package_json)
 
 

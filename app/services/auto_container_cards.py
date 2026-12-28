@@ -1,12 +1,15 @@
 """Automatic container cards (like Docker-Panel's auto discovery).
 
 Every scan looks at the containers of this NAS and of every remote node and
-gives each container that publishes a TCP port a navigation card, in a default
-group per node. Rules the user asked for:
+gives each container that publishes a TCP port a navigation card. Containers of
+this NAS are sorted into groups by purpose (影音, 下载, 网络, ...), with the app's
+own icon and name; one the catalog does not know goes to its Compose project's
+group. Remote nodes keep one group each. Rules the user asked for:
 
 * on by default; only containers with a published port (or a web label);
 * the panel's own container is skipped;
-* a card the user edited, hid or moved is never changed by a scan;
+* a card the user edited, hid or moved is never changed by a scan (each card
+  remembers what the scan gave it, so a later re-sort leaves changed parts alone);
 * a card the user deleted never comes back (its container is remembered);
 * a card whose container disappears is marked "removed", not deleted, and is
   unmarked when the container returns;
@@ -35,11 +38,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from app.services import app_catalog
 from app.storage.navigation_db import NavigationError
 
 LOG = logging.getLogger("qnap.docker.autocards")
 SETTING_KEY = "auto_container_cards"
-DEFAULTS = {"enabled": True, "scan_interval_seconds": 300, "group_name": "容器", "remote_nodes": True}
+DEFAULTS = {"enabled": True, "scan_interval_seconds": 300, "group_mode": "purpose", "group_name": "容器", "remote_nodes": True}
+GROUP_MODES = ("purpose", "project", "single")
+GROUPS_KEY = "auto_container_groups"
+PROJECT_ORDER = 150
 WEB_PORTS = (80, 443, 8080, 8443, 3000, 5000, 8000, 8096, 8920, 9000, 32400, 8123, 8888, 9091, 8081, 8090, 3001)
 HTTPS_PORTS = {443, 8443, 8920, 5001}
 _PORT_RE = re.compile(r"(?:(?P<ip>[0-9a-fA-F.:\[\]]+):)?(?P<public>\d{1,5})->(?P<private>\d{1,5})/(?P<proto>tcp|udp)")
@@ -139,6 +146,7 @@ class AutoContainerCards:
             value.update({key: raw[key] for key in DEFAULTS if key in raw})
         value["scan_interval_seconds"] = max(60, min(int(value["scan_interval_seconds"]), 3600))
         value["group_name"] = str(value["group_name"] or DEFAULTS["group_name"]).strip()[:64] or DEFAULTS["group_name"]
+        value["group_mode"] = value["group_mode"] if value["group_mode"] in GROUP_MODES else DEFAULTS["group_mode"]
         value["enabled"] = bool(value["enabled"])
         value["remote_nodes"] = bool(value["remote_nodes"])
         return value
@@ -168,7 +176,7 @@ class AutoContainerCards:
         except ValueError:
             return "", ""
 
-    def _group_id(self, name: str, cache: dict[str, str]) -> str | None:
+    def _group_id(self, name: str, cache: dict[str, str], order: int = 0) -> str | None:
         key = name.casefold()
         if key in cache:
             return cache[key]
@@ -177,11 +185,90 @@ class AutoContainerCards:
                 cache[key] = group["group_id"]
                 return group["group_id"]
         try:
-            created = self.navigation.create_group(name, 0, True)
+            created = self.navigation.create_group(name, order, True)
         except NavigationError:
             return None
+        self._remember_group(created["group_id"])
         cache[key] = created["group_id"]
         return created["group_id"]
+
+    def _own_groups(self) -> list[str]:
+        """Groups a scan created; only these are removed again once empty."""
+        try:
+            value = json.loads(self.app_db.get_setting(GROUPS_KEY, "") or "[]")
+        except ValueError:
+            value = []
+        return [str(item) for item in value] if isinstance(value, list) else []
+
+    def _remember_group(self, group_id: str) -> None:
+        own = self._own_groups()
+        if group_id not in own:
+            self.app_db.set_setting(GROUPS_KEY, json.dumps([*own, group_id]))
+
+    def _placement(self, name: str, image: str, project: str, settings: dict[str, Any], groups: dict[str, str],
+                   taken_titles: set[str]) -> dict[str, Any]:
+        """Group, title and icon for a container of this NAS."""
+        known = app_catalog.match(name, image)
+        mode = settings["group_mode"]
+        if mode == "single":
+            group, order = settings["group_name"], 0
+        elif mode == "purpose" and known:
+            group, order = app_catalog.purpose_group(known["purpose"])
+        elif project:
+            group, order = project[:64], PROJECT_ORDER
+        else:
+            group, order = app_catalog.OTHER_GROUP[:2]
+        title = known["title"] if known and known["title"].casefold() not in taken_titles else name
+        return {"group_id": self._group_id(group, groups, order), "title": title[:120], "icon_ref": known["icon_ref"] if known else None,
+                "purpose": known["purpose"] if known else None}
+
+    def _sort_existing(self, cards: list[dict[str, Any]], candidates: list[dict[str, Any]], settings: dict[str, Any],
+                       groups: dict[str, str], result: dict[str, Any]) -> None:
+        """Re-sorts automatic cards after the grouping rule changed, including
+        cards made before 11.0.0-alpha.8, which all went into one group. Only
+        the parts the user has not touched move."""
+        by_card = {item["card_id"]: item for item in candidates if item.get("card_id")}
+        default_group = next((group["group_id"] for group in self.navigation.list_groups(include_hidden=True)
+                              if group["name"].casefold() == settings["group_name"].casefold()), None)
+        for card in cards:
+            card_settings = card.get("settings") if isinstance(card.get("settings"), dict) else {}
+            auto = card_settings.get("auto") if isinstance(card_settings.get("auto"), dict) else None
+            candidate = by_card.get(card["card_id"])
+            if not auto or not candidate or auto.get("group_mode") == settings["group_mode"]:
+                continue
+            placed = auto.get("placed") if isinstance(auto.get("placed"), dict) else {
+                "group_id": default_group, "title": candidate["name"], "icon_ref": None}
+            metadata = candidate.get("metadata") if isinstance(candidate.get("metadata"), dict) else {}
+            taken = {str(other["title"]).casefold() for other in cards if other["card_id"] != card["card_id"]}
+            wanted = self._placement(candidate["name"], candidate.get("image", ""), str(metadata.get("compose_project") or ""), settings, groups, taken)
+            changes = {key: wanted[key] for key in ("group_id", "title", "icon_ref")
+                       if card.get(key) == placed.get(key) and card.get(key) != wanted[key]}
+            changes["settings"] = {**card_settings, "auto": {**auto, "group_mode": settings["group_mode"], "purpose": wanted["purpose"], "image": candidate.get("image", ""),
+                                                             "placed": {key: changes.get(key, placed.get(key)) for key in ("group_id", "title", "icon_ref")}}}
+            try:
+                card.update(self.navigation.update_card(card["card_id"], changes))
+            except NavigationError as exc:
+                result["errors"].append({"node_id": "local", "name": candidate["name"], "code": exc.code})
+                continue
+            result["sorted"] += 1
+
+    def _drop_empty_groups(self) -> None:
+        used = {card.get("group_id") for card in self.navigation.list_cards(include_hidden=True)}
+        settings = self.settings()
+        own = self._own_groups()
+        kept = []
+        for group in self.navigation.list_groups(include_hidden=True):
+            mine = group["group_id"] in own or (settings["group_mode"] != "single" and group["name"] == DEFAULTS["group_name"])
+            if mine and group["group_id"] not in used:
+                try:
+                    self.navigation.delete_group(group["group_id"])
+                    continue
+                except NavigationError:
+                    pass
+            if group["group_id"] in own:
+                kept.append(group["group_id"])
+        if kept != own:
+            self.app_db.set_setting(GROUPS_KEY, json.dumps(kept))
 
     def _adoptable(self, cards: list[dict[str, Any]], hosts: set[str], port: int) -> dict[str, Any] | None:
         for card in cards:
@@ -205,7 +292,7 @@ class AutoContainerCards:
     def scan(self) -> dict[str, Any]:
         with self._lock:
             started = time.monotonic()
-            result: dict[str, Any] = {"started_at": _now(), "created": [], "linked": [], "removed": 0, "restored": 0,
+            result: dict[str, Any] = {"started_at": _now(), "created": [], "linked": [], "removed": 0, "restored": 0, "sorted": 0,
                                       "dismissed": 0, "nodes": {}, "errors": []}
             groups: dict[str, str] = {}
             try:
@@ -249,8 +336,11 @@ class AutoContainerCards:
         settings = self.settings()
         cards = self.navigation.list_cards(include_hidden=True)
         card_ids = {card["card_id"] for card in cards}
+        candidates = self.reconciliation.list_candidates(limit=200)
+        self._sort_existing(cards, candidates, settings, groups, result)
+        titles = {str(card["title"]).casefold() for card in cards}
 
-        for candidate in self.reconciliation.list_candidates(limit=200):
+        for candidate in candidates:
             card_id = candidate.get("card_id")
             if candidate["lifecycle_state"] == "accepted" and card_id and card_id not in card_ids:
                 # The user deleted this card: remember the choice.
@@ -279,24 +369,38 @@ class AutoContainerCards:
             url = candidate.get("suggested_internal_url")
             if not url and port and host:
                 url = _make_url(host, port[0], port[1], scheme or None)
-            changes = {"group_id": self._group_id(settings["group_name"], groups)}
+            placed = self._placement(candidate["name"], candidate.get("image", ""), str(metadata.get("compose_project") or ""), settings, groups, titles)
+            # Labels on the container win over the catalog.
+            if candidate["title"] != candidate["name"]:
+                placed["title"] = candidate["title"]
+            if candidate.get("icon_ref"):
+                placed["icon_ref"] = candidate["icon_ref"]
+            changes = {key: placed[key] for key in ("group_id", "title", "icon_ref")}
+            if candidate.get("group_name"):
+                changes["group_id"] = placed["group_id"] = self._group_id(candidate["group_name"], groups, PROJECT_ORDER)
             try:
                 accepted = self.reconciliation.accept(candidate["candidate_id"], changes, auto=True)
             except Exception as exc:
                 result["errors"].append({"node_id": "local", "name": candidate["name"], "code": getattr(exc, "code", type(exc).__name__)})
                 continue
             card = accepted.get("card") or {}
-            if card.get("card_id") and url and not card.get("internal_url"):
-                card_settings = dict(card.get("settings") or {})
+            if not card.get("card_id"):
+                continue
+            titles.add(str(card.get("title") or "").casefold())
+            card_settings = dict(card.get("settings") or {})
+            card_settings["container"] = {"node_id": "local", "name": candidate["name"]}
+            card_settings["auto"] = {"created_at": _now(), "protected": candidate["name"].casefold() in protected, "group_mode": settings["group_mode"],
+                                     "purpose": placed["purpose"], "image": candidate.get("image", ""), "placed": changes}
+            update: dict[str, Any] = {"settings": card_settings}
+            if url and not card.get("internal_url"):
                 card_settings["addressing"] = {**(card_settings.get("addressing") or {}), "internal_url_source": "auto"}
-                card_settings["auto"] = {"created_at": _now(), "protected": candidate["name"].casefold() in protected}
-                card_settings["container"] = {"node_id": "local", "name": candidate["name"]}
-                try:
-                    card = self.navigation.update_card(card["card_id"], {"internal_url": url, "url_source": "auto", "settings": card_settings})
-                except NavigationError:
-                    pass
-            if card.get("card_id"):
-                result["created"].append({"node_id": "local", "name": candidate["name"], "card_id": card["card_id"]})
+                update.update({"internal_url": url, "url_source": "auto"})
+            try:
+                self.navigation.update_card(card["card_id"], update)
+            except NavigationError:
+                pass
+            result["created"].append({"node_id": "local", "name": candidate["name"], "card_id": card["card_id"]})
+        self._drop_empty_groups()
 
     def _link(self, card: dict[str, Any], node_id: str, container_id: str, name: str) -> None:
         settings = dict(card.get("settings") or {})
@@ -387,12 +491,14 @@ class AutoContainerCards:
                 if port is None or not settings["enabled"]:
                     continue
                 url = _make_url(host, port[0], port[1]) if host else None
-                group = self._group_id(f"{node.get('name') or node_id} {settings['group_name']}"[:64], groups)
+                group = self._group_id(f"{node.get('name') or node_id} {settings['group_name']}"[:64], groups, PROJECT_ORDER + 20)
+                image = str(raw.get("Image") or raw.get("image") or "")[:256]
+                known = app_catalog.match(name, image) or {}
                 try:
                     card = self.navigation.create_card({
-                        "card_type": "container", "node_id": node_id, "container_id": container_id, "title": name[:120],
-                        "group_id": group, "internal_url": url, "url_source": "auto" if url else "manual",
-                        "settings": {"auto": {"created_at": _now()}, "container": {"node_id": node_id, "name": name},
+                        "card_type": "container", "node_id": node_id, "container_id": container_id, "title": known.get("title") or name[:120],
+                        "group_id": group, "icon_ref": known.get("icon_ref"), "internal_url": url, "url_source": "auto" if url else "manual",
+                        "settings": {"auto": {"created_at": _now(), "purpose": known.get("purpose"), "image": image}, "container": {"node_id": node_id, "name": name},
                                      "addressing": {"internal_url_source": "auto"} if url else {}},
                     })
                 except NavigationError as exc:

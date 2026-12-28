@@ -236,7 +236,7 @@ class DashboardImportFlowTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.data = Path(self.tmp.name)
-        self.db = AppDB(self.data / "app.db", "lite", "admin", "initial-pass-123")
+        self.db = AppDB(self.data / "app.db", "admin", "initial-pass-123")
         self.db.set_password(1, "admin-pass-1234", must_change=False)
         self.navigation = NavigationStore(self.data / "app.db")
         app = FastAPI()

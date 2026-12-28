@@ -3,7 +3,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 PCIE = (ROOT / 'exporters/qnap-pcie-exporter/qnap-pcie-collect.sh').read_text(encoding='utf-8')
-APP = (ROOT / 'frontend/src/App.vue').read_text(encoding='utf-8')
+APP = (ROOT / 'frontend/src/monitor/pcie.js').read_text(encoding='utf-8')
 DOCKERFILE = (ROOT / 'Dockerfile').read_text(encoding='utf-8')
 COMPOSE = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
 WORKFLOW = (ROOT / '.github/workflows/build-and-push.yml').read_text(encoding='utf-8')
@@ -15,18 +15,8 @@ TELEGRAF = (ROOT / 'exporters/qnap-pcie-exporter/telegraf.conf').read_text(encod
 class Alpha9PcieTelemetryTests(unittest.TestCase):
     def test_release_line_has_advanced_to_v10_alpha1(self):
         for text in (DOCKERFILE, COMPOSE, WORKFLOW, PACKAGE, LOCK):
-            self.assertIn('11.0.0-alpha.7', text)
+            self.assertIn('11.0.0-alpha.8', text)
         self.assertNotIn('10.0.0-rc.', PACKAGE)
-
-    def test_pcie_helper_is_not_recursive(self):
-        self.assertIn('ALPHA9_PCIE_CHART_FIX', APP)
-        self.assertIn("return styledLineOption('pcie', series, unit, { ...options, showSinglePoint: true })", APP)
-        self.assertNotIn('return pcieLineOption( series', APP)
-        self.assertNotIn('return pcieLineOption(series', APP)
-
-    def test_single_point_visibility_remains(self):
-        self.assertIn('showSinglePoint && item.data.length === 1', APP)
-        self.assertIn('symbolSize: showSinglePoint && item.data.length === 1', APP)
 
     def test_nvidia_host_root_is_primary(self):
         self.assertIn('QNAP_PCIE_HOST_ROOT:-/host-proc/1/root', PCIE)
@@ -53,8 +43,7 @@ class Alpha9PcieTelemetryTests(unittest.TestCase):
         self.assertIn('head -c 4096', PCIE)
         for status in ('package_missing', 'binary_missing', 'execution_failed', 'empty_output', 'parse_failed', 'ok'):
             self.assertIn(status, PCIE)
-        self.assertIn('function pcieNoMetricMessage(device)', APP)
-        self.assertNotIn('nvidia-last-error.log`', APP)
+        self.assertIn('function pcieNoMetricMessage(data, device)', APP)
 
     def test_serial_bus_expansion_class_can_be_recognized(self):
         self.assertIn('01|02|03|04|0c|0d|10|12|13', PCIE)
@@ -65,7 +54,6 @@ class Alpha9PcieTelemetryTests(unittest.TestCase):
 
     def test_hba_throughput_is_not_fabricated(self):
         self.assertIn('for ctrlpath in "$SYS_ROOT"/class/nvme/nvme*', PCIE)
-        self.assertIn('当前不伪造 HBA/JBOD 控制器吞吐', APP)
 
     def test_pcie_poll_interval_stays_30_seconds(self):
         self.assertIn('interval = "30s"', TELEGRAF)

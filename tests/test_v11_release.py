@@ -1,4 +1,4 @@
-"""Release 11.0.0-alpha.7: one version everywhere and a random first password."""
+"""Release 11.0.0-alpha.8: one version everywhere and a random first password."""
 from __future__ import annotations
 
 import stat
@@ -10,7 +10,7 @@ from app.main import first_start_banner
 from app.storage.app_db import AppDB
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "11.0.0-alpha.7"
+VERSION = "11.0.0-alpha.8"
 
 
 class ReleaseTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_first_start_without_a_password_generates_one(self):
         with tempfile.TemporaryDirectory() as folder:
-            db = AppDB(Path(folder) / "app.db", "lite", "qnap", "")
+            db = AppDB(Path(folder) / "app.db", "qnap", "")
             password = db.generated_password
             self.assertTrue(password and len(password) >= 16)
             user = db.authenticate("qnap", password)
@@ -31,13 +31,13 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn(password, note.read_text(encoding="utf-8"))
             self.assertEqual(stat.S_IMODE(note.stat().st_mode), 0o600)
             self.assertIn(password, first_start_banner("qnap", password))
-            self.assertIsNone(AppDB(Path(folder) / "app.db", "lite", "qnap", "").generated_password, "only on the very first start")
+            self.assertIsNone(AppDB(Path(folder) / "app.db", "qnap", "").generated_password, "only on the very first start")
             db.clear_initial_password_note()
             self.assertFalse(note.exists())
 
     def test_an_explicit_password_is_used_and_nothing_is_written(self):
         with tempfile.TemporaryDirectory() as folder:
-            db = AppDB(Path(folder) / "app.db", "lite", "qnap", "chosen-pass-1234")
+            db = AppDB(Path(folder) / "app.db", "qnap", "chosen-pass-1234")
             self.assertIsNone(db.generated_password)
             self.assertTrue(db.authenticate("qnap", "chosen-pass-1234"))
             self.assertFalse(db.initial_password_note.exists())

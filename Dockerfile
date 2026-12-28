@@ -17,7 +17,7 @@ RUN npm ci --no-audit --no-fund \
 FROM docker/compose-bin:${COMPOSE_VERSION} AS compose
 
 FROM python:${PYTHON_VERSION}
-ARG APP_VERSION=11.0.0-alpha.7
+ARG APP_VERSION=11.0.0-alpha.8
 LABEL org.opencontainers.image.title="QNAP Monitoring" \
       org.opencontainers.image.description="Self-hosted QNAP NAS dashboard, service desktop and Docker management" \
       org.opencontainers.image.version="${APP_VERSION}" \
@@ -77,7 +77,6 @@ ENV PYTHONPATH=/app \
     QNAP_DATA_DIR=/data \
     QNAP_FRONTEND_DIR=/app/frontend \
     QNAP_WEB_PORT=3000 \
-    QNAP_DEFAULT_MODE=lite \
     NAS_IP=192.168.1.100 \
     SNMP_COMMUNITY=public \
     QNAP_HOSTNAME=QNAP-NAS \

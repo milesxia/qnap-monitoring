@@ -1,23 +1,25 @@
 # QNAP Monitoring
 
-A self-hosted dashboard for QNAP NAS in one container: live hardware monitoring, a personal service desktop for your home-lab apps, and Docker management.
+A self-hosted dashboard for QNAP NAS in one container: live hardware monitoring, a home page for your websites and containers, and Docker management.
 
 **[中文说明 →](README.zh-CN.md)**
 
 > This is a community project and is not affiliated with or endorsed by QNAP Systems, Inc. QNAP, QTS and QuTS hero are trademarks of QNAP Systems, Inc.
 
-Current version: **11.0.0-alpha.7** (pre-release). Image: `milesxia/qnap-monitoring:11.0.0-alpha.7` (also `latest`), for linux/amd64 and linux/arm64.
+Current version: **11.0.0-alpha.8** (pre-release). Image: `milesxia/qnap-monitoring:11.0.0-alpha.8` (also `latest`), for linux/amd64 and linux/arm64.
 
 ## What it does
 
-- **One-screen home page.** Live monitoring and service tiles side by side or one above the other, each scrolling on its own; ratio 4:6, 5:5 or 6:4, sides can be swapped; phones and portrait tablets stack them. The gear opens Home settings as a drawer over the live page; the admin area has the same panel.
-- **Automatic container cards.** Containers with a web port get a card with their internal address, on this NAS and on SSH or Agent nodes. Deleted cards stay deleted; cards of removed containers are marked. Cards show the container's state, CPU and memory; right-click a card to open or copy its addresses.
-- **Clock, search and group bar** above and below the cards; text icons, card corners, icon shapes, phone wallpapers, a light/dark switch, and a choice of how cards open (new tab, this page, small window or built-in viewer).
-- **System dashboard.** CPU, memory, temperatures, fans, disks, volumes and shared folders, network (including link aggregation), PCIe devices and NVIDIA GPUs. *Lite* mode shows live data only; *Full* mode also keeps history for the History page. Twelve visual styles and ten layout templates.
-- **Service desktop.** Tiles for your services, arranged per person and per device (computer and phone separately), with live data from more than 65 integrations (including CloudDrive2, OpenList, Nezha and Synology DSM) (download clients, media servers, *arr apps, Home Assistant and more). Ten layouts. A display mode for wall tablets and TVs: full screen, keeps the screen on, rotates through groups.
-- **Admin area.** Docker containers, images, networks and volumes (start, stop, restart, update, edit, delete; non-Compose containers can be taken over with a generated Compose file); Compose projects (edit YAML and `.env`, save and rebuild, pull and update, new projects, a mount check); a proxy and registry mirror modes; protected containers only administrators see; a run log; remote hosts over SSH or a small agent (with a web terminal, file browser, CPU, memory, disk and network charts, and node cards for the home page); scheduled restarts and image updates; notifications through Telegram (with buttons and commands), WeCom (group robot, or an app with commands), DingTalk, Feishu and email; users and roles; a security centre with a tamper-evident audit log and encrypted backups.
+- **Home page in two parts.** System data on one side, your websites and Docker projects on the other, each scrolling on its own on computers and phones. Drag the divider to resize them; put the system data left, right, on top or at the bottom.
+- **One tile per container, sorted by itself.** Containers with a web port get a tile with their name, icon and internal address, in groups by purpose (media, downloads, network, smart home and so on); apps the panel does not know go to a group named after their Compose project. Works for this NAS and for SSH and Agent nodes. Move, resize or hide tiles; what you change is not touched again. Tiles show state, CPU and memory, and live figures from more than 65 connected services (download clients, media servers, *arr apps, Home Assistant, CloudDrive2, OpenList, Nezha, Synology DSM and more).
+- **Six design languages**, each in light and dark and drawn for phones too: Clear glass (moving landscapes or your own wallpaper), Blocks, Big type, Dot matrix, Grid and Keys. Frames, curves and backgrounds move; only services that are at work do. Motion can be soft or off, follows the system's reduced-motion setting and stops in background tabs.
+- **Monitor.** CPU, memory, temperatures, fans, disks, volumes and shared folders, network (including link aggregation), PCIe devices, NVIDIA GPUs and the busiest processes: live, or the last hour up to 30 days, with CSV export. Saving history is a switch.
+- **Containers.** Containers, images, networks and volumes (start, stop, restart, update, edit, delete; non-Compose containers can be taken over with a generated Compose file); Compose projects (edit YAML and `.env`, save and rebuild, pull and update, new projects); scheduled restarts.
+- **Nodes.** Remote hosts over SSH or a small agent, with a web terminal, file browser and charts.
+- **Settings**, all in one place: appearance, home page, history, image updates, proxy and mirrors, mount check, integrations, notifications (Telegram with buttons and commands, WeCom, DingTalk, Feishu, email), users and roles, tamper-evident audit log, encrypted backups, run log.
+- **Wall display.** Full screen, keeps the screen on, rotates through the groups; display links for tablets and TVs.
 - **Imports** from Sun-Panel, Docker-Panel, Homepage, Dashy, Homarr (legacy JSON), Heimdall and Flame. By default only names, addresses, descriptions and icons are imported. A Docker-Panel backup's integration accounts and keys are imported only when you tick the box, and are stored encrypted.
-- **Themes and animated wallpapers**, Chinese and English interface, and installable as an app (PWA) when opened over HTTPS.
+- **Chinese and English interface**, installable as an app (PWA) when opened over HTTPS.
 
 ## Install on a QNAP NAS
 
@@ -25,7 +27,7 @@ Current version: **11.0.0-alpha.7** (pre-release). Image: `milesxia/qnap-monitor
 2. **Create the application.** In Container Station choose Create → Create Application, name it `qnap-monitoring`, and paste [`docker-compose.yml`](docker-compose.yml). Change two values: `NAS_IP` (this NAS's LAN address) and `SNMP_COMMUNITY` (the community from step 1).
 3. **Sign in.** Open `http://<NAS IP>:3300`. The user name is `qnap`. The first start generates a random password: find it in the container's log in Container Station, or in `initial-admin-password.txt` in `/share/Container/qnap-monitoring`. You must change it at first sign-in; the file is then deleted.
 
-The data folder `/share/Container/qnap-monitoring` holds everything the panel stores. Download an encrypted backup from Admin → Security centre from time to time.
+The data folder `/share/Container/qnap-monitoring` holds everything the panel stores. Download an encrypted backup from Settings → Users & security → Audit & backup from time to time.
 
 ## Using it from outside your home
 
@@ -37,11 +39,11 @@ Sign-in failures are throttled and every account must replace its initial passwo
 
 | Role | Can |
 |---|---|
-| Viewer | Use the dashboard and the service desktop |
+| Viewer | Use the home page and the monitor |
 | Operator | Also start, stop, restart and update containers, manage Compose projects and remote hosts |
 | Administrator | Everything, including users, settings, the web terminal, backups and imports |
 
-Cards on the service desktop can be limited to certain people, for example so children only see media services.
+Tiles can be limited to certain people, for example so children only see media services.
 
 ## Security notes
 
@@ -60,8 +62,7 @@ The ones you are most likely to change (all in `docker-compose.yml`):
 | `NAS_IP` | — | This NAS's LAN IP address |
 | `SNMP_COMMUNITY` | `public` | SNMP V1/V2 community set in QTS |
 | `QNAP_ADMIN_USER` / `QNAP_ADMIN_PASSWORD` | `qnap` / random | First administrator; only used when the database is first created |
-| `QNAP_DEFAULT_MODE` | `lite` | `lite` (live only) or `full` (also history) |
-| `QNAP_HISTORY_RETENTION_DAYS` / `QNAP_RAW_RETENTION_HOURS` | `30` / `24` | How long history is kept |
+| `QNAP_HISTORY_RETENTION_DAYS` / `QNAP_RAW_RETENTION_HOURS` | `30` / `24` | How long history is kept (minute averages in days, full detail in hours) |
 | `QNAP_DOCKER_ENABLED` / `QNAP_DOCKER_MUTATIONS_ENABLED` | `true` / `true` | Container management and container actions |
 | `QNAP_REMOTE_MUTATIONS_ENABLED` | `true` | Container actions on remote hosts (each host must also allow it) |
 | `QNAP_COMPOSE_ROOTS` / `QNAP_COMPOSE_WRITABLE_ROOTS` | `/share/Container` and Container Station's application folder / same as the first | Where Compose projects are found / may be saved (the folder must also be mounted writable at the same path) |

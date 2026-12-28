@@ -20,6 +20,7 @@ from app.collectors.manager import CollectorManager
 from app.config import settings
 from app.storage.app_db import AppDB
 from app.storage.docker_db import DockerDB
+from app.services import history_policy
 from app.services.docker_tasks import DockerTaskManager
 from app.services.module_registry import ModuleRegistry
 from app.services.docker_engine import DockerEngineClient
@@ -65,10 +66,10 @@ async def lifespan(app: FastAPI):
     panel_log.install(settings.data_dir)
     logging.getLogger("qnap.panel").info("QNAP Monitoring %s started", settings.version)
     app.state.config = settings
-    app.state.app_db = AppDB(settings.app_db, settings.default_mode, settings.admin_user, settings.admin_password)
+    app.state.app_db = AppDB(settings.app_db, settings.admin_user, settings.admin_password)
     if app.state.app_db.generated_password:
         print(first_start_banner(settings.admin_user, app.state.app_db.generated_password), flush=True)
-    app.state.metrics_db = MetricsDB(settings.metrics_db, settings.raw_retention_hours, settings.retention_days)
+    app.state.metrics_db = MetricsDB(settings.metrics_db, settings.raw_retention_hours, history_policy.retention_days(app.state.app_db))
     app.state.docker_db = DockerDB(settings.app_db)
     app.state.docker_tasks = DockerTaskManager(settings.app_db)
     app.state.docker_engine = DockerEngineClient.from_environment()
@@ -118,7 +119,7 @@ async def lifespan(app: FastAPI):
     app.state.app_db.cleanup_sessions()
     app.state.collectors = CollectorManager(
         app.state.metrics_db,
-        lambda: app.state.app_db.get_setting("mode", settings.default_mode),
+        lambda: history_policy.enabled(app.state.app_db),
     )
     await app.state.module_registry.start_all()
     try:

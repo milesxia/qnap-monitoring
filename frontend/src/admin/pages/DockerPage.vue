@@ -9,6 +9,7 @@ import { usePref } from '../../lib/prefs.js'
 import { useSession } from '../../lib/session.js'
 import { notify } from '../../lib/toast.js'
 import AdminDialog from '../components/AdminDialog.vue'
+import CardIcon from '../../home/CardIcon.vue'
 import '../workbench.css'
 
 // One page, three views of the local Docker engine (like Docker-Panel's workbench).
@@ -24,7 +25,6 @@ const TASK_NAMES = {
   'network.create': '新建网络', 'network.remove': '删除网络', 'volume.create': '新建数据卷', 'volume.remove': '删除数据卷',
 }
 const TASK_STATES = { queued: ['muted', '排队中'], running: ['warn', '进行中'], succeeded: ['ok', '完成'], failed: ['error', '失败'], cancelled: ['muted', '已取消'] }
-const PALETTE = ['#2563eb', '#0891b2', '#7c3aed', '#db2777', '#ea580c', '#16a34a', '#0d9488', '#4f46e5']
 const REFRESH_MS = 15000
 
 const router = useRouter()
@@ -113,11 +113,6 @@ function stateOf(value) {
 function taskState(value) {
   const [tone, label] = TASK_STATES[value] || ['muted', value || '']
   return { tone, label }
-}
-function iconColor(name) {
-  let hash = 0
-  for (const char of String(name)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
-  return PALETTE[hash % PALETTE.length]
 }
 function formatPorts(ports) {
   const parts = []
@@ -300,7 +295,7 @@ async function updateContainer(item) {
 async function editContainer(item) {
   const project = composeProject(item)
   if (project) {
-    router.push({ path: '/admin/compose', query: { project, tab: 'yaml' } })
+    router.push({ path: '/containers/compose', query: { project, tab: 'yaml' } })
     return
   }
   takeover.value = { open: true, loading: true, busy: false, item, plan: null, yaml: '', error: '' }
@@ -319,7 +314,7 @@ async function confirmTakeover() {
   takeover.value = { ...takeover.value, busy: false }
   if (task?.status === 'succeeded') {
     takeover.value = { ...takeover.value, open: false }
-    router.push({ path: '/admin/compose', query: { project: plan.service, tab: 'yaml' } })
+    router.push({ path: '/containers/compose', query: { project: plan.service, tab: 'yaml' } })
   } else {
     takeover.value = { ...takeover.value, error: task?.error_message || '接管没有完成，原来的容器已恢复。' }
   }
@@ -478,7 +473,7 @@ onBeforeUnmount(() => {
       <span class="wb-node">本机 Docker <span class="tone-label" :data-tone="engineState.tone">{{ engineState.label }}</span></span>
       <span v-if="engine && engine.enabled" class="cell-sub">Docker {{ engine.engine_version || '—' }} · API {{ engine.api_version || '—' }} · 写操作{{ mutationsEnabled ? '已开启' : '已关闭' }}</span>
       <span class="grow"></span>
-      <RouterLink class="admin-button" to="/admin/nodes">远程节点</RouterLink>
+      <RouterLink class="admin-button" to="/nodes">远程节点</RouterLink>
       <button v-if="section === 'images' && isAdmin" type="button" class="admin-button" :disabled="!mutationsEnabled || pruning || !imageCounts.unused" @click="pruneImages">{{ pruning ? '正在清理' : '清理可回收镜像' }}</button>
       <button type="button" class="admin-button" :disabled="refreshing" @click="refresh">{{ refreshing ? '正在刷新' : '刷新' }}</button>
     </section>
@@ -492,7 +487,7 @@ onBeforeUnmount(() => {
         <button type="button" class="wb-stat" :aria-pressed="stateFilter === 'all'" @click="stateFilter = 'all'"><span>总容器</span><strong>{{ counts.total }}</strong></button>
         <button type="button" class="wb-stat" :aria-pressed="stateFilter === 'running'" @click="stateFilter = 'running'"><span>运行中</span><strong>{{ counts.running }}</strong></button>
         <button type="button" class="wb-stat" :aria-pressed="stateFilter === 'stopped'" @click="stateFilter = 'stopped'"><span>已停止</span><strong>{{ counts.stopped }}</strong></button>
-        <RouterLink class="wb-stat" to="/admin/docker-settings"><span>自动更新</span><strong>{{ counts.autoUpdate }}</strong></RouterLink>
+        <RouterLink class="wb-stat" to="/settings/updates"><span>自动更新</span><strong>{{ counts.autoUpdate }}</strong></RouterLink>
       </div>
     </template>
 
@@ -537,7 +532,7 @@ onBeforeUnmount(() => {
       <div v-if="view === 'grid'" class="wb-grid">
         <article v-for="item in containers" :key="item.id" class="wb-card selectable" :aria-selected="selected === item.id" @click="openDetail(item)">
           <div class="wb-card-head">
-            <span class="wb-icon" :style="{ '--wb-icon': iconColor(containerName(item)) }" aria-hidden="true">{{ containerName(item).slice(0, 1) }}</span>
+            <CardIcon :card="item" :size="38" />
             <span class="wb-card-title"><strong>{{ containerName(item) }}<span v-if="item.protected" class="wb-lock" title="受保护：只有管理员能看到">🔒</span></strong><span class="mono">{{ item.image }}</span></span>
             <span class="tone-label" :data-tone="stateOf(item.state).tone">{{ busy[item.id] ? '处理中' : stateOf(item.state).label }}</span>
           </div>
@@ -547,9 +542,9 @@ onBeforeUnmount(() => {
             <span v-if="composeProject(item)">Compose 项目：{{ composeProject(item) }}</span>
           </div>
           <div v-if="canOperate" class="wb-actions" @click.stop>
-            <button type="button" title="启动" :disabled="!canAct(item, 'start')" @click="runAction(item, 'start')">启动</button>
-            <button type="button" title="停止" :disabled="!canAct(item, 'stop')" @click="runAction(item, 'stop')">停止</button>
-            <button type="button" title="重启" :disabled="!canAct(item, 'restart')" @click="runAction(item, 'restart')">重启</button>
+            <button v-if="item.state !== 'running'" type="button" :disabled="!canAct(item, 'start')" @click="runAction(item, 'start')">启动</button>
+            <button v-else type="button" :disabled="!canAct(item, 'stop')" @click="runAction(item, 'stop')">停止</button>
+            <button type="button" :disabled="!canAct(item, 'restart')" @click="runAction(item, 'restart')">重启</button>
             <button type="button" title="检查并更新镜像" :disabled="!canAct(item, 'update')" @click="updateContainer(item)">更新</button>
             <button v-if="isAdmin" type="button" :title="composeProject(item) ? '编辑所属 Compose 项目' : '生成 Compose 文件并接管'" :disabled="!canAct(item, 'edit')" @click="editContainer(item)">编辑</button>
             <button type="button" class="danger" title="删除容器（保留数据卷）" :disabled="!canAct(item, 'remove')" @click="removeContainer(item)">删除</button>

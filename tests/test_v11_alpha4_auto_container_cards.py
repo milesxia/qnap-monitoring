@@ -49,7 +49,7 @@ class AutoCardTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         path = Path(self.tmp.name) / "app.db"
-        self.db = AppDB(path, "lite", "admin", "initial-pass-123")
+        self.db = AppDB(path, "admin", "initial-pass-123")
         self.navigation = NavigationStore(path)
         self.reconciliation = NavigationReconciliation(NavigationDiscoveryStore(path), self.navigation, NavigationIdentityStore(path))
         self.engine = FakeEngine([
@@ -83,18 +83,19 @@ class AutoCardTests(unittest.TestCase):
     def test_creates_cards_once_and_respects_the_user(self):
         result = self.service.scan()
         cards = self.cards()
-        self.assertIn("jellyfin", cards)
+        self.assertIn("Jellyfin", cards)
         self.assertNotIn("redis", cards, "no published port, no card")
         self.assertNotIn("qnap-monitoring", cards, "the panel itself is skipped")
-        self.assertEqual(cards["jellyfin"]["internal_url"], "http://192.168.2.210:8096")
-        self.assertEqual(cards["homeassistant"]["internal_url"], "http://192.168.2.50:8123")
-        self.assertEqual(cards["homeassistant"]["node_id"], "node-ssh")
+        self.assertEqual(cards["Jellyfin"]["internal_url"], "http://192.168.2.210:8096")
+        self.assertEqual(cards["Home Assistant"]["internal_url"], "http://192.168.2.50:8123")
+        self.assertEqual(cards["Home Assistant"]["node_id"], "node-ssh")
         groups = {group["group_id"]: group["name"] for group in self.navigation.list_groups(True)}
-        self.assertEqual(groups[cards["jellyfin"]["group_id"]], "容器")
-        self.assertEqual(groups[cards["homeassistant"]["group_id"]], "Pi 容器")
+        self.assertEqual(groups[cards["Jellyfin"]["group_id"]], "影音")
+        self.assertEqual(cards["Jellyfin"]["icon_ref"], "builtin:jellyfin")
+        self.assertEqual(groups[cards["Home Assistant"]["group_id"]], "Pi 容器")
         self.assertEqual(len(result["created"]), 2)
 
-        self.navigation.update_card(cards["jellyfin"]["card_id"], {"title": "影音"})
+        self.navigation.update_card(cards["Jellyfin"]["card_id"], {"title": "影音"})
         again = self.service.scan()
         self.assertEqual(again["created"], [])
         self.assertIn("影音", self.cards(), "a scan never undoes the user's edit")
@@ -102,13 +103,13 @@ class AutoCardTests(unittest.TestCase):
     def test_deleted_cards_stay_deleted(self):
         self.service.scan()
         cards = self.cards()
-        self.navigation.delete_card(cards["jellyfin"]["card_id"])
-        self.navigation.delete_card(cards["homeassistant"]["card_id"])
+        self.navigation.delete_card(cards["Jellyfin"]["card_id"])
+        self.navigation.delete_card(cards["Home Assistant"]["card_id"])
         result = self.service.scan()
         self.assertEqual(result["dismissed"], 2)
         self.assertEqual(self.service.scan()["created"], [])
-        self.assertNotIn("jellyfin", self.cards())
-        self.assertNotIn("homeassistant", self.cards())
+        self.assertNotIn("Jellyfin", self.cards())
+        self.assertNotIn("Home Assistant", self.cards())
 
     def test_removed_container_is_marked_and_restored(self):
         self.service.scan()
@@ -117,21 +118,21 @@ class AutoCardTests(unittest.TestCase):
         self.remote.items = self.remote.items[1:]
         result = self.service.scan()
         self.assertEqual(result["removed"], 2)
-        self.assertTrue(self.cards()["jellyfin"]["settings"]["auto"]["removed"])
-        self.assertTrue(self.cards()["homeassistant"]["settings"]["auto"]["removed"])
+        self.assertTrue(self.cards()["Jellyfin"]["settings"]["auto"]["removed"])
+        self.assertTrue(self.cards()["Home Assistant"]["settings"]["auto"]["removed"])
         self.engine.items.insert(0, jellyfin)
         self.remote.items.insert(0, {"ID": "f" * 64, "Names": "homeassistant", "State": "running", "Ports": "0.0.0.0:8123->8123/tcp"})
         result = self.service.scan()
         self.assertEqual(result["restored"], 2)
-        self.assertFalse(self.cards()["jellyfin"]["settings"]["auto"]["removed"])
-        self.assertEqual(self.cards()["homeassistant"]["container_id"], "f" * 64, "re-created container keeps its card")
+        self.assertFalse(self.cards()["Jellyfin"]["settings"]["auto"]["removed"])
+        self.assertEqual(self.cards()["Home Assistant"]["container_id"], "f" * 64, "re-created container keeps its card")
 
     def test_existing_card_with_the_same_address_is_linked(self):
         imported = self.navigation.create_card({"title": "Emby（导入）", "internal_url": "http://192.168.2.210:8096"})
         result = self.service.scan()
         self.assertEqual([item["name"] for item in result["linked"]], ["jellyfin"])
         cards = self.cards()
-        self.assertNotIn("jellyfin", cards)
+        self.assertNotIn("Jellyfin", cards)
         self.assertEqual(cards["Emby（导入）"]["settings"]["container"]["name"], "jellyfin")
         self.assertEqual(cards["Emby（导入）"]["card_id"], imported["card_id"])
 
@@ -142,7 +143,7 @@ class AutoCardTests(unittest.TestCase):
         self.service.scan()
         protected_containers.save(self.db, ["homeassistant", "jellyfin"])
         visible = protected_containers.filter_cards(self.navigation.list_cards(True), self.db, self.engine)
-        self.assertEqual({card["title"] for card in visible} & {"homeassistant", "jellyfin"}, set())
+        self.assertEqual({card["title"] for card in visible} & {"Home Assistant", "Jellyfin"}, set())
 
     def test_settings_bounds(self):
         saved = self.service.save_settings({"scan_interval_seconds": 5, "group_name": "  "})

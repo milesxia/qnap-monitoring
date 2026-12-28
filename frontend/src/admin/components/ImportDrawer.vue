@@ -281,22 +281,22 @@ async function commit() {
 
 <style>
 .import-drawer { width: min(100%, 560px); }
-.imp-sources { margin-bottom: 12px; font-size: 13px; }
+.imp-sources { margin-bottom: 12px; font-size: 14px; }
 .imp-sources summary { cursor: pointer; color: var(--skin-accent); }
-.imp-sources .kv { margin-top: 8px; grid-template-columns: 110px minmax(0, 1fr); font-size: 13px; }
+.imp-sources .kv { margin-top: 8px; grid-template-columns: 110px minmax(0, 1fr); font-size: 14px; }
 .imp-files, .imp-warnings, .imp-items ul { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
-.imp-files li { padding: 10px 12px; border: 1px solid var(--skin-border-soft); border-radius: 10px; }
+.imp-files li { padding: 10px 12px; border: 1px solid var(--skin-border-soft); border-radius: min(var(--control-radius), 10px); }
 .imp-file-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .imp-file-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 .imp-file-head .admin-button { margin-left: auto; }
 .imp-files p { margin: 6px 0 0; }
-.imp-warnings li { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, #f59e0b 12%, transparent); font-size: 13px; line-height: 1.5; }
-.imp-conflict { display: grid; gap: 6px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--skin-border-soft); border-radius: 10px; font-size: 13px; }
-.imp-conflict.open { border-color: #f59e0b; }
+.imp-warnings li { padding: 8px 10px; border-radius: min(var(--control-radius), 8px); background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 14px; line-height: 1.5; }
+.imp-conflict { display: grid; gap: 6px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--skin-border-soft); border-radius: min(var(--control-radius), 10px); font-size: 14px; }
+.imp-conflict.open { border-color: var(--warn); }
 .imp-option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .imp-option input { margin-top: 2px; accent-color: var(--skin-accent); }
-.imp-items { margin-top: 12px; font-size: 13px; }
+.imp-items { margin-top: 12px; font-size: 14px; }
 .imp-items summary { cursor: pointer; color: var(--skin-accent); }
 .imp-items li { display: flex; align-items: center; gap: 8px; }
-.imp-error { margin: 16px 0 0; color: #f87171; font-size: 13px; }
+.imp-error { margin: 16px 0 0; color: var(--bad); font-size: 14px; }
 </style>

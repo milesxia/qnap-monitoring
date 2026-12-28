@@ -8,7 +8,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 SCOPES = ("dashboard", "admin")
-WALLPAPER_KINDS = ("none", "image", "video", "gradient", "particles", "stars", "url")
+# "scene" is one of the drawn landscapes; it is what everyone starts with.
+WALLPAPER_KINDS = ("scene", "image", "video", "gradient", "particles", "stars", "url")
+SCENES = ("hills", "wheat", "night", "pines")
 UPLOADED_KINDS = ("image", "video")
 PALETTES = ("accent", "aurora", "sunset", "ocean", "forest")
 MOBILE_MOTION = ("static", "animate")
@@ -51,16 +53,16 @@ def normalize_scope(raw: Any) -> dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
     accent = raw.get("accent")
     wallpaper = raw.get("wallpaper") if isinstance(raw.get("wallpaper"), dict) else {}
-    kind = wallpaper.get("kind") if wallpaper.get("kind") in WALLPAPER_KINDS else "none"
+    kind = wallpaper.get("kind") if wallpaper.get("kind") in WALLPAPER_KINDS else "scene"
     asset = wallpaper.get("asset")
     asset = asset if isinstance(asset, str) and ASSET_PATTERN.match(asset) else None
     if kind not in UPLOADED_KINDS:
         asset = None
     elif asset is None:
-        kind = "none"
+        kind = "scene"
     url = clean_url(wallpaper.get("url"))
     if kind == "url" and url is None:
-        kind = "none"
+        kind = "scene"
     phone = wallpaper.get("phone") if wallpaper.get("phone") in PHONE_KINDS else "same"
     phone_asset = wallpaper.get("phone_asset")
     phone_asset = phone_asset if isinstance(phone_asset, str) and ASSET_PATTERN.match(phone_asset) else None
@@ -76,6 +78,7 @@ def normalize_scope(raw: Any) -> dict[str, Any]:
         "wallpaper": {
             "kind": kind,
             "asset": asset,
+            "scene": wallpaper.get("scene") if wallpaper.get("scene") in SCENES else "hills",
             "palette": wallpaper.get("palette") if wallpaper.get("palette") in PALETTES else "aurora",
             "dim": _clamp(wallpaper.get("dim"), 0, 80, 30),
             "blur": _clamp(wallpaper.get("blur"), 0, 30, 0),
@@ -112,7 +115,7 @@ def drop_asset(theme: dict[str, Any], asset: str) -> bool:
     for scope in SCOPES:
         wallpaper = theme.get(scope, {}).get("wallpaper", {})
         if wallpaper.get("asset") == asset:
-            wallpaper.update({"kind": "none", "asset": None})
+            wallpaper.update({"kind": "scene", "asset": None})
             changed = True
         if wallpaper.get("phone_asset") == asset:
             wallpaper.update({"phone": "same", "phone_asset": None})

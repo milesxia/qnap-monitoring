@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.auth.dependencies import current_user, require_role
 from app.config import settings
+from app.services import app_catalog
 from app.services.navigation_discovery import NavigationDiscovery
 from app.storage.navigation_db import NavigationError, NavigationStore, validate_http_url, validate_icon_ref
 
@@ -157,6 +158,10 @@ def _audit(request: Request, user: dict, action: str, detail: dict[str, Any]) ->
             pass
 
 
+def _with_look(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{**card, "look": app_catalog.look(card)} for card in cards]
+
+
 @router.get("")
 def get_navigation(request: Request, include_hidden: bool = Query(default=False), user=Depends(current_user)):
     if include_hidden and user.get("role") not in {"admin", "operator"}:
@@ -164,7 +169,7 @@ def get_navigation(request: Request, include_hidden: bool = Query(default=False)
     store = _store(request)
     return {
         "groups": _call(store.list_groups, include_hidden),
-        "cards": _visible_cards(request, user, _call(store.list_cards, include_hidden)),
+        "cards": _with_look(_visible_cards(request, user, _call(store.list_cards, include_hidden))),
     }
 
 
@@ -206,7 +211,7 @@ def list_navigation_cards(
 ):
     if include_hidden and user.get("role") not in {"admin", "operator"}:
         raise HTTPException(status_code=403, detail={"code": "insufficient_permission", "message": "隐藏的导航卡片需要运维权限。"})
-    return {"cards": _visible_cards(request, user, _call(_store(request).list_cards, include_hidden, group_id))}
+    return {"cards": _with_look(_visible_cards(request, user, _call(_store(request).list_cards, include_hidden, group_id)))}
 
 
 @router.post("/cards", status_code=201)

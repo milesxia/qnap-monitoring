@@ -478,7 +478,7 @@ onMounted(loadChannels)
 .rule-name { font-weight: 600; }
 .callback-url { display: block; margin-top: 4px; overflow-wrap: anywhere; user-select: all; }
 .listen-state { margin-left: 6px; }
-.rule-chip { min-height: 28px; padding: 0 10px; border: 1px solid var(--skin-border); border-radius: 999px; background: transparent; color: var(--skin-muted); font-size: 13px; }
+.rule-chip { min-height: 28px; padding: 0 10px; border: 1px solid var(--skin-border); border-radius: min(var(--control-radius), 14px); background: transparent; color: var(--skin-muted); font-size: 13px; }
 .rule-chip[aria-pressed="true"] { border-color: var(--skin-accent); background: color-mix(in srgb, var(--skin-accent) 18%, transparent); color: var(--skin-text); }
 .rule-timing { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--skin-muted); font-size: 13px; }
 .rule-timing label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

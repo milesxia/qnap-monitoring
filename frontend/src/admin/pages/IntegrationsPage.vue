@@ -331,7 +331,7 @@ onMounted(load)
     </div>
 
     <template v-if="tab === 'instances'">
-      <p class="admin-hint">接入服务后，面板会定期读取它们的状态和关键数据，例如下载速度、正在播放的内容，用于看板上的服务卡片和告警。认证信息加密保存，不会再显示出来。</p>
+      <p class="admin-hint">接入服务后，面板会定期读取它们的状态和关键数据，例如下载速度、正在播放的内容，用于首页的格子和告警。认证信息加密保存，不会再显示出来。</p>
       <p v-if="error" class="admin-error">{{ error }}</p>
       <div class="admin-table-wrap">
         <table class="admin-table">
@@ -393,7 +393,7 @@ onMounted(load)
         </div>
         <dl class="kv">
           <dt>地址</dt><dd class="mono">{{ current.base_url || '本机' }}</dd>
-          <dt>采集间隔</dt><dd>每 {{ current.poll_interval }} 秒{{ current.poll_when_hidden ? '' : '（只在看板打开时采集）' }}</dd>
+          <dt>采集间隔</dt><dd>每 {{ current.poll_interval }} 秒{{ current.poll_when_hidden ? '' : '（只在首页打开时采集）' }}</dd>
           <dt>认证信息</dt><dd>{{ current.credentials_configured ? `已设置（${(current.credential_fields || []).map((key) => CREDENTIALS[key]?.[0] || key).join('、')}）` : '未设置' }}</dd>
           <dt>最近尝试</dt><dd>{{ formatDateTime(snapshot?.last_attempt_at) }}</dd>
           <dt>最近成功</dt><dd>{{ formatDateTime(snapshot?.last_success_at) }}</dd>

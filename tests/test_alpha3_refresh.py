@@ -29,7 +29,7 @@ class CoreRefreshTests(unittest.TestCase):
     def test_summary_exposes_realtime_sample_time(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MetricsDB(Path(tmp) / "metrics.db", raw_retention_hours=24, retention_days=30)
-            manager = CollectorManager(db, lambda: "lite")
+            manager = CollectorManager(db, lambda: False)
             self.assertTrue(hasattr(manager, "refresh_core"))
 
 
@@ -37,7 +37,7 @@ class ManualMemoryMergeTests(unittest.IsolatedAsyncioTestCase):
     async def test_manual_memory_refresh_reuses_telegraf_label_set(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MetricsDB(Path(tmp) / "metrics.db", raw_retention_hours=24, retention_days=30)
-            manager = CollectorManager(db, lambda: "lite")
+            manager = CollectorManager(db, lambda: False)
             from app.metrics import MetricSample
             old = MetricSample(
                 "qnap_host_memory_used_percent",
@@ -61,7 +61,7 @@ class RefreshCoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_refresh_core_updates_cpu_network_and_memory_together(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = MetricsDB(Path(tmp) / "metrics.db", raw_retention_hours=24, retention_days=30)
-            manager = CollectorManager(db, lambda: "lite")
+            manager = CollectorManager(db, lambda: False)
             from app.metrics import MetricSample
             old_memory = MetricSample(
                 "qnap_host_memory_used_percent",

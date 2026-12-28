@@ -1,12 +1,13 @@
 # QNAP Monitoring 11
 
-给威联通 NAS 用的自托管看板，一个容器搞定三件事：**实时硬件监控**、**按人定制的服务桌面**、**Docker 容器管理**。
+给威联通 NAS 用的自托管面板，一个容器搞定三件事：**实时硬件监控**、**网址和容器的首页**、**Docker 容器管理**。
 
 > 社区项目，与威联通（QNAP Systems, Inc.）没有隶属或背书关系。QNAP、QTS、QuTS hero 是 QNAP Systems, Inc. 的商标。
 
 | 标签 | 说明 |
 |---|---|
-| `11.0.0-alpha.7`、`latest` | V11 第七个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.8` | V11 第八个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.7` | V11 第七个预发布版 |
 | `11.0.0-alpha.6` | V11 第六个预发布版 |
 | `11.0.0-alpha.5` | V11 第五个预发布版 |
 | `11.0.0-alpha.4` | V11 第四个预发布版 |
@@ -18,7 +19,19 @@
 
 源码、英文说明和完整版本记录：<https://github.com/milesxia/qnap-monitoring>
 
-## 11.0.0-alpha.7 新内容
+## 11.0.0-alpha.8 新内容
+
+界面整个重做。
+
+- **容器一个一格，自动归类**：有网页端口的容器各占一格，配好名称和图标，按影音、网盘与相册、家居、下载、网络、AI、工具、监控、数据库分组；认不出的放进它的 Compose 项目分组。之前自动生成、你没改过的卡片会重新归类一次。
+- **首页分两边**：一边系统运行数据，一边网址和 Docker 项目，各滑各的，电脑和手机都一样。拖动中间的线调比例；系统数据可以放左、右、上、下。
+- **六款设计语言**：清玻、彩块、大字、点阵、栅格、按键，每款都有浅色、深色和手机版。框、曲线、背景都有动态，只有正在工作的服务会动。原来的皮肤和模板已去掉。
+- **入口合并**：顶部只有首页、监控、容器、节点、设置。原来的管理后台并进了设置，头像菜单里只放个人的东西。旧网址会自动跳转。
+- **不再分 Lite 和 Full**：换成“保存历史数据”开关，默认打开，保留 30 天。
+- **监控页**：实时、1 小时、6 小时、24 小时、7 天、30 天放在一页，可以导出 CSV。
+- 新增动效（关闭、柔和、标准）、格子大小、四幅会动的风景壁纸。
+
+## 11.0.0-alpha.7 内容
 
 第二轮迭代：先重新评估 alpha.6，再修改。
 
@@ -72,16 +85,16 @@
 
 ## V11 主要功能
 
-- **管理后台**：容器、镜像、网络、数据卷、Compose 项目；远程主机（SSH 或 Agent，带网页终端和文件浏览）；导航、集成、自动化、通知、安全中心、用户与系统，每个模块一个页面。
-- **服务桌面**：常用服务做成磁贴，每人、每类设备（电脑和手机分开）各有一份布局；卡片显示 70 种集成服务的实时数据；展示模式给墙上平板或电视用：全屏、防息屏、按分组轮播。
-- **20 套布局模板**：看板 D01–D10、服务桌面 S01–S10。
-- **主题与动态壁纸**：看板和后台分开设置；可上传图片或视频，或用内置的流动渐变、粒子、星空。
+- **首页**：系统数据和服务分两边，各自滑动；容器自动建格子、配图标、分组；格子显示状态、CPU、内存和 70 种集成服务的实时数据；每人、每类设备（电脑和手机分开）各有一份布局；挂墙展示时全屏、防息屏、按分组轮播。
+- **监控**：CPU、内存、温度、风扇、硬盘、存储、网络、PCIe、显卡和进程，实时或最近 30 天。
+- **容器和节点**：容器、镜像、网络、数据卷、Compose 项目、定时重启；远程主机（SSH 或 Agent，带网页终端和文件浏览）。
+- **六款设计语言**，浅色和深色，动效可调；清玻可以用自己的图片或视频做壁纸。
 - **通知**：Telegram、企业微信、钉钉、飞书、邮件。
 - **导入**：Sun-Panel、Docker-Panel、Homepage、Dashy、Homarr（旧版 JSON）、Heimdall、Flame；默认只导入名称、地址、描述和图标。Docker-Panel 备份里的集成账号和密钥只有在你勾选后才导入，并加密保存。
 - **中英双语界面**，按钮和标签在各种屏幕宽度下自适应。
 - **可安装成 App（PWA）**：通过 HTTPS 打开时可用。
 - **外网访问的安全加固**：首次启动随机生成管理员密码并强制修改、登录限流、打开网页终端和下载备份前再次输入密码、防篡改审计日志、加密备份。
-- **新版本提示**：管理员在后台概览页能看到 Docker Hub 上是否有新版本（不会自动更新）。
+- **新版本提示**：管理员在“设置 → 系统”能看到 Docker Hub 上是否有新版本（不会自动更新）。
 - **默认开启容器管理**，只有运维和管理员能操作。
 
 ## 安装
@@ -93,7 +106,7 @@
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:11.0.0-alpha.7
+    image: milesxia/qnap-monitoring:11.0.0-alpha.8
     container_name: qnap-monitoring
     restart: unless-stopped
     # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged
@@ -127,8 +140,7 @@ services:
       # 不填密码时首次启动随机生成
       QNAP_ADMIN_USER: qnap
 
-      # lite：只看实时；full：同时记录历史
-      QNAP_DEFAULT_MODE: lite
+      # 历史数据保留多久；是否保存在“设置 → 监控与历史”里开关（默认开）
       QNAP_HISTORY_RETENTION_DAYS: "30"
       QNAP_RAW_RETENTION_HOURS: "24"
       QNAP_SESSION_HOURS: "12"
@@ -141,7 +153,7 @@ services:
       # Compose 项目所在目录（与上面两行挂载一致）
       QNAP_COMPOSE_ROOTS: /share/Container:/share/CACHEDEV1_DATA/.qpkg/container-station/data/application
 
-      # 后台新版本提示；设为 "false" 关闭
+      # 新版本提示；设为 "false" 关闭
       QNAP_UPDATE_CHECK: "true"
 
     logging:
@@ -153,34 +165,42 @@ services:
 
 带完整中英双语注释的版本见 GitHub 仓库里的 [`docker-compose.yml`](https://github.com/milesxia/qnap-monitoring/blob/main/docker-compose.yml)。
 
+## 从 11.0.0-alpha.7 升级
+
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.8`，重新创建容器即可，不用改挂载和环境变量。`QNAP_DEFAULT_MODE` 已不再使用，留着也没有影响。升级后会有这些变化：
+
+- 界面换成新的，默认是“清玻”，在“设置 → 外观”里换。原来选的皮肤和模板不再使用；卡片的顺序、分组和隐藏会保留。
+- 历史数据默认保存，原来用 Lite 的也一样；不需要就在“设置 → 监控与历史”里关掉。
+- 首次扫描容器时，自动生成的卡片会按用途重新归类，你改过的不动。不想按用途分，可以在“设置 → 首页 → 自动容器卡片”里改成按 Compose 项目或全部放一组，再点“立即扫描”。
+
 ## 从 11.0.0-alpha.5 或 alpha.6 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.7`，重新创建容器即可，不用改挂载和环境变量。采集端口 9273–9278 现在只在容器内部监听；如果你用 host 网络并从外部读取这些端口，加上 `QNAP_EXPORTER_BIND: 0.0.0.0`。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.8`，重新创建容器即可，不用改挂载和环境变量。采集端口 9273–9278 现在只在容器内部监听；如果你用 host 网络并从外部读取这些端口，加上 `QNAP_EXPORTER_BIND: 0.0.0.0`。
 
 ## 从 11.0.0-alpha.4 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.7`，重新创建容器即可，不用改挂载和环境变量。远程节点想看 CPU 使用率和容器的 CPU/内存，把 Agent 更新到 1.1.0（旧版 Agent 仍能用，只是少这两项）。同一个 Telegram 机器人如果还被 Docker-Panel 用来收消息，面板里会显示“另一个程序正在用这个机器人接收消息”，二选一即可。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.8`，重新创建容器即可，不用改挂载和环境变量。远程节点想看 CPU 使用率和容器的 CPU/内存，把 Agent 更新到 1.1.0（旧版 Agent 仍能用，只是少这两项）。同一个 Telegram 机器人如果还被 Docker-Panel 用来收消息，面板里会显示“另一个程序正在用这个机器人接收消息”，二选一即可。
 
 ## 从 11.0.0-alpha.3 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.7`，重新创建容器即可，不用改挂载和环境变量。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.8`，重新创建容器即可，不用改挂载和环境变量。
 
 ## 从 11.0.0-alpha.1 或 alpha.2 升级
 
-1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.7`。
+1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.8`。
 2. 要在面板里编辑 Compose 项目，在 `volumes` 里加上这两行（必须按原路径挂载）：
    ```yaml
    - /share/Container:/share/Container
    - /share/CACHEDEV1_DATA/.qpkg/container-station/data/application:/share/CACHEDEV1_DATA/.qpkg/container-station/data/application
    ```
    并把 `environment` 里的 `QNAP_COMPOSE_ROOTS` 改成上面示例里的值。不加也能正常使用，只是 Compose 项目只能查看。
-3. 重新创建容器。升级后可以在“管理后台 → 挂载检查”确认每个项目都能读写。
+3. 重新创建容器。升级后可以在“设置 → 容器与更新 → 挂载检查”确认每个项目都能读写。
 
 ## 从 V10 升级
 
 1. 先在旧版里备份 `/share/Container/qnap-monitoring` 文件夹。
 2. 在 Container Station 里编辑应用程序：
-   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.7`；
+   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.8`；
    - `volumes` 里加上 `- /var/run/docker.sock:/var/run/docker.sock`；
    - `volumes` 里加上上面示例中的两行 Compose 目录挂载；
    - `environment` 里加上 `QNAP_DOCKER_ENABLED`、`QNAP_DOCKER_MUTATIONS_ENABLED`、`QNAP_REMOTE_MUTATIONS_ENABLED`、`QNAP_COMPOSE_ROOTS`、`QNAP_UPDATE_CHECK` 五项（值见上面）。
@@ -198,11 +218,11 @@ V10 里其余的环境变量可以原样保留。
 
 | 角色 | 能做什么 |
 |---|---|
-| 查看者 | 使用看板和服务桌面 |
+| 查看者 | 看首页和监控 |
 | 运维 | 另外还能启动、停止、重启和更新容器，管理 Compose 项目和远程主机 |
 | 管理员 | 全部功能，包括用户、设置、网页终端、备份和导入 |
 
-服务桌面的卡片可以只给指定的人看。
+格子可以只给指定的人看。
 
 ## 安全说明
 
@@ -218,16 +238,16 @@ V10 里其余的环境变量可以原样保留。
 
 | 文件 | 内容 |
 |---|---|
-| `app.db` | 账号、设置、导航、服务桌面布局 |
-| `metrics.db` | Full 模式的历史数据 |
+| `app.db` | 账号、设置、卡片、首页布局 |
+| `metrics.db` | 历史监控数据 |
 | `integrations.db` | 集成服务配置 |
 | `security-center.db` | 审计日志、导入记录 |
 | `remote-nodes/` | 远程主机的连接信息（加密保存） |
 | `*.key` | 加密密钥，和数据库一起备份 |
 | `initial-admin-password.txt` | 首次启动的随机密码，修改密码后自动删除 |
 
-建议定期在“管理后台 → 安全中心”下载一份加密备份。从 V8 升级而来的 `grafana/`、`prometheus/` 目录不再使用，也不会被自动删除。
+建议定期在“设置 → 用户与安全 → 审计与备份”下载一份加密备份。从 V8 升级而来的 `grafana/`、`prometheus/` 目录不再使用，也不会被自动删除。
 
 ## English
 
-Self-hosted dashboard for QNAP NAS: live hardware monitoring, a personal service desktop and Docker management in one container (linux/amd64 and linux/arm64). Deploy the Compose file above in Container Station, change `NAS_IP` and `SNMP_COMMUNITY`, then open `http://<NAS IP>:3300` and sign in as `qnap` with the random password from the container log. English documentation: <https://github.com/milesxia/qnap-monitoring>. Community project, not affiliated with or endorsed by QNAP. Licensed under MIT.
+Self-hosted dashboard for QNAP NAS: live hardware monitoring, a home page for websites and containers, and Docker management in one container (linux/amd64 and linux/arm64). Deploy the Compose file above in Container Station, change `NAS_IP` and `SNMP_COMMUNITY`, then open `http://<NAS IP>:3300` and sign in as `qnap` with the random password from the container log. English documentation: <https://github.com/milesxia/qnap-monitoring>. Community project, not affiliated with or endorsed by QNAP. Licensed under MIT.
