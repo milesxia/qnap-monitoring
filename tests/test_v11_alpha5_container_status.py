@@ -280,7 +280,9 @@ class DesktopApiTests(unittest.TestCase):
 
     def test_app_starts_the_sampler(self):
         import app.main as main
-        with TestClient(main.app) as client:
+        # tests/conftest.py points the data directory at a temporary folder.
+        self.assertNotEqual(str(main.settings.data_dir), "/data")
+        with TestClient(main.app):
             self.assertIsInstance(main.app.state.container_status, ContainerStatus)
             self.assertIsNotNone(main.app.state.container_status._task)
 
