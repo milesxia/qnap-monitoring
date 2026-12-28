@@ -77,6 +77,8 @@ def describe_collector_error(exc: BaseException, target: "CollectorTarget | None
 # acquisition paths with model-specific logic.
 # About ten minutes at the realtime target's five-second pace.
 RECENT_POINTS = 120
+# A card can report its temperature in more than one place; the last one here wins.
+CARD_TEMPERATURES = ("qnap_pcie_sensor_temperature_celsius", "qnap_pcie_storage_temperature_celsius", "qnap_pcie_gpu_temperature_celsius")
 
 DEFAULT_TARGETS = [
     CollectorTarget("qnap", "http://127.0.0.1:9273/metrics", 10, 6.0),
@@ -425,6 +427,10 @@ class CollectorManager:
             "cpu_temp": value("qnap_system_cpu_temperature_celsius"),
             "system_temp": value("qnap_system_system_temperature_celsius"),
             "fan": round(max(fans)) if fans else None,
+            # Every sensor under its own name, so that the monitor page's curves are full when it opens.
+            "disks": {item.labels.get("disk_id", ""): round(item.value) for item in samples if item.name == "qnap_disk_temperature_celsius" and item.value > 0},
+            "fans": {item.labels.get("fan_uid", ""): [item.labels.get("fan_name", ""), round(item.value)] for item in samples if item.name == "qnap_fan_speed_rpm" and item.value > 0},
+            "cards": {item.labels.get("bdf", ""): [item.labels.get("model", ""), round(item.value)] for name in CARD_TEMPERATURES for item in samples if item.name == name and item.value > 0},
         })
 
     async def summary(self) -> dict:

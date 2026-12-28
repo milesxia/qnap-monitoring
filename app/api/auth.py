@@ -37,6 +37,8 @@ DEFAULT_APPEARANCE: dict[str, Any] = {
     "homeSplit": 34, "phoneSplit": 40, "homeDirection": "row", "homeSwap": False,
     # How cards open: new tab, same tab, a small window, or the built-in viewer.
     "openMode": "tab",
+    # The monitoring windows under the main figures, in order; an empty list shows none.
+    "homeWindows": ["temps", "fans", "cards", "storage", "network", "processes", "device"],
 }
 _CHOICES = {
     "design": set(DESIGNS), "scheme": {"auto", "light", "dark"}, "motion": {"off", "soft", "full"},
@@ -47,11 +49,14 @@ SPLIT_MIN, SPLIT_MAX = 22, 70
 
 def normalize_appearance_preferences(raw: dict[str, Any]) -> dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
-    cleaned = dict(DEFAULT_APPEARANCE)
+    cleaned = {**DEFAULT_APPEARANCE, "homeWindows": list(DEFAULT_APPEARANCE["homeWindows"])}
     for key, allowed in _CHOICES.items():
         if raw.get(key) in allowed:
             cleaned[key] = raw[key]
     cleaned["homeSwap"] = raw.get("homeSwap") is True
+    if isinstance(raw.get("homeWindows"), list):
+        cleaned["homeWindows"] = [item for item in dict.fromkeys(value for value in raw["homeWindows"][:20] if isinstance(value, str))
+                                  if item in DEFAULT_APPEARANCE["homeWindows"]]
     # Preferences saved before 11.0.0-alpha.8 have no design; their 40/50/60 split was for the old page.
     if raw.get("design") in _CHOICES["design"]:
         for key in ("homeSplit", "phoneSplit"):

@@ -82,3 +82,11 @@ export function formatField(field) {
   }
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
+
+export function formatUptime(seconds) {
+  const total = Number(seconds)
+  if (!Number.isFinite(total) || total <= 0) return '—'
+  const days = Math.floor(total / 86400)
+  const hours = Math.floor((total % 86400) / 3600)
+  return days ? `${days} 天 ${hours} 小时` : `${hours} 小时 ${Math.floor((total % 3600) / 60)} 分`
+}

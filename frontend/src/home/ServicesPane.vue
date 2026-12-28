@@ -8,6 +8,7 @@ import { TEXT_ICON_COLORS, copyText } from '../lib/cardExtras.js'
 import { confirmAction } from '../lib/confirm.js'
 import { display as displayRequest, home, services } from '../lib/home.js'
 import CardIcon from './CardIcon.vue'
+import ServicePanel from './ServicePanel.vue'
 import ServiceTile from './ServiceTile.vue'
 import { UNGROUPED, buildView, columnsFor, emptyLayout, mergeLayout, moveItem, packSections, pickUrl, shiftItem, shiftSection, toggleSection, updateItem } from './layout.js'
 import { describeTile, tileWidth } from './tile.js'
@@ -16,6 +17,7 @@ const props = defineProps({ user: { type: Object, required: true } })
 
 const ICON_SIZES = { s: 32, m: 40, l: 48 }
 const SIZE_NAMES = { auto: '自动', s: '标准', w: '宽' }
+const PANEL_SIZES = { auto: '大卡片', s: '标准' } // for services with a card of their own
 const REFRESH_MS = 15000
 const mobileQuery = window.matchMedia('(max-width: 760px)')
 
@@ -56,7 +58,10 @@ const shownSections = computed(() => {
   if (!display.on || !layout.value.carousel_seconds || view.value.length < 2) return view.value
   return [view.value[display.index % view.value.length]]
 })
-const packed = computed(() => packSections(shownSections.value, columns.value, (item) => tileWidth(item, { live: live.value[item.id], node: nodes.value[item.id], card: cardById.value[item.id] })))
+// A connected service with something to tell gets a large card, unless its tile was made small.
+const hasPanel = (item) => Boolean(live.value[item.id]?.widget) && !nodes.value[item.id]
+const isPanel = (item) => !editing.value && item.size !== 's' && hasPanel(item)
+const packed = computed(() => packSections(shownSections.value.map((section) => ({ ...section, panels: section.items.filter(isPanel) })), columns.value, (item) => tileWidth(item, { live: live.value[item.id], node: nodes.value[item.id], card: cardById.value[item.id] })))
 const groupOptions = computed(() => [
   ...[...groups.value].sort((a, b) => a.sort_order - b.sort_order).map((group) => ({ id: group.group_id, name: group.name })),
   { id: UNGROUPED, name: '未分组' },
@@ -572,6 +577,7 @@ onBeforeUnmount(() => {
             <button type="button" class="ghost small" aria-label="分组下移" @click="moveSection(section.id, 1)">↓</button>
           </span>
         </header>
+        <div v-if="section.panels.length" v-show="!section.collapsed || display.on" class="svc-panels"><ServicePanel v-for="item in section.panels" :key="item.id" data-tile :data-id="item.id" :card="cardById[item.id]" :live="live[item.id]" :url="urlFor(cardById[item.id])" :target="appearance.openMode === 'same' ? '_self' : '_blank'" @open="openCard($event, item)" @changed="load({ withLayout: false })" /></div>
         <div v-show="!section.collapsed || display.on" class="svc-tiles">
           <component :is="!editing && urlFor(cardById[cell.item.id]) ? 'a' : 'div'" v-for="cell in section.cells" :key="cell.item.id"
             class="tile" :class="{ site: section.sites, wide: cell.w > 1, selected: selectedId === cell.item.id, ghosted: drag.id === cell.item.id, stopped: isStopped(cell.item), active: isActive(cell.item) }" :style="{ '--w': cell.w }"
@@ -601,7 +607,7 @@ onBeforeUnmount(() => {
     <aside v-if="editing && selected" class="inspector" aria-label="格子设置">
       <strong translate="no">{{ cardById[selected.id]?.title }}</strong>
       <div class="inspector-row"><span>大小</span>
-        <div class="segmented"><button v-for="(name, size) in SIZE_NAMES" :key="size" type="button" :aria-pressed="selected.size === size" @click="setSize(size)">{{ name }}</button></div>
+        <div class="segmented"><button v-for="(name, size) in hasPanel(selected) ? PANEL_SIZES : SIZE_NAMES" :key="size" type="button" :aria-pressed="selected.size === size || (hasPanel(selected) && size === 'auto' && selected.size !== 's')" @click="setSize(size)">{{ name }}</button></div>
       </div>
       <label class="inspector-row"><span>分组</span><select :value="selected.group" @change="setGroup($event.target.value)"><option v-for="option in groupOptions" :key="option.id" :value="option.id">{{ option.name }}</option></select></label>
       <div class="inspector-row">

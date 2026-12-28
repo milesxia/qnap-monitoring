@@ -19,7 +19,7 @@ export const OPEN_MODES = [
 ]
 export const SPLIT_MIN = 22
 export const SPLIT_MAX = 70
-export const DEFAULTS = { design: 'glass', scheme: 'auto', motion: 'full', tileSize: 'm', homeSplit: 34, phoneSplit: 40, homeDirection: 'row', homeSwap: false, openMode: 'tab' }
+export const DEFAULTS = { design: 'glass', scheme: 'auto', motion: 'full', tileSize: 'm', homeSplit: 34, phoneSplit: 40, homeDirection: 'row', homeSwap: false, openMode: 'tab', homeWindows: ['temps', 'fans', 'cards', 'storage', 'network', 'processes', 'device'] }
 
 const has = (list, value) => list.some((item) => (Array.isArray(item) ? item[0] : item.id) === value)
 
@@ -43,5 +43,6 @@ export function normalizeAppearance(raw) {
     homeDirection: source.homeDirection === 'column' ? 'column' : 'row',
     homeSwap: source.homeSwap === true,
     openMode: has(OPEN_MODES, source.openMode) ? source.openMode : DEFAULTS.openMode,
+    homeWindows: Array.isArray(source.homeWindows) ? [...new Set(source.homeWindows)].filter((id) => DEFAULTS.homeWindows.includes(id)) : [...DEFAULTS.homeWindows],
   }
 }

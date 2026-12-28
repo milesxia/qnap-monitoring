@@ -6,6 +6,7 @@ import { appearance } from '../lib/appearance.js'
 import { loadError, unwatchMetrics, watchMetrics } from '../lib/metrics.js'
 import { useSession } from '../lib/session.js'
 import ServicesPane from './ServicesPane.vue'
+import SystemWindows from './system/SystemWindows.vue'
 import './home.css'
 
 const PANELS = {
@@ -79,6 +80,7 @@ onBeforeUnmount(() => {
     <div class="pane pane-system" @click="openMonitor">
       <p v-if="loadError" class="error-box">读取系统数据失败：{{ loadError }}</p>
       <component :is="panel" />
+      <SystemWindows v-if="appearance.homeWindows.length" />
     </div>
     <div v-if="!user.display" class="divider" role="separator" tabindex="0" :aria-orientation="horizontal ? 'vertical' : 'horizontal'" aria-label="拖动调整两边的比例" :aria-valuenow="Math.round(share)" :aria-valuemin="SPLIT_MIN" :aria-valuemax="SPLIT_MAX" title="拖动调整两边的比例，双击恢复默认"
       @pointerdown="start" @pointermove="move" @pointerup="stop" @pointercancel="stop" @dblclick="appearance[key] = DEFAULTS[key]" @keydown="onKey"><i class="m-frame"><b></b></i></div>

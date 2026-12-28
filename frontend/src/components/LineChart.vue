@@ -5,6 +5,7 @@ import { localizeChart, uiLocale } from '../i18n/index.js'
 import { appearance, motion, scheme } from '../lib/appearance.js'
 import { niceRateMax } from '../lib/chart.js'
 import { formatBytes } from '../lib/format.js'
+import { formatBitsRate } from '../monitor/pcie.js'
 
 const props = defineProps({
   series: { type: Array, required: true }, // [{ name, data: [[time, value]] }]
@@ -23,7 +24,8 @@ function axisText(value) {
   if (props.unit === '°C') return `${Math.round(value)}°`
   if (props.unit === 'B/s') return `${formatBytes(value)}/s`
   const short = new Intl.NumberFormat(uiLocale(), { notation: 'compact', maximumFractionDigits: 1 }).format(value)
-  return props.unit === 'bit/s' ? `${short}b/s` : props.unit === 'W' ? `${short} W` : short
+  if (props.unit === 'bit/s') return formatBitsRate(value)
+  return props.unit === 'W' ? `${short} W` : short
 }
 const valueText = (value) => (value === null || value === undefined ? '—' : props.unit === 'B/s' ? `${formatBytes(value)}/s` : props.unit === '%' || props.unit === '°C' ? `${Number(value).toFixed(1)}${props.unit === '%' ? '%' : ' °C'}` : axisText(value))
 

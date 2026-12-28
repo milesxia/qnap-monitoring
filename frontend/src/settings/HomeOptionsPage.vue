@@ -6,6 +6,7 @@ import { apiGet, apiRequest } from '../lib/api.js'
 import { appearance } from '../lib/appearance.js'
 import { OPEN_MODES } from '../design/designs.js'
 import { CAROUSEL_CHOICES } from '../home/layout.js'
+import { WINDOWS } from '../home/system/windows.js'
 import { applyHome, home, loadHome } from '../lib/home.js'
 import { useSession } from '../lib/session.js'
 import { notify } from '../lib/toast.js'
@@ -18,6 +19,20 @@ const saved = ref('')
 const state = reactive({ saving: false, applying: false, error: '' })
 const dirty = computed(() => JSON.stringify(form) !== saved.value)
 const carousel = reactive({ seconds: 0, layout: null, stamp: null, ready: false })
+
+// The monitoring windows: the shown ones in their order, then the rest.
+const windows = computed(() => [...appearance.homeWindows.map((id) => WINDOWS.find((item) => item[0] === id)), ...WINDOWS.filter((item) => !appearance.homeWindows.includes(item[0]))].filter(Boolean).map(([id, name, note]) => ({ id, name, note, on: appearance.homeWindows.includes(id) })))
+function toggleWindow(id) {
+  appearance.homeWindows = appearance.homeWindows.includes(id) ? appearance.homeWindows.filter((item) => item !== id) : [...appearance.homeWindows, id]
+}
+function moveWindow(id, delta) {
+  const list = [...appearance.homeWindows]
+  const from = list.indexOf(id)
+  const to = from + delta
+  if (from < 0 || to < 0 || to >= list.length) return
+  ;[list[from], list[to]] = [list[to], list[from]]
+  appearance.homeWindows = list
+}
 
 function fill() {
   Object.assign(form, JSON.parse(JSON.stringify({ page_title: home.page_title, slogan: home.slogan, hero: home.hero, search_engines: home.search_engines, default_engine: home.default_engine, group_bar: home.group_bar })))
@@ -90,6 +105,10 @@ onMounted(async () => {
       <div v-if="carousel.ready" class="setting-row"><span><strong>全屏展示时轮播分组</strong><small>挂墙展示时，每隔一段时间换一个分组。从右上角的头像菜单进入全屏。</small></span><select :value="carousel.seconds" aria-label="轮播间隔" @change="setCarousel(Number($event.target.value))"><option v-for="seconds in CAROUSEL_CHOICES" :key="seconds" :value="seconds">{{ seconds ? `每 ${seconds} 秒` : '不轮播' }}</option></select></div>
     </section>
 
+    <section class="panel"><div class="panel-title"><h2>首页的监控窗口</h2><span>只影响你自己的首页</span></div>
+      <ul class="win-list"><li v-for="(item, index) in windows" :key="item.id"><label><input type="checkbox" :checked="item.on" @change="toggleWindow(item.id)" /><span><b>{{ item.name }}</b><small>{{ item.note }}</small></span></label><span v-if="item.on" class="win-moves"><button type="button" class="ghost small" :disabled="index === 0" :aria-label="`${item.name}上移`" @click="moveWindow(item.id, -1)">↑</button><button type="button" class="ghost small" :disabled="index === appearance.homeWindows.length - 1" :aria-label="`${item.name}下移`" @click="moveWindow(item.id, 1)">↓</button></span></li></ul>
+    </section>
+
     <form class="panel home-form" @submit.prevent="save">
       <div class="panel-title"><h2>所有人看到的内容</h2><span v-if="!isAdmin">只有管理员可以修改</span></div>
       <fieldset :disabled="!isAdmin">
@@ -113,5 +132,6 @@ onMounted(async () => {
 
 <style>
 .home-form fieldset { display: grid; gap: 18px; margin: 0 0 18px; padding: 0; border: 0; min-width: 0; } .home-form-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; } .home-form-checks { display: flex; flex-wrap: wrap; gap: 6px 24px; } .home-form-checks label { display: flex; align-items: center; gap: 9px; min-height: 40px; color: var(--skin-text); font-size: 15px; }
+.win-list { display: grid; margin: 0; padding: 0; list-style: none; } .win-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; border-top: 1px solid var(--skin-border-soft); } .win-list li:first-child { border-top: 0; } .win-list label { flex: 1; display: flex; align-items: center; gap: 14px; min-height: 48px; color: var(--skin-text); font-size: 15px; } .win-list b { font-weight: 500; } .win-list small { display: block; color: var(--skin-muted); font-size: 13px; } .win-moves { display: flex; gap: 6px; }
 .engines { display: grid; gap: 10px; justify-items: start; } .engines h3 { font-size: 16px; font-weight: 600; } .engine { display: grid; grid-template-columns: auto minmax(90px, 160px) minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; } @media (max-width: 760px) { .engine { grid-template-columns: auto minmax(0, 1fr) auto; } .engine input:nth-of-type(3) { grid-column: 2 / -1; } }
 </style>

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { uiLocale } from '../i18n/index.js'
 import { home, services } from '../lib/home.js'
 import { series, summary, system } from '../lib/metrics.js'
+import { cardFigures } from '../monitor/pcie.js'
 
 const UNITS = ['B/s', 'KB/s', 'MB/s', 'GB/s']
 export function rateParts(value) {
@@ -33,6 +34,16 @@ export function usedOfTotal(used, total) {
   const [b, unitB] = capacityParts(total)
   return unitA === unitB ? `${a} / ${b} ${unitB}` : `${a} ${unitA} / ${b} ${unitB}`
 }
+// The one large temperature says whose it is; the others follow in small print.
+export function heatLine(data, main) {
+  const rows = []
+  const add = (label, value) => { if (Number(value) > 0) rows.push({ label, value: Math.round(value) }) }
+  if (main === 'cpu') add('系统', data.system_temperature)
+  for (const device of data.pcie_devices || []) if (device.category === 'GPU') add('显卡', cardFigures(data, device).temperature)
+  const disks = (data.disks || []).map((row) => Number(row.temperature)).filter((value) => value > 0)
+  if (disks.length) add('硬盘最高', Math.max(...disks))
+  return rows
+}
 const whole = (value) => (value === null || value === undefined ? '—' : String(Math.round(value)))
 const tenth = (value) => (value === null || value === undefined ? '—' : Number(value).toFixed(1))
 
@@ -50,7 +61,9 @@ export function useFigures() {
 
   const figures = computed(() => {
     const s = system.value
+    const fans = (summary.value?.fans || []).map((row) => Number(row.rpm)).filter((value) => value > 0)
     return {
+      heat: s.tempOf === 'cpu' ? 'CPU 温度' : '系统温度', heatLine: heatLine(summary.value || {}, s.tempOf), average: s.cpuAverage === null ? '' : `1 分钟平均 ${Math.round(s.cpuAverage)}%`, fans: fans.map((value) => Math.round(value)),
       cpu: whole(s.cpu), memory: tenth(s.memory), temp: whole(s.temp), fan: s.fan === null ? '—' : String(Math.round(s.fan)), hasFan: s.fan !== null,
       down: rateParts(s.rx), up: rateParts(s.tx), storage: whole(s.storage), storageText: usedOfTotal(s.storageUsed, s.storageTotal), memoryText: usedOfTotal(s.memoryUsed, s.memoryTotal),
       disks: s.disks.map((disk, index) => ({ ...disk, text: disk.temp === null ? disk.health.label : `${Math.round(disk.temp)} °C`, short: disk.temp === null ? '—' : `${Math.round(disk.temp)}°`, delay: `${index * -0.7}s` })),

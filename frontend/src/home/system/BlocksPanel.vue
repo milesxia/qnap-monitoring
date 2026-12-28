@@ -24,12 +24,10 @@ const bars = computed(() => {
 <template>
   <section class="sys sys-blocks" aria-label="系统运行数据">
     <header><svg class="bk-turn m-frame" viewBox="0 0 400 400" aria-hidden="true"><path :d="cookie" /></svg><h1><span>{{ hello }}</span><small>{{ state || s.device }}</small></h1></header>
-    <div class="bk cpu"><svg class="bk-flower" viewBox="0 0 400 400" aria-hidden="true" :style="{ animationDuration: `${Math.max(3, 24 - (s.cpu || 0) * 0.22)}s` }"><path :d="flower" /></svg><p><strong class="num">{{ f.cpu }}%</strong><span>CPU</span></p></div>
+    <div class="bk cpu"><svg class="bk-flower" viewBox="0 0 400 400" aria-hidden="true" :style="{ animationDuration: `${Math.max(3, 24 - (s.cpu || 0) * 0.22)}s` }"><path :d="flower" /></svg><p><strong class="num">{{ f.cpu }}%</strong><span>CPU</span><small v-if="s.cpuAverage !== null" class="num" title="最近 1 分钟的平均值">1 分钟 {{ Math.round(s.cpuAverage) }}%</small></p></div>
     <div class="bk mem"><span>内存</span><strong class="num">{{ f.memory }}%</strong><div class="bk-wave" aria-hidden="true"><i :style="{ width: `${s.memory || 0}%` }"><svg viewBox="0 0 480 20" preserveAspectRatio="none"><path :d="wavy" /></svg></i><b></b></div></div>
     <div class="bk net"><p class="num"><strong>↓ {{ f.down[0] }}<small>{{ f.down[1] }}</small></strong><strong>↑ {{ f.up[0] }}<small>{{ f.up[1] }}</small></strong></p><div class="bk-bars" aria-hidden="true"><i v-for="(bar, index) in bars" :key="index" :class="{ up: bar.up, still: !bar.busy }" :style="{ height: bar.height, animationDelay: bar.delay, animationDuration: bar.time }"></i></div></div>
-    <div class="bk heat"><div><span>温度</span><strong class="num">{{ f.temp }}°C</strong><span v-if="f.hasFan" class="num">{{ f.fan }} 转/分</span></div><svg v-if="f.hasFan" class="sys-fan" viewBox="0 0 24 24" aria-hidden="true" :style="{ animationDuration: `${turnSeconds(s.fan)}s` }"><path :d="FAN" /></svg></div>
-    <div class="bk disk"><span>硬盘</span><ul class="num" :class="{ many: f.disks.length > 4 }"><li v-for="disk in f.disks" :key="disk.id" :title="`硬盘 ${disk.id}：${disk.health.label}`"><i :data-tone="disk.health.tone" :style="{ animationDelay: disk.delay }"></i>{{ disk.short }}</li></ul><p v-if="!f.disks.length">没有读到硬盘</p></div>
-    <div class="bk pool"><p><span>存储</span><strong class="num">{{ f.storageText }}</strong></p><div v-if="s.storage !== null" class="bk-wave" aria-hidden="true"><i :style="{ width: `${s.storage}%` }"><svg viewBox="0 0 480 20" preserveAspectRatio="none"><path :d="wavy" /></svg></i><b></b></div><p v-else>正在统计，第一次需要几分钟</p></div>
+    <div class="bk heat"><div><span>{{ f.heat }}</span><strong class="num">{{ f.temp }}°C</strong></div><p class="num"><span v-for="part in f.heatLine" :key="part.label"><span>{{ part.label }}</span> {{ part.value }}°</span></p><svg v-if="f.hasFan" class="sys-fan" viewBox="0 0 24 24" aria-hidden="true" :style="{ animationDuration: `${turnSeconds(s.fan)}s` }"><path :d="FAN" /></svg></div>
   </section>
 </template>
 
@@ -56,13 +54,6 @@ const bars = computed(() => {
 .bk-bars { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; overflow: hidden; }
 .bk-bars i { width: 8px; border-radius: 4px; background: var(--d2); animation: bk-bar 1.2s ease-in-out infinite; transition: height 1.6s ease; } .bk-bars i.up { background: var(--d7); } .bk-bars i.still { animation: none; }
 @keyframes bk-bar { 50% { transform: scaleY(.45); } }
-.bk.heat, .bk.disk { min-height: 148px; padding: 20px; background: var(--t3); border-radius: 40px 14px 40px 40px; }
-.bk.heat { display: flex; justify-content: space-between; } .bk.heat strong { display: block; margin: 8px 0 14px; font-size: 32px; } .bk.heat .sys-fan { width: 58px; height: 58px; fill: var(--d3); }
-.bk.heat div span:last-child:not(:first-child) { font-size: 14px; }
-.bk.disk { display: flex; flex-direction: column; justify-content: space-between; border-radius: 40px; background: var(--t5); }
-.bk.disk ul { display: flex; gap: 4px clamp(4px, 5cqi, 18px); padding: 0; list-style: none; font-size: 13px; text-align: center; }
-.bk.disk ul.many { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 2px; } .bk.disk ul.many i { width: 18px; height: 14px; margin-bottom: 1px; } .bk.disk ul.many li { line-height: 17px; font-size: 12px; }
-.bk.disk i { display: block; width: 26px; height: 42px; margin: 0 auto 4px; border-radius: 13px; background: var(--d5); transform-origin: 50% 100%; animation: bk-pop 1.8s ease-in-out infinite; } .bk.disk i[data-tone="warn"], .bk.disk i[data-tone="bad"] { background: var(--bad); }
-@keyframes bk-pop { 50% { transform: scaleY(.76); } }
-.bk.pool { grid-column: span 2; padding: 20px 24px; border-radius: 14px 40px 40px 40px; background: var(--t7); } .bk.pool p { display: flex; justify-content: space-between; } .bk.pool .bk-wave { margin-top: 12px; } .bk.pool svg { stroke: var(--d7); } .bk.pool b { background: color-mix(in srgb, var(--d7) 28%, transparent); }
+.bk.heat { grid-column: span 2; padding: 22px 24px; background: var(--t3); border-radius: 40px 14px 40px 40px; } .bk.cpu small { display: block; font-size: 12px; font-weight: 500; }
+.bk.heat { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .bk.heat strong { display: block; margin-top: 8px; font-size: 36px; } .bk.heat p { flex: 1; display: grid; gap: 2px; font-size: 14px; } .bk.heat .sys-fan { flex: none; width: 58px; height: 58px; fill: var(--d3); }
 </style>

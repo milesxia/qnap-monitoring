@@ -140,8 +140,10 @@ export function columnsFor(width, tileSize, gap = 12) {
 // its tiles would become wider than three columns.
 export function packSections(sections, cols, widthOf) {
   const rest = sections.map((section) => {
-    const cells = section.items.map((item) => ({ item, w: Math.min(cols, Math.max(1, widthOf(item))) }))
-    const full = section.sites || section.collapsed || !cells.length
+    // Services shown as large cards stand above the tiles of their group, across the whole width.
+    const panels = section.panels || []
+    const cells = section.items.filter((item) => !panels.includes(item)).map((item) => ({ item, w: Math.min(cols, Math.max(1, widthOf(item))) }))
+    const full = section.sites || section.collapsed || !cells.length || panels.length > 0
     return { section, cells, span: full ? cols : Math.min(cols, cells.reduce((sum, cell) => sum + cell.w, 0)), full }
   })
   const placed = []
@@ -161,7 +163,7 @@ export function packSections(sections, cols, widthOf) {
     }
     placed.push(...row)
   }
-  return placed.map((entry) => ({ ...entry.section, span: Math.max(1, entry.span), cells: entry.section.sites ? entry.cells : fillLines(entry.cells, entry.span, cols) }))
+  return placed.map((entry) => ({ ...entry.section, panels: entry.section.panels || [], span: Math.max(1, entry.span), cells: entry.section.sites ? entry.cells : fillLines(entry.cells, entry.span, cols) }))
 }
 
 const maxWidth = (cols) => Math.min(cols, cols >= 5 ? 3 : 2)

@@ -7,7 +7,7 @@ const rate = (value) => `${formatBytes(value)}/s`
 
 export function pcieMetricTitle(item, index = 0) {
   const labels = item.labels || {}
-  const prefix = [labels.slot, labels.model || labels.interface || labels.device].filter(Boolean).join(' · ')
+  const prefix = labels.model || labels.interface || labels.device || ''
   const suffix = ({
     qnap_pcie_gpu_utilization_percent: 'GPU',
     qnap_pcie_accelerator_utilization_percent: 'AI',
@@ -84,11 +84,29 @@ export function pcieDeviceStats(data, device) {
   add('sensor-fan', '风扇', pcieAggregate(data, device, 'qnap_pcie_sensor_fan_rpm'), value => `${fixed(value, 0)} RPM`)
   add('nic-rx', '下载', pcieAggregate(data, device, 'qnap_pcie_nic_receive_bits_per_second', 'sum'), formatBitsRate)
   add('nic-tx', '上传', pcieAggregate(data, device, 'qnap_pcie_nic_transmit_bits_per_second', 'sum'), formatBitsRate)
-  add('nic-speed', '链路', pcieAggregate(data, device, 'qnap_pcie_nic_speed_mbps', 'sum'), value => `${fixed(value, 0)} Mbps`)
+  add('nic-speed', '链路', pcieAggregate(data, device, 'qnap_pcie_nic_speed_mbps', 'sum'), value => (value >= 1000 ? `${Number((value / 1000).toFixed(1))} Gbps` : `${fixed(value, 0)} Mbps`))
   add('storage-read', '读取', pcieAggregate(data, device, 'qnap_pcie_storage_read_bytes_per_second', 'sum'), rate)
   add('storage-write', '写入', pcieAggregate(data, device, 'qnap_pcie_storage_write_bytes_per_second', 'sum'), rate)
   add('storage-capacity', '容量', pcieAggregate(data, device, 'qnap_pcie_storage_capacity_bytes', 'sum'), formatBytes)
   return stats.slice(0, 8)
+}
+
+// What kind of card it is, in plain words. The collector's own codes stay out of sight.
+const CATEGORIES = { GPU: '显卡', 'NVMe/QM2': 'NVMe 硬盘', 'SATA/HBA': 'SATA 扩展卡', 'SAS/HBA': 'SAS 扩展卡', Ethernet_NIC: '网卡', Other_Network: '网卡', Network_Controller: '网卡', 'USB/Thunderbolt': 'USB/雷电卡', Fibre_Channel: '光纤通道卡', InfiniBand: 'InfiniBand 卡', 'Wi-Fi': '无线网卡', Wireless_Controller: '无线网卡', AI_Accelerator: 'AI 加速卡', Storage_Controller: '存储控制器', Multimedia_Device: '多媒体设备', Serial_Bus_Controller: '总线控制器', Encryption_Device: '加密卡', Instrumentation_Device: '信号处理设备' }
+export function cardCategory(device) {
+  const category = String(device?.category || '')
+  return CATEGORIES[category] || (/[\u4e00-\u9fff]/.test(category) ? category : '扩展设备')
+}
+
+// The figures a card shows as bars or among the temperatures; null where it reports none.
+export function cardFigures(data, device) {
+  const read = (names, mode) => pcieAggregate(data, device, names, mode)
+  return {
+    load: read(['qnap_pcie_gpu_utilization_percent', 'qnap_pcie_accelerator_utilization_percent']),
+    memory: read(['qnap_pcie_gpu_memory_usage_percent', 'qnap_pcie_accelerator_memory_usage_percent']),
+    memoryUsed: read(['qnap_pcie_gpu_memory_used_bytes', 'qnap_pcie_accelerator_memory_used_bytes']), memoryTotal: read(['qnap_pcie_gpu_memory_total_bytes', 'qnap_pcie_accelerator_memory_total_bytes']),
+    temperature: read(['qnap_pcie_gpu_temperature_celsius', 'qnap_pcie_storage_temperature_celsius', 'qnap_pcie_sensor_temperature_celsius']),
+  }
 }
 
 export function hasHardwareMetric(data, names) {

@@ -41,6 +41,15 @@ export function fanName(row, index) {
   return name || `风扇 ${index + 1}`
 }
 
+// One temperature per card, although a graphics card reports it twice.
+const CARD_TEMPERATURES = ['qnap_pcie_sensor_temperature_celsius', 'qnap_pcie_storage_temperature_celsius', 'qnap_pcie_gpu_temperature_celsius']
+function cardTemperatures(data) {
+  const cards = {}
+  for (const name of CARD_TEMPERATURES) for (const item of data.hardware || []) if (item.metric === name && item.value > 0) cards[item.labels?.bdf || ''] = { name: item.labels?.model || '扩展卡', value: number(item.value) }
+  return cards
+}
+const named = (rows) => Object.fromEntries(Object.entries(rows || {}).map(([id, [name, value]]) => [id, { name, value }]))
+
 function pointFrom(data) {
   const temps = {}
   for (const [index, row] of (data.disks || []).entries()) temps[diskKey(row, index)] = { name: diskName(row, index), value: number(row.temperature) }
@@ -59,7 +68,7 @@ function pointFrom(data) {
     rx: number(data.network?.rx_bps), tx: number(data.network?.tx_bps),
     temp: number(data.cpu_temperature) ?? number(data.system_temperature),
     fan: speeds.length ? Math.max(...speeds) : null,
-    cpuTemp: number(data.cpu_temperature), systemTemp: number(data.system_temperature), disks: temps, fans, hardware,
+    cpuTemp: number(data.cpu_temperature), systemTemp: number(data.system_temperature), disks: temps, fans, hardware, cards: cardTemperatures(data),
   }
 }
 
@@ -67,7 +76,9 @@ async function seed() {
   try {
     const data = await apiGet('/api/dashboard/recent')
     for (const item of data?.points || []) {
-      const point = { ts: item.ts * 1000, cpu: item.cpu, memory: item.memory, rx: item.rx, tx: item.tx, temp: item.cpu_temp ?? item.system_temp, fan: item.fan, cpuTemp: item.cpu_temp, systemTemp: item.system_temp, disks: {}, fans: {}, hardware: {} }
+      const point = { ts: item.ts * 1000, cpu: item.cpu, memory: item.memory, rx: item.rx, tx: item.tx, temp: item.cpu_temp ?? item.system_temp, fan: item.fan, cpuTemp: item.cpu_temp, systemTemp: item.system_temp, hardware: {}, cards: named(item.cards),
+        disks: Object.fromEntries(Object.entries(item.disks || {}).map(([id, value]) => [id, { name: `硬盘 ${id}`, value }])),
+        fans: Object.fromEntries(Object.entries(item.fans || {}).map(([id, [name, value]], index) => [id, { name: fanName({ fan_name: name }, index), value }])) }
       recent.push(point)
       push(point)
       lastTs = point.ts
@@ -145,7 +156,7 @@ export const system = computed(() => {
   })
   return {
     ready: Boolean(summary.value),
-    cpu: number(data.cpu_percent), memory: number(data.memory?.percent), memoryUsed: number(data.memory?.used_bytes), memoryTotal: number(data.memory?.total_bytes),
+    cpu: number(data.cpu_percent), cpuAverage: number(data.cpu_average_percent), tempOf: number(data.cpu_temperature) !== null ? 'cpu' : 'system', memory: number(data.memory?.percent), memoryUsed: number(data.memory?.used_bytes), memoryTotal: number(data.memory?.total_bytes),
     temp, fan: fans.length ? Math.max(...fans) : null,
     rx: number(data.network?.rx_bps), tx: number(data.network?.tx_bps),
     disks,

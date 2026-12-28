@@ -18,16 +18,13 @@ const wave = (seed, depth) => {
 <template>
   <section class="sys sys-glass" aria-label="系统运行数据">
     <header v-if="time || date || state"><h1 v-if="time" class="num" translate="no">{{ time }}</h1><p><span v-if="date">{{ date }}</span><span v-if="state">{{ state }}</span></p></header>
-    <div class="gl-card gl-chart"><div class="gl-row"><span>CPU</span><strong class="num">{{ f.cpu }}<small>%</small></strong></div><FlowChart :values="series.cpu" :max="100" :floor="20" :height="86" :width="2.5" fill="var(--area)" :tick="tick" /></div>
+    <div class="gl-card gl-chart"><div class="gl-row"><span>CPU<small v-if="f.average" class="gl-note num">{{ f.average }}</small></span><strong class="num">{{ f.cpu }}<small>%</small></strong></div><FlowChart :values="series.cpu" :max="100" :floor="20" :height="86" :width="2.5" fill="var(--area)" :tick="tick" /></div>
     <div class="gl-pair">
       <div class="gl-card gl-water"><div class="gl-level" aria-hidden="true" :style="{ height: `${s.memory ?? 0}%` }"><svg class="slow" viewBox="0 0 480 60" preserveAspectRatio="none"><path :d="wave(0, 9)" /></svg><svg viewBox="0 0 480 60" preserveAspectRatio="none"><path :d="wave(3, 7)" /></svg></div><span>内存</span><strong class="num">{{ f.memory }}<small>%</small></strong><span class="gl-note num">{{ f.memoryText }}</span></div>
-      <div class="gl-card gl-heat"><div><span>温度</span><strong class="num">{{ f.temp }}<small>°C</small></strong><span v-if="f.hasFan" class="gl-note num">{{ f.fan }} 转/分</span></div><svg v-if="f.hasFan" class="sys-fan" viewBox="0 0 24 24" aria-hidden="true" :style="{ animationDuration: `${turnSeconds(s.fan)}s` }"><path :d="FAN" /></svg></div>
+      <div class="gl-card gl-heat"><div><span>{{ f.heat }}</span><strong class="num">{{ f.temp }}<small>°C</small></strong><span class="gl-note num"><span v-for="part in f.heatLine" :key="part.label"><span>{{ part.label }}</span> {{ part.value }}°</span></span></div><svg v-if="f.hasFan" class="sys-fan" viewBox="0 0 24 24" aria-hidden="true" :style="{ animationDuration: `${turnSeconds(s.fan)}s` }"><path :d="FAN" /></svg></div>
     </div>
     <div class="gl-card gl-chart"><div class="gl-row"><span>网络</span><span class="gl-net num"><b class="down">↓ {{ f.down[0] }}<small>{{ f.down[1] }}</small></b><b class="up">↑ {{ f.up[0] }}<small>{{ f.up[1] }}</small></b></span></div>
       <div class="gl-lines"><FlowChart :values="series.rx" :floor="200000" :height="62" :width="2.5" fill="var(--area)" :tick="tick" /><FlowChart :values="series.tx" :floor="200000" :height="62" :width="2.5" stroke="var(--line-2)" :tick="tick" /></div></div>
-    <div class="gl-card gl-store"><div class="gl-row"><span>硬盘与存储</span><span class="num gl-note">{{ f.storageText }}</span></div>
-      <ul v-if="f.disks.length"><li v-for="disk in f.disks" :key="disk.id" class="num" :title="`硬盘 ${disk.id}：${disk.health.label}`"><span>{{ disk.text }}</span><i class="sys-lamp" :data-tone="disk.health.tone" :style="{ animationDelay: disk.delay }"></i></li></ul>
-      <div v-if="s.storage !== null" class="gl-bar" role="img" :aria-label="`存储已用 ${f.storage}%`"><i :style="{ width: `${s.storage}%` }"><b class="m-frame"></b></i></div><p v-else class="gl-note">正在统计存储空间，第一次需要几分钟。</p></div>
   </section>
 </template>
 
@@ -58,12 +55,5 @@ const wave = (seed, depth) => {
 .gl-level svg { position: absolute; left: 0; top: -12px; width: 200%; height: calc(100% + 12px); fill: var(--water-1, rgba(126, 196, 222, .34)); animation: sys-flow 14s linear infinite; }
 .gl-level svg.slow { animation-duration: 23s; }
 .gl-heat { display: flex; justify-content: space-between; }
-.gl-heat .sys-fan { width: 56px; height: 56px; fill: var(--skin-text); opacity: .9; }
-.gl-store { padding: 18px 20px 20px; }
-.gl-store ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 10px; margin: 14px 0; padding: 0; list-style: none; }
-.gl-store li { display: flex; align-items: center; justify-content: space-between; min-height: 42px; padding: 0 12px; border-radius: 13px; background: var(--skin-nav-active); font-size: 14px; }
-.gl-bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
-.gl-bar i { display: block; height: 100%; border-radius: 4px; background: var(--skin-text); overflow: hidden; transition: width 1.8s ease; }
-.gl-bar b { display: block; width: 34%; height: 100%; background: var(--line); animation: sys-sheen 3.6s ease-in-out infinite; }
-:root[data-scheme="light"] .gl-bar i { background: var(--skin-accent); } :root[data-scheme="light"] .gl-bar b { background: rgba(255, 255, 255, .55); }
+.gl-heat .sys-fan { flex: none; width: 48px; height: 48px; fill: var(--skin-text); opacity: .9; } .gl-heat .gl-note > span { display: block; font-size: 13px; line-height: 1.4; } .gl-row > span > .gl-note { margin-left: 10px; font-size: 13px; }
 </style>
