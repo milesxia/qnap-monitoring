@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 
-from app.auth.dependencies import current_user
+from app.auth.dependencies import current_user, require_role
 from app.services import history_policy
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -23,6 +24,30 @@ async def summary(request: Request, user=Depends(current_user)):
 async def recent(request: Request, user=Depends(current_user)):
     """The last ten minutes of the main figures, every five seconds, from memory."""
     return {"interval_seconds": 5, "points": list(request.app.state.collectors.recent)}
+
+
+@router.get("/figures")
+def figures(request: Request, user=Depends(current_user)):
+    """The ways to count CPU and memory next to what QTS itself reports."""
+    collectors = request.app.state.collectors
+    return collectors.figures.describe(list(collectors.recent))
+
+
+class FiguresBody(BaseModel):
+    memory: str | None = None
+    cpu: str | None = None
+
+
+@router.put("/figures")
+def choose_figures(body: FiguresBody, request: Request, user=Depends(require_role("admin"))):
+    collectors = request.app.state.collectors
+    try:
+        collectors.figures.choose(memory=body.memory, cpu=body.cpu)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="没有这种统计方式。") from exc
+    request.app.state.app_db.audit(user, "dashboard.figures",
+                                   {key: value for key, value in (("memory", body.memory), ("cpu", body.cpu)) if value})
+    return collectors.figures.describe(list(collectors.recent))
 
 
 @router.post("/refresh")

@@ -17,6 +17,7 @@ from app.api import integrations as integrations_api
 from app.api import appearance as appearance_api
 from app.api import security_center as security_center_api
 from app.collectors.manager import CollectorManager
+from app.services.host_figures import SETTING_KEY as FIGURES_KEY, HostFigures
 from app.config import settings
 from app.storage.app_db import AppDB
 from app.storage.docker_db import DockerDB
@@ -120,6 +121,7 @@ async def lifespan(app: FastAPI):
     app.state.collectors = CollectorManager(
         app.state.metrics_db,
         lambda: history_policy.enabled(app.state.app_db),
+        HostFigures(lambda: app.state.app_db.get_setting(FIGURES_KEY, ""), lambda text: app.state.app_db.set_setting(FIGURES_KEY, text)),
     )
     await app.state.module_registry.start_all()
     try:

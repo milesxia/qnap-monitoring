@@ -3,6 +3,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PROC_ROOT = os.environ.get("QNAP_REALTIME_PROC_ROOT", "/host-proc")
@@ -14,7 +15,12 @@ PORT = int(os.environ.get("QNAP_REALTIME_EXPORTER_PORT", "9277"))
 BIND = os.environ.get("QNAP_EXPORTER_BIND", "127.0.0.1")
 BIND_RETRY_SECONDS = 30
 EXPORTER_VERSION = os.environ.get("QNAP_REALTIME_EXPORTER_VERSION", "8.16")
+# Each reading covers everything since the reading about this long ago, so no moment between two
+# readings goes unseen. A one-second glance every five seconds was off by 10 points on average, 21 at worst.
+AVERAGE_SECONDS = max(2.0, min(60.0, float(os.environ.get("QNAP_REALTIME_AVERAGE_SECONDS", "5"))))
+# Only for the first reading, or after a long pause, when there is nothing recent to compare with.
 SAMPLE_WINDOW_SECONDS = max(0.2, min(2.0, float(os.environ.get("QNAP_REALTIME_SAMPLE_SECONDS", "1"))))
+MAX_WINDOW_SECONDS = 90.0
 
 CPU_STAT = os.path.join(PROC_ROOT, "stat")
 UPTIME_FILE = os.path.join(PROC_ROOT, "uptime")
@@ -34,9 +40,8 @@ ROUTE6_CANDIDATES = [
 ]
 
 state_lock = threading.Lock()
-previous = None
+snapshots = deque(maxlen=64)
 cached_payload = ""
-last_prometheus_scrape_monotonic = 0.0
 last_success_timestamp = 0.0
 
 
@@ -212,11 +217,9 @@ def cpu_lines(old, current):
             continue
         delta = [max(0, values[index] - previous_values[index]) for index in range(10)]
 
-        # Match SunPanel/gopsutil v3 cpu.Percent() semantics:
-        #   total = all counters - guest - guest_nice
+        #   total = all counters - guest - guest_nice (already inside user and nice)
         #   busy  = total - idle - iowait
-        # SunPanel samples for one second. qnap_realtime_sample_window_seconds
-        # reports the actual window used by this exporter.
+        # qnap_realtime_effective_scrape_interval_seconds reports the seconds covered.
         guest = delta[8]
         guest_nice = delta[9]
         total = sum(delta) - guest - guest_nice
@@ -234,7 +237,7 @@ def cpu_lines(old, current):
         legacy_busy_ticks = max(0, total - idle_ticks)
 
         cpu = "total" if key == "cpu" else key[3:]
-        labels = f'{{cpu="{prom_escape(cpu)}",source="proc",method="sunpanel_gopsutil_1s"}}'
+        labels = f'{{cpu="{prom_escape(cpu)}",source="proc",method="proc_stat_average"}}'
         values_map = {
             # Keep the established metric name as the dashboard main CPU.
             "usage_percent": busy_ticks * 100.0 / total,
@@ -597,17 +600,31 @@ def build_payload(old, current):
     return "\n".join(lines) + "\n"
 
 
+def pick_baseline(history, now):
+    """The newest snapshot that is a full averaging period old, else the oldest usable one."""
+    baseline = None
+    for item in history:
+        age = now - item["monotonic"]
+        if age > MAX_WINDOW_SECONDS or age < 1.0:
+            continue
+        if baseline is None or age >= AVERAGE_SECONDS * 0.9:
+            baseline = item
+    return baseline
+
+
 def refresh_for_prometheus():
-    global previous, cached_payload, last_prometheus_scrape_monotonic, last_success_timestamp
-    # Reproduce the SunPanel/gopsutil sampling model: take two host snapshots
-    # separated by a fixed one-second window. This prevents a manual refresh
-    # immediately after an automatic refresh from producing a tiny delta window.
-    old = snapshot()
-    time.sleep(SAMPLE_WINDOW_SECONDS)
+    global cached_payload, last_success_timestamp
     current = snapshot()
+    old = pick_baseline(snapshots, current["monotonic"])
+    if old is None:
+        old = current
+        time.sleep(SAMPLE_WINDOW_SECONDS)
+        current = snapshot()
+        snapshots.append(old)
+    snapshots.append(current)
+    while snapshots and current["monotonic"] - snapshots[0]["monotonic"] > MAX_WINDOW_SECONDS:
+        snapshots.popleft()
     cached_payload = build_payload(old, current)
-    previous = current
-    last_prometheus_scrape_monotonic = current["monotonic"]
     last_success_timestamp = current["wall"]
     return cached_payload
 

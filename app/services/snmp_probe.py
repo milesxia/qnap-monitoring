@@ -41,9 +41,10 @@ def _oid(text: str) -> bytes:
     return _tlv(0x06, body)
 
 
-def build_get(community: str, oid: str, request_id: int) -> bytes:
-    varbind = _tlv(0x30, _oid(oid) + b"\x05\x00")
-    pdu = _tlv(0xA0, _integer(request_id) + _integer(0) + _integer(0) + _tlv(0x30, varbind))
+def build_get(community: str, oid: str | tuple[str, ...], request_id: int) -> bytes:
+    oids = (oid,) if isinstance(oid, str) else oid
+    varbinds = b"".join(_tlv(0x30, _oid(item) + b"\x05\x00") for item in oids)
+    pdu = _tlv(0xA0, _integer(request_id) + _integer(0) + _integer(0) + _tlv(0x30, varbinds))
     return _tlv(0x30, _integer(1) + _tlv(0x04, community.encode()) + pdu)
 
 
@@ -60,7 +61,8 @@ def _read(data: bytes, index: int):
     return tag, data[index:index + length], index + length
 
 
-def parse_response(data: bytes, request_id: int):
+def _varbinds(data: bytes, request_id: int):
+    """(error, [(value_tag, value), ...]) in the order that was asked for."""
     tag, message, _ = _read(data, 0)
     if tag != 0x30:
         raise ValueError("not an SNMP message")
@@ -75,10 +77,47 @@ def parse_response(data: bytes, request_id: int):
     _, error, index = _read(pdu, index)
     _, _, index = _read(pdu, index)          # error index
     _, varbinds, _ = _read(pdu, index)
-    _, varbind, _ = _read(varbinds, 0)
-    _, _, index = _read(varbind, 0)          # oid
-    value_tag, value, _ = _read(varbind, index)
-    return int.from_bytes(error, "big"), value_tag, value
+    values, position = [], 0
+    while position < len(varbinds):
+        _, varbind, position = _read(varbinds, position)
+        _, _, index = _read(varbind, 0)      # oid
+        value_tag, value, _ = _read(varbind, index)
+        values.append((value_tag, value))
+    return int.from_bytes(error, "big"), values
+
+
+def parse_response(data: bytes, request_id: int):
+    error, values = _varbinds(data, request_id)
+    if not values:
+        raise ValueError("empty SNMP answer")
+    return error, *values[0]
+
+
+def _value(tag: int, raw: bytes):
+    if tag == 0x04:
+        return raw.decode("utf-8", "replace").strip()
+    if tag == 0x02:
+        return int.from_bytes(raw, "big", signed=True)
+    if tag in (0x41, 0x42, 0x43, 0x46):      # Counter32, Gauge32, TimeTicks, Counter64
+        return int.from_bytes(raw, "big")
+    return None                              # noSuchObject and friends
+
+
+def get_values(host: str, community: str, oids: tuple[str, ...], *, port: int = 161, timeout: float = 3.0) -> dict:
+    """One GET for a few values; {} when the agent does not answer. A missing value is None."""
+    request_id = secrets.randbelow(2 ** 31 - 2) + 1
+    try:
+        family, socktype, proto, _, address = socket.getaddrinfo(host, port, type=socket.SOCK_DGRAM)[0]
+        with socket.socket(family, socktype, proto) as sock:
+            sock.settimeout(timeout)
+            sock.connect(address)
+            sock.send(build_get(community, tuple(oids), request_id))
+            error, values = _varbinds(sock.recv(65535), request_id)
+    except (OSError, ValueError, IndexError):
+        return {}
+    if error or len(values) != len(oids):
+        return {}
+    return {oid: _value(*item) for oid, item in zip(oids, values)}
 
 
 def probe(host: str, community: str, *, port: int = 161, timeout: float = 2.0, attempts: int = 2) -> dict:

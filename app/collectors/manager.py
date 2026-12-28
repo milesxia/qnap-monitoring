@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from app.metrics import MetricSample, first_matching, parse_prometheus_text
+from app.services.host_figures import HostFigures
 from app.storage.metrics_db import MetricsDB
 
 
@@ -108,9 +109,13 @@ def should_persist(sample: MetricSample) -> bool:
 
 
 class CollectorManager:
-    def __init__(self, metrics_db: MetricsDB, recording: Callable[[], bool]):
+    def __init__(self, metrics_db: MetricsDB, recording: Callable[[], bool], figures: HostFigures | None = None):
         self.metrics_db = metrics_db
         self.recording = recording
+        self.figures = figures or HostFigures(reader=lambda: None)
+        # Which series each exporter sent last, so that what it no longer sends is dropped:
+        # a finished process must not stay in the list with the CPU it once used.
+        self._sent: dict[str, set] = {}
         self.latest: dict[tuple[str, tuple[tuple[str, str], ...]], MetricSample] = {}
         self.status: dict[str, CollectorStatus] = {target.name: CollectorStatus() for target in DEFAULT_TARGETS}
         self._lock = asyncio.Lock()
@@ -126,6 +131,7 @@ class CollectorManager:
         if self._tasks:
             return
         self._tasks = [asyncio.create_task(self._loop(target), name=f"collector-{target.name}") for target in DEFAULT_TARGETS]
+        self._tasks.append(asyncio.create_task(self._compare_loop(), name="collector-compare"))
 
     async def stop(self) -> None:
         tasks = list(self._tasks)
@@ -190,28 +196,24 @@ class CollectorManager:
         )
         return self._parse_memory_output(completed.stdout)
 
-    @staticmethod
-    def _is_dynamic_network_metric(name: str) -> bool:
-        return name.startswith((
-            "qnap_host_network_primary_",
-            "qnap_host_network_summary_",
-            "qnap_host_network_route_",
-            "qnap_host_network_adapter_",
-            "qnap_host_network_aggregate_",
-        ))
-
-    async def _merge_samples(self, samples: list[MetricSample], replace_network: bool = False) -> None:
+    async def _merge_samples(self, samples: list[MetricSample], source: str) -> None:
         async with self._lock:
-            if replace_network:
-                stale_keys = [
-                    key for key, current in self.latest.items()
-                    if self._is_dynamic_network_metric(current.name)
-                ]
-                for key in stale_keys:
-                    del self.latest[key]
-            for sample in samples:
-                key = (sample.name, tuple(sorted(sample.labels.items())))
-                self.latest[key] = sample
+            fresh = {(sample.name, tuple(sorted(sample.labels.items()))): sample for sample in samples}
+            for key in self._sent.get(source, set()) - fresh.keys():
+                self.latest.pop(key, None)
+            if source == "host":
+                # Direct readings made before this exporter's first answer carry no labels.
+                for name in {key[0] for key in fresh if key[0].startswith("qnap_host_memory_")}:
+                    if (name, ()) not in fresh:
+                        self.latest.pop((name, ()), None)
+            self._sent[source] = set(fresh)
+            self.latest.update(fresh)
+
+    async def _refresh_memory(self) -> None:
+        """Memory is read together with the CPU; the host exporter only runs every 30 seconds."""
+        memory = await asyncio.to_thread(self.figures.memory)
+        if memory:
+            await self._merge_manual_memory_samples([MetricSample(f"qnap_host_memory_{key}", {}, value) for key, value in memory.items()])
 
     async def _merge_manual_memory_samples(self, samples: list[MetricSample]) -> None:
         """Update the existing Telegraf memory series instead of creating duplicates.
@@ -245,8 +247,8 @@ class CollectorManager:
             started = time.monotonic()
             try:
                 realtime_text = await asyncio.to_thread(self._fetch_sync, realtime)
-                realtime_samples = parse_prometheus_text(realtime_text)
-                await self._merge_samples(realtime_samples, replace_network=True)
+                realtime_samples = self.figures.apply(parse_prometheus_text(realtime_text))
+                await self._merge_samples(realtime_samples, "realtime")
                 now = int(time.time())
                 state = self.status["realtime"]
                 state.succeeded()
@@ -266,7 +268,7 @@ class CollectorManager:
 
             try:
                 memory_samples = await asyncio.to_thread(self._refresh_memory_sync)
-                await self._merge_manual_memory_samples(memory_samples)
+                await self._merge_manual_memory_samples(await asyncio.to_thread(self.figures.apply, memory_samples))
                 # Full history continues to use the regular host Telegraf series
                 # every 30 seconds, avoiding a second label set from manual reads.
                 result["memory"] = True
@@ -323,9 +325,12 @@ class CollectorManager:
                 samples = parse_prometheus_text(text)
                 if target.name == "pcie":
                     samples.extend(self._derive_pcie_rates(samples, time.monotonic()))
+                if target.name in ("realtime", "host"):
+                    samples = await asyncio.to_thread(self.figures.apply, samples)
                 now = int(time.time())
-                await self._merge_samples(samples, replace_network=(target.name == "realtime"))
+                await self._merge_samples(samples, target.name)
                 if target.name == "realtime":
+                    await self._refresh_memory()
                     await self._remember(now)
                 elapsed = int((time.monotonic() - started) * 1000)
                 state = self.status[target.name]
@@ -346,6 +351,25 @@ class CollectorManager:
             elapsed = time.monotonic() - started
             await asyncio.sleep(max(0.5, target.interval - elapsed))
 
+    async def _compare_loop(self) -> None:
+        """Ask QTS for its own CPU and memory figures and learn how it counts them."""
+        await asyncio.sleep(15)
+        while True:
+            try:
+                point = self.recent[-1] if self.recent else {}
+                await asyncio.to_thread(self.figures.observe, point.get("cpu_busy"), point.get("cpu_wait"))
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                self.figures.misses += 1
+            await asyncio.sleep(self.figures.next_read())
+
+    def cpu_average(self, seconds: int = 60) -> float | None:
+        """Every reading covers its own five seconds, so their mean is the true average."""
+        since = time.time() - seconds - 2
+        values = [row["cpu"] for row in self.recent if row["ts"] > since and row["cpu"] is not None]
+        return round(sum(values) / len(values), 1) if values else None
+
     async def snapshot(self) -> list[MetricSample]:
         async with self._lock:
             return list(self.latest.values())
@@ -363,6 +387,8 @@ class CollectorManager:
         self.recent.append({
             "ts": now,
             "cpu": value("qnap_host_cpu_usage_percent", {"cpu": "total"}),
+            "cpu_busy": value("qnap_host_cpu_active_percent", {"cpu": "total"}),
+            "cpu_wait": value("qnap_host_cpu_usage_including_iowait_percent", {"cpu": "total"}),
             "memory": value("qnap_host_memory_used_percent"),
             "rx": value("qnap_host_network_primary_receive_bytes_per_second", interface),
             "tx": value("qnap_host_network_primary_transmit_bytes_per_second", interface),
@@ -581,6 +607,7 @@ class CollectorManager:
 
         return {
             "cpu_percent": cpu_percent,
+            "cpu_average_percent": self.cpu_average(),
             "load1": value("qnap_host_system_load1"),
             "load5": value("qnap_host_system_load5"),
             "load15": value("qnap_host_system_load15"),
