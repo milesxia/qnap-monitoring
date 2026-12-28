@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -28,6 +29,13 @@ STANDARD = {
     "system_temp": ("qnap_system_system_temperature_celsius", None, "°C"),
     "cpu_temp": ("qnap_system_cpu_temperature_celsius", None, "°C"),
 }
+
+
+def volume_title(labels: dict[str, str], index: int) -> str:
+    """The volume's own name, or its number: CACHEDEV1_DATA is volume 1."""
+    name = labels.get("name", "")
+    number = re.search(r"(\d+)_DATA$", labels.get("volume", ""))
+    return name if name not in ("", "-") else f"数据卷 {number.group(1) if number else index}"
 
 
 def _range_bounds(range_key: str) -> tuple[int, int]:
@@ -140,11 +148,12 @@ def dashboard_history(
             "qnap_shared_folder_summary_used_percent",
             {"volume": "all"},
             "%",
-            "数据卷使用率",
+            "共享文件夹占用",
             start_ts,
             end_ts,
         )
     ]
+    storage.extend(_multi(db, "qnap_host_volume_used_percent", "%", start_ts, end_ts, lambda labels, index: volume_title(labels, index), max_series=16))
     temperatures = [
         _single(db, "cpu_temp", "qnap_system_cpu_temperature_celsius", None, "°C", "CPU 温度", start_ts, end_ts),
         _single(db, "system_temp", "qnap_system_system_temperature_celsius", None, "°C", "系统温度", start_ts, end_ts),

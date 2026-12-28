@@ -4,13 +4,14 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app.api.navigation import _store as navigation_store, card_visible_to
 from app.auth.dependencies import current_user
 from app.config import settings
 from app.services import app_catalog
+from app.services.integration_engine.http import IntegrationError
 from app.storage.layout_db import LayoutError, LayoutStore
 
 router = APIRouter(tags=["desktop"])
@@ -41,16 +42,44 @@ def _layout_call(method, *args, **kwargs):
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from exc
 
 
+# The service behind a well-known container, so that its tile can use an account that is already connected.
+_PROVIDER_OF = {"Emby": "emby", "Jellyfin": "jellyfin", "Plex": "plex", "NextEmby": "nextemby", "NovaEmby": "novaemby",
+                "MoviePilot": "moviepilot_v3", "qBittorrent": "qbittorrent", "Transmission": "transmission"}
+
+
+def _service_links(cards: list[dict[str, Any]], instances: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """card -> connected service: what someone chose, then the one account that fits a well-known container."""
+    links = {}
+    for card in cards:
+        chosen = (card.get("settings") or {}).get("integration_instance_id")
+        if isinstance(chosen, str) and chosen:
+            links[card["card_id"]] = chosen
+    for card in cards:
+        settings = card.get("settings") if isinstance(card.get("settings"), dict) else {}
+        link = settings.get("container") if isinstance(settings.get("container"), dict) else {}
+        if card["card_id"] in links or not (link or card.get("card_type") == "container"):
+            continue
+        auto = settings.get("auto") if isinstance(settings.get("auto"), dict) else {}
+        known = app_catalog.match(link.get("name") or card.get("title"), auto.get("image") or link.get("image") or "")
+        provider = _PROVIDER_OF.get((known or {}).get("title", ""))
+        fitting = [key for key, item in instances.items() if item.get("provider_id") == provider and item.get("enabled")] if provider else []
+        if len(fitting) == 1 and fitting[0] not in links.values():
+            links[card["card_id"]] = fitting[0]
+    return links
+
+
 def _live(request: Request, cards: list[dict[str, Any]], user: dict[str, Any]) -> dict[str, Any]:
     manager = getattr(request.app.state, "integration_manager", None)
-    wanted = {card["card_id"]: (card.get("settings") or {}).get("integration_instance_id") for card in cards}
-    wanted = {card_id: instance_id for card_id, instance_id in wanted.items() if isinstance(instance_id, str) and instance_id}
-    if manager is None or not wanted:
+    if manager is None:
         return {}
     instances = {item["instance_id"]: item for item in manager.list_instances()}
+    wanted = _service_links(cards, instances)
+    if not wanted:
+        return {}
     providers = {item["id"]: item for item in manager.catalog()}
     viewer_key = f"user:{user.get('id')}"
     live = {}
+    shown: set[str] = set()
     for card_id, instance_id in wanted.items():
         instance = instances.get(instance_id)
         if not instance or not instance.get("enabled"):
@@ -75,6 +104,14 @@ def _live(request: Request, cards: list[dict[str, Any]], user: dict[str, Any]) -
                 break
         live[card_id] = {"instance_id": instance_id, "state": state.get("state", "unknown"),
                          "observed_at": state.get("last_success_at") or None, "fields": fields}
+        # Two tiles can stand for one service (its container and its address); the first gets the large card.
+        if instance_id not in shown:
+            widget = manager.widget(instance, data)
+            if widget is not None:
+                shown.add(instance_id)
+                error = ((state.get("snapshot") or {}).get("error") or {}).get("message")
+                live[card_id]["widget"] = {**widget, "error": error if state.get("state") == "offline" else None,
+                                           "can_control": user.get("role") in {"operator", "admin"} and not user.get("display_link_id")}
     return live
 
 
@@ -92,6 +129,23 @@ def desktop(request: Request, user=Depends(current_user)):
     cards = [{**card, "look": app_catalog.look(card)} for card in cards]
     return {"groups": groups, "cards": cards, "live": _live(request, cards, user),
             "containers": _containers(request, cards), "nodes": _nodes(request, cards)}
+
+
+@router.get("/api/desktop/images/{instance_id}/{token}")
+def service_image(instance_id: str, token: str, request: Request, user=Depends(current_user)):
+    """A poster for a service card. Only pictures of the service's newest reading can be asked for,
+    and only by someone who can see a tile of that service."""
+    manager = getattr(request.app.state, "integration_manager", None)
+    cards = [card for card in navigation_store(request).list_cards(False) if card_visible_to(card, user)]
+    instances = {item["instance_id"]: item for item in manager.list_instances()} if manager else {}
+    if instance_id not in _service_links(cards, instances).values():
+        raise HTTPException(404, detail={"code": "image_not_found", "message": "没有这张图片。"})
+    try:
+        kind, body = manager.picture(instance_id, token)
+    except IntegrationError as exc:
+        raise HTTPException(exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+    return Response(body, media_type=kind, headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
+                                                    "Content-Security-Policy": "default-src 'none'; sandbox"})
 
 
 def _nodes(request: Request, cards: list[dict[str, Any]]) -> dict[str, Any]:

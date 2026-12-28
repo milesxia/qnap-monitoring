@@ -80,7 +80,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
                  ("pause", "resume", "verify", "delete"), ("status", "transfer", "torrent_queue")),
     ProviderSpec("sabnzbd", "SABnzbd", "download", "Usenet 下载队列、速度和队列状态。", "sabnzbd", "full", 8080, ("api_key",), widgets=("status", "transfer", "queue")),
     ProviderSpec("nzbget", "NZBGet", "download", "NZBGet JSON-RPC 下载队列、速度和剩余数据。", "nzbget", "full", 6789, ("username", "password"), widgets=("status", "transfer", "queue")),
-    ProviderSpec("moviepilot_v3", "MoviePilot V3", "media_automation", "基于 V3 OpenAPI 获取系统摘要、媒体统计、存储、下载、订阅、整理队列和播放信息。", "moviepilot_v3", "full", 3001, ("api_key",),
+    ProviderSpec("moviepilot_v3", "MoviePilot", "media_automation", "媒体统计、存储、下载任务、订阅和整理记录；V2 和 V3 都可以，密钥是 MoviePilot 设置里的 API Token。", "moviepilot_v3", "full", 3001, ("api_key",),
                  (FieldSpec("movie_count", "电影数量", "number"), FieldSpec("tv_count", "电视剧数量", "number"), FieldSpec("download_count", "下载任务", "number"), FieldSpec("subscribe_count", "订阅数量", "number"), FieldSpec("transfer_queue_count", "整理队列", "number")),
                  widgets=("status", "media_statistics", "download_queue", "subscriptions", "transfer_queue", "playing"), docs_url="https://api.movie-pilot.org/"),
     ProviderSpec("symedia", "Symedia", "media_automation", "Symedia 官方公开资料未提供可作为稳定监控契约的通用业务 API；本适配器提供可配置 HTTP 健康检查。", "health", "health", 8095, widgets=("status",), docs_url="https://wiki.symedia.top/"),

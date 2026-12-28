@@ -14,8 +14,12 @@ from app.services.integration_engine.http import safe_json
 from app.services.integration_engine.catalog import PROVIDER_BY_ID, catalog_public, get_provider
 from app.services.integration_engine.security import IntegrationSecurityError, validate_base_url
 from app.services.integration_engine.store import IntegrationStore
+from app.services.integration_engine.widgets import Pictures, build as build_widget
 from app.services.loop_guard import LoopGuard
 
+# Seconds between readings while the home page is open: who is watching and what is downloading
+# should not lag a minute behind.
+LIVELY = {"emby": 15, "jellyfin": 15, "plex": 15, "nextemby": 15, "novaemby": 15, "qbittorrent": 10, "transmission": 10, "moviepilot_v3": 30}
 
 EventCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
 
@@ -31,6 +35,7 @@ class IntegrationManager:
         self._locks: dict[str, asyncio.Lock] = {}
         self._poll_semaphore = asyncio.Semaphore(8)
         self._qnap_local = QnapLocalAdapter()
+        self.pictures = Pictures()
         self.poll_tick = 5.0
         self.loop_guard = LoopGuard(logging.getLogger("qnap.integrations"), "Integration polling")
 
@@ -179,6 +184,19 @@ class IntegrationManager:
         item["snapshot_state"] = self.store.get_snapshot(instance_id)
         return item
 
+    def widget(self, instance: dict[str, Any], data: dict[str, Any]) -> dict[str, Any] | None:
+        """The home page card of a service, or None when it has none of its own."""
+        value, references = build_widget(str(instance.get("provider_id")), data)
+        if value is not None:
+            self.pictures.allow(str(instance["instance_id"]), references)
+        return value
+
+    def picture(self, instance_id: str, token: str) -> tuple[str, bytes]:
+        instance = self.store.get_runtime_instance(instance_id)
+        if not instance or not instance.get("enabled"):
+            raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
+        return self.pictures.get(instance, token)
+
     def list_instances(self) -> list[dict[str, Any]]:
         result = []
         for item in self.store.list_instances():
@@ -310,7 +328,10 @@ class IntegrationManager:
                 continue
             state = self.store.get_snapshot(str(item["instance_id"])) or {}
             last_attempt = int(state.get("last_attempt_at") or 0)
-            if now - last_attempt >= int(item.get("poll_interval") or 60):
+            interval = int(item.get("poll_interval") or 60)
+            if visible:
+                interval = min(interval, LIVELY.get(str(item.get("provider_id")), interval))
+            if now - last_attempt >= interval:
                 due.append(str(item["instance_id"]))
         return due
 

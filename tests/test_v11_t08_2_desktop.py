@@ -47,6 +47,9 @@ class FakeIntegrations:
         return [{"instance_id": "qb-1", "provider_id": "qbittorrent", "enabled": True, "snapshot_state": snapshot},
                 {"instance_id": "qb-off", "provider_id": "qbittorrent", "enabled": False, "snapshot_state": snapshot}]
 
+    def widget(self, instance, data):
+        return None
+
     def mark_visible(self, instance_id, viewer_key, visible, ttl):
         self.visible.append((instance_id, viewer_key))
         return {"ok": True}

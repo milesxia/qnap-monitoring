@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import socket
 import subprocess
 import time
@@ -13,6 +14,8 @@ from typing import Callable
 
 from app.metrics import MetricSample, first_matching, parse_prometheus_text
 from app.services.host_figures import HostFigures
+from app.services.nas_sysinfo import NasSysinfo
+from app.services.pci_names import with_names
 from app.storage.metrics_db import MetricsDB
 
 
@@ -116,6 +119,7 @@ class CollectorManager:
         # Which series each exporter sent last, so that what it no longer sends is dropped:
         # a finished process must not stay in the list with the CPU it once used.
         self._sent: dict[str, set] = {}
+        self.sysinfo = NasSysinfo()
         self.latest: dict[tuple[str, tuple[tuple[str, str], ...]], MetricSample] = {}
         self.status: dict[str, CollectorStatus] = {target.name: CollectorStatus() for target in DEFAULT_TARGETS}
         self._lock = asyncio.Lock()
@@ -132,6 +136,7 @@ class CollectorManager:
             return
         self._tasks = [asyncio.create_task(self._loop(target), name=f"collector-{target.name}") for target in DEFAULT_TARGETS]
         self._tasks.append(asyncio.create_task(self._compare_loop(), name="collector-compare"))
+        self._tasks.append(asyncio.create_task(self._sysinfo_loop(), name="collector-sysinfo"))
 
     async def stop(self) -> None:
         tasks = list(self._tasks)
@@ -324,6 +329,7 @@ class CollectorManager:
                 text = await asyncio.to_thread(self._fetch_sync, target)
                 samples = parse_prometheus_text(text)
                 if target.name == "pcie":
+                    samples = with_names(samples)
                     samples.extend(self._derive_pcie_rates(samples, time.monotonic()))
                 if target.name in ("realtime", "host"):
                     samples = await asyncio.to_thread(self.figures.apply, samples)
@@ -350,6 +356,30 @@ class CollectorManager:
                 state.latency_ms = int((time.monotonic() - started) * 1000)
             elapsed = time.monotonic() - started
             await asyncio.sleep(max(0.5, target.interval - elapsed))
+
+    def _has(self, name: str, source: str, **labels: str) -> bool:
+        return any(key[0] == name and labels.items() <= dict(key[1]).items() for key in self._sent.get(source, set()))
+
+    async def _sysinfo_loop(self) -> None:
+        """With SNMP switched off, ask the NAS itself for temperatures, system fans and disks."""
+        await asyncio.sleep(20)  # SNMP gets the first word
+        while True:
+            try:
+                wanted = {"temperatures": not self._has("qnap_system_cpu_temperature_celsius", "qnap")
+                          and not self._has("qnap_system_system_temperature_celsius", "qnap"),
+                          "fans": not self._has("qnap_fan_speed_rpm", "fan", fan_type="system"),
+                          "disks": not self._has("qnap_disk_temperature_celsius", "qnap"),
+                          "inventory": not self._has("qnap_disk_inventory_capacity_bytes", "host")}
+                samples = await asyncio.to_thread(lambda: self.sysinfo.read(**wanted))
+                await self._merge_samples(samples, "sysinfo")
+                persistent = [sample for sample in samples if should_persist(sample)]
+                if persistent and self.recording():
+                    await asyncio.to_thread(self.metrics_db.write_batch, persistent, int(time.time()))
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                pass  # an extra source; the page says which readings are missing
+            await asyncio.sleep(30)
 
     async def _compare_loop(self) -> None:
         """Ask QTS for its own CPU and memory figures and learn how it counts them."""
@@ -443,6 +473,29 @@ class CollectorManager:
             "volume": storage_probe.labels.get("volume", "") if storage_probe else "",
         }
 
+        # What is really used on each volume. Adding up the shared folders leaves out snapshots, apps and
+        # system data, so it never matched Storage & Snapshots; it stays available as shares_bytes.
+        volumes = []
+        for item in named_samples("qnap_host_volume_total"):
+            only = {"volume": item.labels.get("volume", "")}
+            used, free = value("qnap_host_volume_used", only), value("qnap_host_volume_free", only)
+            if not item.value or used is None:
+                continue
+            clean = {key: "" if item.labels.get(key) == "-" else item.labels.get(key, "") for key in ("volume", "name", "pool", "filesystem")}
+            volumes.append({**clean, "total_bytes": item.value, "used_bytes": used, "free_bytes": free, "used_percent": round(used * 100 / item.value, 1)})
+        volumes.sort(key=lambda row: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", row["volume"])])
+        storage["shares_bytes"] = storage["used_bytes"] if storage_ready else None
+        if volumes:
+            pools: dict[str, list[dict]] = {}
+            for row in volumes:
+                pools.setdefault(row["pool"] or row["volume"], []).append(row)
+            used = sum(row["used_bytes"] for row in volumes)
+            # The folders of one ZFS pool share its free space.
+            free = sum(max(row["free_bytes"] or 0 for row in rows) for rows in pools.values())
+            total = sum(rows[0]["total_bytes"] if not rows[0]["pool"] else sum(row["used_bytes"] for row in rows) + max(row["free_bytes"] or 0 for row in rows)
+                        for rows in pools.values())
+            storage.update({"ready": True, "state": "ready", "total_bytes": total, "used_bytes": used, "free_bytes": free,
+                            "used_percent": used * 100 / total if total else None})
         shared_folders = []
         total_for_ratio = float(storage.get("total_bytes") or 0)
         for item in named_samples("qnap_shared_folder_usage_size_bytes"):
@@ -574,6 +627,10 @@ class CollectorManager:
                 continue
             pcie_devices.append(dict(item.labels))
         pcie_devices.sort(key=lambda row: (row.get("slot", ""), row.get("category", ""), row.get("model", "")))
+        # Parts of the mainboard, or cards nothing tells apart from them. Listed so that none goes missing.
+        pcie_other = [dict(item.labels) for item in named_samples("qnap_pcie_device_snapshot_present")
+                      if item.value > 0 and item.labels.get("is_expansion") == "0"]
+        pcie_other.sort(key=lambda row: row.get("bdf", ""))
 
         hardware = []
         for item in samples:
@@ -624,6 +681,7 @@ class CollectorManager:
             "network_adapters": network_adapters,
             "network_aggregates": network_aggregates,
             "storage": storage,
+            "volumes": volumes,
             "storage_used_percent": storage["used_percent"],
             "storage_used_bytes": storage["used_bytes"],
             "storage_free_bytes": storage["free_bytes"],
@@ -642,6 +700,7 @@ class CollectorManager:
             "fans": fans,
             "processes": process_rows[:15],
             "pcie_devices": pcie_devices,
+            "pcie_other": pcie_other,
             "hardware": hardware[:120],
             "capabilities": {
                 "pcie": bool(pcie_devices),

@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.auth.dependencies import current_user, require_role
+from app.config import settings
 from app.services import history_policy
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
+PCIE_INCLUDE = "pcie-include.txt"
+_BDF = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
 
 
 def _decorate(request: Request, data: dict) -> dict:
@@ -48,6 +53,35 @@ def choose_figures(body: FiguresBody, request: Request, user=Depends(require_rol
     request.app.state.app_db.audit(user, "dashboard.figures",
                                    {key: value for key, value in (("memory", body.memory), ("cpu", body.cpu)) if value})
     return collectors.figures.describe(list(collectors.recent))
+
+
+class CardsBody(BaseModel):
+    bdfs: list[str] = Field(max_length=32)
+
+
+@router.get("/pcie-cards")
+def pcie_cards(user=Depends(current_user)):
+    return {"bdfs": _chosen_cards()}
+
+
+@router.put("/pcie-cards")
+def choose_pcie_cards(body: CardsBody, request: Request, user=Depends(require_role("admin"))):
+    """Devices someone says are cards; the collector reads the file at its next round, within 30 seconds."""
+    bdfs = sorted({item.strip().lower() for item in body.bdfs})
+    if any(not _BDF.fullmatch(item) for item in bdfs):
+        raise HTTPException(status_code=422, detail="设备地址不正确。")
+    path = settings.data_dir / PCIE_INCLUDE
+    path.write_text("".join(f"{item}\n" for item in bdfs), encoding="utf-8")
+    request.app.state.app_db.audit(user, "dashboard.pcie_cards", {"bdfs": bdfs})
+    return {"bdfs": bdfs}
+
+
+def _chosen_cards() -> list[str]:
+    try:
+        lines = (settings.data_dir / PCIE_INCLUDE).read_text(encoding="utf-8").split()
+    except OSError:
+        return []
+    return [item for item in lines if _BDF.fullmatch(item)]
 
 
 @router.post("/refresh")

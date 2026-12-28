@@ -316,51 +316,98 @@ def parse_prometheus_metrics(raw: str, limit: int = 300) -> list[dict[str, Any]]
     return result
 
 
+def _ticks(value: Any) -> int | None:
+    return round(value / 10_000_000) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def media_sessions(value: Any) -> list[dict[str, Any]]:
+    """Who is watching what, from /Sessions of Emby, Jellyfin and compatible servers."""
+    playing = []
+    for item in bounded_list(value, 100):
+        if not isinstance(item, dict) or not isinstance(item.get("NowPlayingItem"), dict):
+            continue
+        media = item["NowPlayingItem"]
+        state = item.get("PlayState") if isinstance(item.get("PlayState"), dict) else {}
+        method = str(state.get("PlayMethod") or "")
+        playing.append({
+            "user": item.get("UserName"), "device": item.get("DeviceName"), "client": item.get("Client"),
+            "item": media.get("Name"), "series": media.get("SeriesName"), "season": media.get("ParentIndexNumber"), "episode": media.get("IndexNumber"),
+            "runtime_seconds": _ticks(media.get("RunTimeTicks")), "position_seconds": _ticks(state.get("PositionTicks")), "paused": state.get("IsPaused") is True,
+            "transcoding": method == "Transcode" if method else bool(item.get("TranscodingInfo")),
+            # An episode's own picture is a still; its series has the poster.
+            "image_id": media.get("SeriesId") or media.get("Id"),
+        })
+    return playing
+
+
+_EXTRAS: dict[str, tuple[float, dict[str, Any]]] = {}
+EXTRAS_SECONDS = 300
+
+
+def media_extras(base: str, headers: dict[str, str], timeout: float, tls: bool) -> dict[str, Any]:
+    """Users, libraries and the newest titles, asked for every five minutes: they change slowly and cost
+    the server more than the sessions do. Each is optional: a restricted key still gets the rest."""
+    cached = _EXTRAS.get(base)
+    if cached and time.monotonic() - cached[0] < EXTRAS_SECONDS:
+        return cached[1]
+    result: dict[str, Any] = {}
+
+    def ask(path: str, query: dict[str, Any] | None = None) -> Any:
+        try:
+            return request_json(base, path, headers=headers, timeout=timeout, verify_tls=tls, query=query, max_bytes=4_000_000)
+        except IntegrationError:
+            return None
+
+    users = ask("/Users")
+    if isinstance(users, list):
+        result["user_count"] = len(users)
+    libraries = ask("/Library/VirtualFolders")
+    if isinstance(libraries, dict):
+        libraries = libraries.get("Items")
+    if isinstance(libraries, list):
+        result["library_count"] = len(libraries)
+        result["libraries"] = [{"name": item.get("Name"), "type": item.get("CollectionType")} for item in libraries[:50] if isinstance(item, dict)]
+    latest = ask("/Items", {"Recursive": "true", "IncludeItemTypes": "Movie,Series", "SortBy": "DateCreated", "SortOrder": "Descending", "Limit": 12,
+                            "Fields": "DateCreated,ProductionYear", "ImageTypeLimit": 1, "EnableImageTypes": "Primary"})
+    rows = latest.get("Items") if isinstance(latest, dict) else None
+    if isinstance(rows, list):
+        result["latest"] = [{"id": item.get("Id"), "name": item.get("Name"), "year": item.get("ProductionYear"), "type": item.get("Type"),
+                             "has_image": bool((item.get("ImageTags") or {}).get("Primary"))} for item in rows[:12] if isinstance(item, dict)]
+    if result:
+        _EXTRAS[base] = (time.monotonic(), result)
+    return result
+
+
 class EmbyAdapter(Adapter):
     adapter_id = "emby"
+    info_path = "/System/Info"
 
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "需要 Emby API 密钥。", 422)
+            raise IntegrationError("api_key_required", self._key_message(), 422)
         headers = {"X-Emby-Token": key}
-        base = self.base(instance)
-        info = request_json(base, "/System/Info", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        sessions = bounded_list(request_json(base, "/Sessions", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance)), 100)
-        counts = request_json(base, "/Items/Counts", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        playing = []
-        for item in sessions:
-            if isinstance(item, dict) and item.get("NowPlayingItem"):
-                media = item.get("NowPlayingItem") or {}
-                playing.append({"user": item.get("UserName"), "device": item.get("DeviceName"),
-                                "item": media.get("Name"), "series": media.get("SeriesName"),
-                                "transcoding": bool((item.get("TranscodingInfo") or {}).get("IsVideoDirect" ) is False or item.get("TranscodingInfo"))})
+        base, timeout, tls = self.base(instance), self.timeout(instance), self.tls(instance)
+        info = request_json(base, self.info_path, headers=headers, timeout=timeout, verify_tls=tls)
+        sessions = request_json(base, "/Sessions", headers=headers, timeout=timeout, verify_tls=tls)
+        counts = request_json(base, "/Items/Counts", headers=headers, timeout=timeout, verify_tls=tls)
+        playing = media_sessions(sessions)
         media_total = sum(value for value in (counts or {}).values() if isinstance(value, (int, float)))
         return {"health": "ok", "version": info.get("Version"), "server_name": info.get("ServerName"),
-                "media_total_items": media_total, "media_counts": safe_json(counts), "active_sessions": len(playing), "playing": playing}
+                "media_total_items": media_total, "media_counts": safe_json(counts), "active_sessions": len(playing),
+                "transcoding_sessions": sum(1 for item in playing if item["transcoding"]), "playing": playing,
+                **media_extras(base, headers, timeout, tls)}
+
+    def _key_message(self) -> str:
+        return "需要 Emby API 密钥。"
 
 
 class JellyfinAdapter(EmbyAdapter):
     adapter_id = "jellyfin"
+    info_path = "/System/Info/Public"
 
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        key = str(self.creds(instance).get("api_key", ""))
-        if not key:
-            raise IntegrationError("api_key_required", "需要 Jellyfin API 密钥。", 422)
-        headers = {"X-Emby-Token": key}
-        base = self.base(instance)
-        info = request_json(base, "/System/Info/Public", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        sessions = bounded_list(request_json(base, "/Sessions", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance)), 100)
-        counts = request_json(base, "/Items/Counts", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        playing = []
-        for item in sessions:
-            if isinstance(item, dict) and item.get("NowPlayingItem"):
-                media = item.get("NowPlayingItem") or {}
-                playing.append({"user": item.get("UserName"), "device": item.get("DeviceName"), "item": media.get("Name"),
-                                "series": media.get("SeriesName"), "transcoding": bool(item.get("TranscodingInfo"))})
-        media_total = sum(value for value in (counts or {}).values() if isinstance(value, (int, float)))
-        return {"health": "ok", "version": info.get("Version"), "server_name": info.get("ServerName"),
-                "media_total_items": media_total, "media_counts": safe_json(counts), "active_sessions": len(playing), "playing": playing}
+    def _key_message(self) -> str:
+        return "需要 Jellyfin API 密钥。"
 
 
 class AudiobookshelfAdapter(Adapter):
@@ -528,38 +575,65 @@ class TransmissionAdapter(Adapter):
 
 
 class MoviePilotV3Adapter(Adapter):
+    """MoviePilot V2 and V3: both serve /api/v1 and accept the API token as X-API-KEY."""
     adapter_id = "moviepilot_v3"
+    # Versions that keep the dashboard for signed-in users offer the same answers under "…2?token=".
     ENDPOINTS = {
-        "system": "/api/v1/dashboard/system", "statistics": "/api/v1/dashboard/statistic",
-        "storage": "/api/v1/dashboard/storage", "downloader": "/api/v1/dashboard/downloader",
-        "schedule": "/api/v1/dashboard/schedule", "downloads": "/api/v1/download/",
-        "subscriptions": "/api/v1/subscribe/", "download_history": "/api/v1/history/download",
-        "transfer_history": "/api/v1/history/transfer", "transfer_queue": "/api/v1/transfer/queue",
-        "playing": "/api/v1/mediaserver/playing",
+        "system": ("/api/v1/dashboard/system",), "statistics": ("/api/v1/dashboard/statistic", "/api/v1/dashboard/statistic2"),
+        "storage": ("/api/v1/dashboard/storage", "/api/v1/dashboard/storage2"), "downloader": ("/api/v1/dashboard/downloader", "/api/v1/dashboard/downloader2"),
+        "schedule": ("/api/v1/dashboard/schedule", "/api/v1/dashboard/schedule2"), "downloads": ("/api/v1/download/",),
+        "subscriptions": ("/api/v1/subscribe/", "/api/v1/subscribe/list"), "transfer_history": ("/api/v1/history/transfer?page=1&count=5",),
+        "transfer_queue": ("/api/v1/transfer/queue",),
     }
+    # Missing on some versions; the card does without them.
+    OPTIONAL = {"system", "schedule", "transfer_queue"}
 
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         key = str(self.creds(instance).get("api_key", ""))
         if not key:
-            raise IntegrationError("api_key_required", "需要 MoviePilot V3 的 API 密钥。", 422)
+            raise IntegrationError("api_key_required", "需要 MoviePilot 的 API 密钥。", 422)
         headers = {"X-API-KEY": key}
-        base = self.base(instance)
-        ping_raw = request_text(base, "/api/v1/system/ping", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance), max_bytes=64_000)
+        base, timeout, tls = self.base(instance), self.timeout(instance), self.tls(instance)
+        ping_raw = request_text(base, "/api/v1/system/ping", headers=headers, timeout=timeout, verify_tls=tls, max_bytes=64_000)
         try:
             ping_value = json.loads(ping_raw)
         except json.JSONDecodeError:
             ping_value = ping_raw.strip()[:500]
-        result: dict[str, Any] = {"health": "ok", "ping": safe_json(ping_value), "api_version": "V3 /api/v1"}
+        result: dict[str, Any] = {"health": "ok", "ping": safe_json(ping_value), "api_version": "/api/v1"}
         errors = {}
-        for name, path in self.ENDPOINTS.items():
-            try:
-                value = request_json(base, path, headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-                result[name] = safe_json(value)
-            except IntegrationError as exc:
-                errors[name] = exc.code
-        result["partial_errors"] = errors
-        result["capability_note"] = "API paths follow MoviePilot V3 OpenAPI; REST base uses /api/v1, Servarr-compatible routes may use /api/v3."
+        for name, paths in self.ENDPOINTS.items():
+            for index, path in enumerate(paths):
+                try:
+                    value = request_json(base, path, headers=headers, timeout=timeout, verify_tls=tls,
+                                         query={"token": key} if index else None, max_bytes=4_000_000)
+                    result[name] = safe_json(value)
+                    errors.pop(name, None)
+                    break
+                except IntegrationError as exc:
+                    errors[name] = exc.code
+        result["partial_errors"] = {name: code for name, code in errors.items() if name not in self.OPTIONAL}
+        result.update(self._figures(result))
         return result
+
+    @staticmethod
+    def _figures(result: dict[str, Any]) -> dict[str, Any]:
+        # One media server answers with an object, several with a list of them.
+        servers = result.get("statistics")
+        servers = [item for item in (servers if isinstance(servers, list) else [servers]) if isinstance(item, dict)]
+        figures: dict[str, Any] = {}
+        for name in ("movie_count", "tv_count", "episode_count", "user_count"):
+            values = [item[name] for item in servers if isinstance(item.get(name), (int, float))]
+            if values:
+                figures[name] = sum(values)
+        for name, source in (("download_count", "downloads"), ("subscribe_count", "subscriptions"), ("transfer_queue_count", "transfer_queue")):
+            if isinstance(result.get(source), list):
+                figures[name] = len(result[source])
+        downloader = result.get("downloader")
+        if isinstance(downloader, dict):
+            for name in ("download_speed", "upload_speed"):
+                if isinstance(downloader.get(name), (int, float)):
+                    figures[name] = downloader[name]
+        return figures
 
 
 class ServarrAdapter(Adapter):
@@ -871,13 +945,12 @@ class EmbyCompatibleAdapter(Adapter):
                 continue
             if name == "sessions":
                 sessions = [item for item in bounded_list(value, 100) if isinstance(item, dict)]
-                playing = [{"user": item.get("UserName"), "device": item.get("DeviceName"),
-                            "item": (item.get("NowPlayingItem") or {}).get("Name")} for item in sessions if item.get("NowPlayingItem")]
+                playing = media_sessions(sessions)
                 result.update(active_sessions=len(playing), playing=playing, session_count=len(sessions))
             elif isinstance(value, dict):
                 result["media_total_items"] = sum(item for item in value.values() if isinstance(item, (int, float)))
                 result["media_counts"] = safe_json(value)
-        return result
+        return {**result, **media_extras(base, headers, timeout, tls)}
 
 
 def grpc_web_frame(message: bytes = b"") -> bytes:

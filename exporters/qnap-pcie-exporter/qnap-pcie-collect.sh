@@ -271,13 +271,24 @@ NVIDIA_GPU_ROWS=0
 NVIDIA_QUERY="pci.bus_id,name,utilization.gpu,memory.total,memory.used,temperature.gpu,fan.speed,power.draw,utilization.encoder,utilization.decoder"
 NVIDIA_FORMAT="csv,noheader,nounits"
 NVIDIA_PKG="$(get_qpkg_path NVIDIA_GPU_DRV 2>/dev/null || true)"
+if [ -z "$NVIDIA_PKG" ] && [ -r "$CONFIG_ROOT/qpkg.conf" ]; then
+  # Newer or renamed driver packages: any installed package with NVIDIA in its name that has nvidia-smi.
+  for name in $(awk '/^\[/ && tolower($0) ~ /nvidia/ { gsub(/[][\r]/, ""); print }' "$CONFIG_ROOT/qpkg.conf"); do
+    candidate="$(get_qpkg_path "$name" 2>/dev/null || true)"
+    [ -n "$candidate" ] || continue
+    for p in "$candidate/usr/lib/bin/nvidia-smi" "$candidate/usr/bin/nvidia-smi" "$candidate/usr/nvidia/bin/nvidia-smi" "$candidate/bin/nvidia-smi"; do
+      if [ -x "$HOST_ROOT$p" ] || [ -x "$p" ]; then NVIDIA_PKG="$candidate"; break 2; fi
+    done
+  done
+fi
 
 if [ -n "$NVIDIA_PKG" ]; then
   NVIDIA_STATUS="binary_missing"
   for p in \
     "$NVIDIA_PKG/usr/lib/bin/nvidia-smi" \
     "$NVIDIA_PKG/usr/bin/nvidia-smi" \
-    "$NVIDIA_PKG/usr/nvidia/bin/nvidia-smi"; do
+    "$NVIDIA_PKG/usr/nvidia/bin/nvidia-smi" \
+    "$NVIDIA_PKG/bin/nvidia-smi"; do
     if [ ! -x "$HOST_ROOT$p" ] && [ ! -x "$p" ]; then
       continue
     fi
@@ -406,7 +417,11 @@ model_from_nvidia_proc() {
   done
 }
 
+# Cards someone marked on the monitor page ("this is a card"), one address per line.
+CHOSEN_BDFS="$(tr -cd '0-9A-Fa-f:.\n' < "${QNAP_PCIE_INCLUDE_FILE:-/data/pcie-include.txt}" 2>/dev/null | tr '\n' ' ' || true)"
+
 TOTAL=0
+OTHER_COUNT=0
 GPU_COUNT=0
 ACCELERATOR_COUNT=0
 NIC_COUNT=0
@@ -438,7 +453,7 @@ for devdir in "$PCI_ROOT"/*; do
   is_expansion=0
   if list_contains_bdf "${QNAP_PCIE_EXCLUDE_BDFS:-}" "$bdf"; then
     is_expansion=0
-  elif list_contains_bdf "${QNAP_PCIE_INCLUDE_BDFS:-}" "$bdf"; then
+  elif list_contains_bdf "${QNAP_PCIE_INCLUDE_BDFS:-} $CHOSEN_BDFS" "$bdf"; then
     is_expansion=1
   elif has_explicit_physical_slot "$devdir"; then
     is_expansion=1
@@ -450,8 +465,12 @@ for devdir in "$PCI_ROOT"/*; do
         fi
         ;;
       03)
-        if nvidia_proc_present "$bdf" || drm_has_dedicated_vram "$bdf"; then
+        # NVIDIA chips are never soldered onto a QNAP board, so one is a card even without its driver.
+        # An Intel display chip on bus 0 is the processor's own; on any other bus it is a card (Arc).
+        if [ "$vendor_id" = '10de' ] || nvidia_proc_present "$bdf" || drm_has_dedicated_vram "$bdf"; then
           is_expansion=1
+        elif [ "$vendor_id" = '8086' ]; then
+          case "$bdf" in *:00:*) ;; *) is_expansion=1 ;; esac
         fi
         ;;
       12)
@@ -470,7 +489,14 @@ for devdir in "$PCI_ROOT"/*; do
         ;;
     esac
   fi
-  [ "$is_expansion" -eq 1 ] || continue
+  if [ "$is_expansion" -ne 1 ]; then
+    # Not known to be a card: listed all the same, so that nothing goes missing without a word.
+    printf 'qnap_pcie_device_snapshot,bdf=%s,slot=%s,category=%s,vendor=%s,model=%s,vendor_id=%s,device_id=%s,driver=%s,link=%s,is_expansion=0 present=1i\n' \
+      "$(escape_tag "$bdf")" "$(escape_tag "$slot")" "$(escape_tag "$category")" "$(escape_tag "$vendor")" "$(escape_tag "$vendor 0x$device_id")" \
+      "$vendor_id" "$device_id" "$(escape_tag "$driver")" "$(escape_tag "$link")"
+    OTHER_COUNT=$((OTHER_COUNT + 1))
+    continue
+  fi
   model="$vendor 0x$device_id"
   capability='仅设备识别'
   status='已连接'
@@ -535,8 +561,8 @@ for devdir in "$PCI_ROOT"/*; do
   vendor_t="$(escape_tag "$vendor")"; model_t="$(escape_tag "$model")"; driver_t="$(escape_tag "$driver")"
   capability_t="$(escape_tag "$capability")"; status_t="$(escape_tag "$status")"; link_t="$(escape_tag "$link")"
 
-  printf 'qnap_pcie_device_snapshot,bdf=%s,slot=%s,category=%s,vendor=%s,model=%s,driver=%s,capability=%s,status=%s,link=%s,is_expansion=1 present=1i\n' \
-    "$bdf_t" "$slot_t" "$category_t" "$vendor_t" "$model_t" "$driver_t" "$capability_t" "$status_t" "$link_t"
+  printf 'qnap_pcie_device_snapshot,bdf=%s,slot=%s,category=%s,vendor=%s,model=%s,vendor_id=%s,device_id=%s,driver=%s,capability=%s,status=%s,link=%s,is_expansion=1 present=1i\n' \
+    "$bdf_t" "$slot_t" "$category_t" "$vendor_t" "$model_t" "$vendor_id" "$device_id" "$driver_t" "$capability_t" "$status_t" "$link_t"
 
   if [ -n "$temperature$fan_rpm$power_watts" ]; then
     fields='present=1i'
@@ -639,4 +665,4 @@ for devdir in "$PCI_ROOT"/*; do
   TOTAL=$((TOTAL + 1))
 done
 
-printf 'qnap_pcie_summary devices=%si,gpu_devices=%si,accelerator_devices=%si,nic_devices=%si,storage_devices=%si,collector_up=1i\n' "$TOTAL" "$GPU_COUNT" "$ACCELERATOR_COUNT" "$NIC_COUNT" "$STORAGE_COUNT"
+printf 'qnap_pcie_summary devices=%si,gpu_devices=%si,accelerator_devices=%si,nic_devices=%si,storage_devices=%si,collector_up=1i,other_devices=%si\n' "$TOTAL" "$GPU_COUNT" "$ACCELERATOR_COUNT" "$NIC_COUNT" "$STORAGE_COUNT" "$OTHER_COUNT"
