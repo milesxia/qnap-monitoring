@@ -38,13 +38,14 @@ const bars = computed(() => {
 .sys-blocks h1 span, .sys-blocks h1 small { display: block; }
 .sys-blocks h1 small { margin-top: 4px; font-size: .62em; font-weight: 600; }
 .bk-turn { position: absolute; right: -46px; top: -30px; width: 210px; height: 210px; fill: color-mix(in srgb, var(--on-accent) 14%, var(--skin-accent)); animation: turn 44s linear infinite; }
+@container (max-width: 330px) { .sys-blocks { grid-template-columns: minmax(0, 1fr); } .sys-blocks > .bk, .sys-blocks > header { grid-column: auto; } }
 .bk { min-width: 0; font-size: 16px; font-weight: 500; }
 .bk strong { font-weight: 700; line-height: 1; }
 .bk.cpu { position: relative; min-height: 196px; display: grid; place-items: center; border-radius: 40px; background: var(--t1); }
 .bk-flower { position: absolute; inset: 0; margin: auto; width: min(176px, 92%); height: min(176px, 92%); fill: var(--d1); animation: turn 18s linear infinite; }
 .bk.cpu p { position: relative; text-align: center; color: var(--on-deep); } .bk.cpu strong { display: block; font-size: 40px; } .bk.cpu span { font-size: 15px; }
-.bk.mem { min-height: 196px; padding: 24px 22px; border-radius: 40px 40px 14px 40px; background: var(--t4); }
-.bk.mem strong { display: block; margin-top: 10px; font-size: clamp(30px, 10cqi, 40px); }
+.bk.mem { container-type: inline-size; min-height: 196px; padding: 24px 22px; border-radius: 40px 40px 14px 40px; background: var(--t4); }
+.bk.mem strong { display: block; margin-top: 10px; font-size: min(40px, 29cqi); white-space: nowrap; }
 .bk-wave { display: flex; align-items: center; gap: 6px; height: 20px; margin-top: 16px; }
 .bk-wave i { flex: none; min-width: 24px; height: 20px; overflow: hidden; transition: width 1.8s ease; }
 .bk-wave svg { width: 480px; height: 20px; fill: none; stroke: var(--d4); stroke-width: 6; stroke-linecap: round; animation: sys-flow 7s linear infinite; }
@@ -55,5 +56,5 @@ const bars = computed(() => {
 .bk-bars i { width: 8px; border-radius: 4px; background: var(--d2); animation: bk-bar 1.2s ease-in-out infinite; transition: height 1.6s ease; } .bk-bars i.up { background: var(--d7); } .bk-bars i.still { animation: none; }
 @keyframes bk-bar { 50% { transform: scaleY(.45); } }
 .bk.heat { grid-column: span 2; padding: 22px 24px; background: var(--t3); border-radius: 40px 14px 40px 40px; } .bk.cpu small { display: block; font-size: 12px; font-weight: 500; }
-.bk.heat { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .bk.heat strong { display: block; margin-top: 8px; font-size: 36px; } .bk.heat p { flex: 1; display: grid; gap: 2px; font-size: 14px; } .bk.heat .sys-fan { flex: none; width: 58px; height: 58px; fill: var(--d3); }
+.bk.heat { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .bk.heat strong { display: block; margin-top: 8px; font-size: 36px; } .bk.heat p { flex: 1; min-width: 0; overflow-wrap: anywhere; display: grid; gap: 2px; font-size: 14px; } .bk.heat .sys-fan { flex: none; width: 58px; height: 58px; fill: var(--d3); }
 </style>

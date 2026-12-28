@@ -266,12 +266,12 @@ class CollectorTests(unittest.TestCase):
         async def run(folder):
             manager = self.manager()
             with mock.patch.dict("os.environ", {"QNAP_HOST_PROC_ROOT": folder}):
-                await manager._refresh_memory()
+                await manager.refresh_memory()
                 first = (await manager.summary())["memory"]
                 host = 'qnap_host_memory_%s{host="NAS",mode="qts",platform="qts"} %d\n'
                 await manager._merge_samples(parse_prometheus_text(host % ("used_percent", 99) + host % ("total", 1)), "host")
                 write_proc(folder, {**MEMINFO, "MemFree": 7200})
-                await manager._refresh_memory()
+                await manager.refresh_memory()
                 return first, (await manager.summary())["memory"], [item for item in await manager.snapshot() if item.name == "qnap_host_memory_used_percent"]
         with tempfile.TemporaryDirectory() as folder:
             write_proc(folder, MEMINFO)

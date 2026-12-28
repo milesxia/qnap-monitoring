@@ -47,6 +47,9 @@ const wave = (seed, depth) => {
 .gl-lines { position: relative; margin-top: 8px; }
 .gl-lines > :last-child { position: absolute; inset: 0; }
 .gl-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@container (max-width: 300px) { .gl-pair { grid-template-columns: minmax(0, 1fr); } }
+.gl-water, .gl-heat { container-type: inline-size; } .gl-water strong, .gl-heat strong { white-space: nowrap; }
+.gl-water strong.num, .gl-heat strong.num { font-size: min(32px, 29cqi); } @container (max-width: 118px) { .gl-water strong small { margin-left: 2px; font-size: 12px; } }
 .gl-water, .gl-heat { min-height: 140px; padding: 18px 20px; overflow: hidden; }
 .gl-water > span, .gl-water > strong { position: relative; display: block; }
 .gl-water > strong, .gl-heat strong { display: block; margin-top: 8px; }

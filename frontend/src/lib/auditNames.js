@@ -26,7 +26,7 @@ export const AUDIT_NAMES = {
   'automation.container_update.preview': '检查容器更新', 'automation.container_update.enqueue': '更新容器', 'automation.container_update.batch_enqueue': '批量更新容器',
   'automation.update_policy.save': '修改自动更新', 'automation.update_policy.delete': '取消自动更新', 'automation.update_policy.reset_circuit': '重新启用自动处理',
   'automation.registry_mirror.add': '添加加速源', 'automation.registry_mirror.delete': '删除加速源', 'automation.image.pull_with_mirror': '通过加速源拉取镜像',
-  'integration.delete': '删除服务实例',
+  'integration.delete': '删除服务实例', 'dashboard.figures': '修改 CPU 和内存算法', 'dashboard.pcie_cards': '指定扩展卡',
 }
 
 export const auditName = (action) => AUDIT_NAMES[action] || '其他操作'

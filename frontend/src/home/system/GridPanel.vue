@@ -26,6 +26,6 @@ const rows = computed(() => [
 .gr-rows { border: 1px solid var(--skin-border); border-top: 2px solid var(--skin-text); background: var(--skin-surface); }
 .gr-rows > div { display: grid; grid-template-columns: 138px minmax(0, 1fr); } .gr-rows > div + div { border-top: 1px solid var(--skin-border); }
 .gr-rows p { padding: 10px 12px; border-right: 1px solid var(--skin-border); min-width: 0; } .gr-rows p span { color: var(--skin-muted); } .gr-rows strong { display: block; font-size: 24px; line-height: 32px; font-weight: 400; white-space: nowrap; } .gr-rows strong small { margin-left: 5px; font-size: 13px; } .gr-rows p > small { display: block; min-height: 18px; font-size: 12px; color: var(--skin-muted); }
-.gr-rows p > small > span { margin-right: 8px; white-space: nowrap; }
+.gr-rows p > small > span { margin-right: 8px; overflow-wrap: anywhere; }
 .gr-chart { position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; background-image: linear-gradient(var(--skin-border-soft) 1px, transparent 1px); background-size: 100% 22px; } .gr-chart > i { position: absolute; top: 0; bottom: 0; right: 0; width: 2px; background: var(--line); animation: dt-blink 1.6s steps(1) infinite; }
 </style>

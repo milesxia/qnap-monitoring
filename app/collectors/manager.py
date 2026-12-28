@@ -216,7 +216,7 @@ class CollectorManager:
             self._sent[source] = set(fresh)
             self.latest.update(fresh)
 
-    async def _refresh_memory(self) -> None:
+    async def refresh_memory(self) -> None:
         """Memory is read together with the CPU; the host exporter only runs every 30 seconds."""
         memory = await asyncio.to_thread(self.figures.memory)
         if memory:
@@ -338,7 +338,7 @@ class CollectorManager:
                 now = int(time.time())
                 await self._merge_samples(samples, target.name)
                 if target.name == "realtime":
-                    await self._refresh_memory()
+                    await self.refresh_memory()
                     await self._remember(now)
                 elapsed = int((time.monotonic() - started) * 1000)
                 state = self.status[target.name]

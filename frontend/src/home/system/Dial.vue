@@ -25,9 +25,9 @@ const angle = computed(() => `${-50 + Math.max(0, Math.min(100, props.value ?? 0
 </template>
 
 <style>
-.dial { padding: 12px 10px 10px; border-radius: 8px; background: #2b2f30; box-shadow: inset 0 2px 6px rgba(0, 0, 0, .45); }
+.dial { min-width: 0; padding: 12px 10px 10px; border-radius: 8px; background: #2b2f30; box-shadow: inset 0 2px 6px rgba(0, 0, 0, .45); }
 .dial svg { width: 100%; }
-.dial p { display: flex; align-items: baseline; justify-content: space-between; padding: 8px 6px 0; } .dial p span { font-size: 14px; color: #c6caca; } .dial strong { font-size: 21px; font-weight: 500; }
+.dial p span { min-width: 0; overflow-wrap: anywhere; } .dial p { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; padding: 8px 6px 0; } .dial p span { font-size: 14px; color: #c6caca; } .dial strong { white-space: nowrap; font-size: 21px; font-weight: 500; }
 .dial-needle { transform-origin: 100px 112px; transition: transform 1.5s cubic-bezier(.25, 1.9, .45, 1); }
 .dial-shake { transform-origin: 100px 112px; animation: dial-shake 1.7s ease-in-out infinite; }
 @keyframes dial-shake { 25% { transform: rotate(1.4deg); } 60% { transform: rotate(-1.1deg); } 80% { transform: rotate(.6deg); } }

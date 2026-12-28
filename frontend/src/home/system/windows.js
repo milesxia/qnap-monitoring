@@ -58,8 +58,9 @@ export function useWindows() {
   const shares = computed(() => {
     const rows = (data.value.shared_folders || []).slice(0, 6)
     const top = Math.max(1, ...rows.map((row) => row.size_bytes || 0))
-    return rows.map((row) => ({ key: row.share, name: row.share, size: row.size_bytes, width: ((row.size_bytes || 0) / top) * 100 }))
+    return rows.map((row) => ({ key: row.share, name: row.share, size: row.size_bytes, failed: Boolean(row.scan_state) && row.scan_state !== 'normal', width: ((row.size_bytes || 0) / top) * 100 }))
   })
+  const moreShares = computed(() => Math.max(0, (data.value.shared_folders || []).length - shares.value.length))
   const network = computed(() => ({
     path: networkSummary(data.value.network),
     rows: (data.value.network_adapters || []).map((row, index) => {
@@ -79,5 +80,5 @@ export function useWindows() {
     ]
   })
   const list = computed(() => appearance.homeWindows.map((id) => WINDOWS.find((item) => item[0] === id)).filter(Boolean).map(([id, title]) => ({ id, title })))
-  return { data, list, temps, fans, cards, volumes, shares, network, processes, device }
+  return { data, list, temps, fans, cards, volumes, shares, moreShares, network, processes, device }
 }

@@ -52,7 +52,7 @@ export function formatBitsRate(value) {
   const units = ['b/s', 'Kb/s', 'Mb/s', 'Gb/s', 'Tb/s']
   let current = Number(value), index = 0
   while (Math.abs(current) >= 1000 && index < units.length - 1) { current /= 1000; index++ }
-  return `${current.toFixed(index ? 1 : 0)} ${units[index]}`
+  return `${current.toFixed(index && current < 100 ? 1 : 0)} ${units[index]}`
 }
 
 export function pcieDeviceInterfaces(data, device) {

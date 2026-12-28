@@ -27,6 +27,17 @@ const cards = ref([])
 const live = ref({})
 const containers = ref({})
 const nodes = ref({})
+const unconnected = ref([]) // known services without an account
+const HUSH = 'qm.connect.hidden'
+const hushed = ref(readHushed())
+const offers = computed(() => unconnected.value.filter((item) => !hushed.value.includes(item.provider_id)))
+function readHushed() {
+  try { return JSON.parse(window.localStorage.getItem(HUSH) || '[]') } catch { return [] }
+}
+function hush() {
+  hushed.value = [...hushed.value, ...offers.value.map((item) => item.provider_id)]
+  try { window.localStorage.setItem(HUSH, JSON.stringify(hushed.value)) } catch { /* private window */ }
+}
 const layout = ref(emptyLayout())
 const savedAt = ref(null)
 const loaded = ref(false)
@@ -125,6 +136,7 @@ async function load({ withLayout = true } = {}) {
     live.value = data.live || {}
     containers.value = data.containers || {}
     nodes.value = data.nodes || {}
+    unconnected.value = data.unconnected || []
     remember()
     scheduleFollowUp()
     if (withLayout) {
@@ -563,6 +575,7 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="message && !display.on" class="svc-message" role="status">{{ message }}</p>
     <p v-if="error" class="error-box">{{ error }}</p>
+    <div v-if="offers.length && !editing && !display.on" class="svc-offer"><p>连接账号后，这里会显示影库、正在播放、下载和订阅：</p><RouterLink v-for="item in offers" :key="item.provider_id" class="button small" translate="no" :to="{ path: '/settings/integrations', query: { connect: item.provider_id, name: item.name, url: item.url } }">{{ item.name }}</RouterLink><button type="button" class="ghost small" @click="hush">不用了</button></div>
     <div v-if="loaded && !cards.length && !error" class="svc-empty">
       <p>还没有可以显示的服务。有端口映射的容器会在几分钟内自动出现在这里。</p>
       <RouterLink v-if="isAdmin" class="button" to="/settings/cards">添加网址</RouterLink>

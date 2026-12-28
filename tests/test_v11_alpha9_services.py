@@ -133,5 +133,38 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(desktop._service_links(cards, self.instances), {"d": "e1"})
 
 
+class OfferTests(unittest.TestCase):
+    """What the home page says about services without an account, and to whom."""
+
+    def request(self, instances):
+        manager = mock.Mock()
+        manager.list_instances.return_value = instances
+        return mock.Mock(app=mock.Mock(state=mock.Mock(integration_manager=manager)))
+
+    cards = [{"card_id": "a", "title": "embyserver", "card_type": "container", "internal_url": "http://192.168.2.210:8098", "settings": {"container": {"name": "embyserver"}}},
+             {"card_id": "b", "title": "moviepilot-v3", "card_type": "container", "settings": {"auto": {"image": "jxxghp/moviepilot-v3"}}},
+             {"card_id": "c", "title": "Emby 官网", "card_type": "custom", "settings": {}}, {"card_id": "d", "title": "nginx", "card_type": "container", "settings": {}}]
+
+    def test_administrators_learn_what_can_be_connected(self):
+        got = desktop._unconnected(self.request([{"provider_id": "moviepilot_v3"}]), self.cards, {"role": "admin"})
+        self.assertEqual(got, [{"provider_id": "emby", "name": "embyserver", "url": "http://192.168.2.210:8098"}])
+        for user in ({"role": "operator"}, {"role": "viewer"}, {"role": "admin", "display_link_id": "wall"}):
+            self.assertEqual(desktop._unconnected(self.request([]), self.cards, user), [])
+
+    def test_guests_and_wall_screens_do_not_see_who_is_watching(self):
+        card = {"kind": "media", "sessions": [{"title": "大都会", "user": "家人", "device": "iPad"}], "stats": [1]}
+        self.assertEqual(desktop._private(card)["sessions"], [{"title": "大都会", "user": "", "device": ""}])
+        self.assertEqual(card["sessions"][0]["user"], "家人")
+
+    def test_discovery_knows_the_same_apps_as_the_home_page(self):
+        import asyncio
+        with tempfile.TemporaryDirectory() as folder:
+            engine = mock.Mock()
+            engine.list_containers.return_value = {"items": [{"id": "1", "names": ["embyserver"], "image": "amilys/embyserver:beta", "ports": []},
+                                                             {"id": "2", "names": ["mp"], "image": "jxxghp/moviepilot-v2", "ports": []}]}
+            found = asyncio.run(IntegrationManager(folder).discover_containers(engine))
+        self.assertEqual([item["provider_id"] for item in found["items"]], ["emby", "moviepilot_v3"])
+
+
 if __name__ == "__main__":
     unittest.main()

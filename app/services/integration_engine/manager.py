@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import urlsplit, urlunsplit
 
+from app.services.app_catalog import provider_of
 from app.services.integration_engine.adapters import ADAPTERS, IntegrationError, QnapLocalAdapter
 from app.services.integration_engine.http import safe_json
 from app.services.integration_engine.catalog import PROVIDER_BY_ID, catalog_public, get_provider
@@ -410,6 +411,7 @@ class IntegrationManager:
                     if any(signature in image for signature in image_names):
                         provider_id = candidate_id
                         break
+                provider_id = provider_id or provider_of(name, image)
             if not provider_id:
                 continue
             ports_raw = item.get("ports", item.get("Ports", []))

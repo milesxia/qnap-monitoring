@@ -42,9 +42,14 @@ def _layout_call(method, *args, **kwargs):
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from exc
 
 
-# The service behind a well-known container, so that its tile can use an account that is already connected.
-_PROVIDER_OF = {"Emby": "emby", "Jellyfin": "jellyfin", "Plex": "plex", "NextEmby": "nextemby", "NovaEmby": "novaemby",
-                "MoviePilot": "moviepilot_v3", "qBittorrent": "qbittorrent", "Transmission": "transmission"}
+def _provider(card: dict[str, Any]) -> str | None:
+    """The kind of service behind a container's card, when it is one whose figures the panel can show."""
+    settings = card.get("settings") if isinstance(card.get("settings"), dict) else {}
+    link = settings.get("container") if isinstance(settings.get("container"), dict) else {}
+    if not (link or card.get("card_type") == "container"):
+        return None
+    auto = settings.get("auto") if isinstance(settings.get("auto"), dict) else {}
+    return app_catalog.provider_of(link.get("name") or card.get("title"), auto.get("image") or link.get("image") or "")
 
 
 def _service_links(cards: list[dict[str, Any]], instances: dict[str, dict[str, Any]]) -> dict[str, str]:
@@ -55,17 +60,30 @@ def _service_links(cards: list[dict[str, Any]], instances: dict[str, dict[str, A
         if isinstance(chosen, str) and chosen:
             links[card["card_id"]] = chosen
     for card in cards:
-        settings = card.get("settings") if isinstance(card.get("settings"), dict) else {}
-        link = settings.get("container") if isinstance(settings.get("container"), dict) else {}
-        if card["card_id"] in links or not (link or card.get("card_type") == "container"):
-            continue
-        auto = settings.get("auto") if isinstance(settings.get("auto"), dict) else {}
-        known = app_catalog.match(link.get("name") or card.get("title"), auto.get("image") or link.get("image") or "")
-        provider = _PROVIDER_OF.get((known or {}).get("title", ""))
+        provider = _provider(card) if card["card_id"] not in links else None
         fitting = [key for key, item in instances.items() if item.get("provider_id") == provider and item.get("enabled")] if provider else []
         if len(fitting) == 1 and fitting[0] not in links.values():
             links[card["card_id"]] = fitting[0]
     return links
+
+
+def _unconnected(request: Request, cards: list[dict[str, Any]], user: dict[str, Any]) -> list[dict[str, Any]]:
+    """Services that run here but have no account yet, so that an administrator learns what connecting them adds."""
+    manager = getattr(request.app.state, "integration_manager", None)
+    if manager is None or user.get("role") != "admin" or user.get("display_link_id"):
+        return []
+    known = {item.get("provider_id") for item in manager.list_instances()}
+    found: dict[str, dict[str, Any]] = {}
+    for card in cards:
+        provider = _provider(card)
+        if provider and provider not in known:
+            found.setdefault(provider, {"provider_id": provider, "name": card.get("title"), "url": card.get("internal_url") or ""})
+    return list(found.values())
+
+
+def _private(widget: dict[str, Any]) -> dict[str, Any]:
+    """Who is watching on which device is for the people who run the panel, not for a wall screen or a guest."""
+    return {**widget, "sessions": [{**row, "user": "", "device": ""} for row in widget["sessions"]]} if widget.get("sessions") else widget
 
 
 def _live(request: Request, cards: list[dict[str, Any]], user: dict[str, Any]) -> dict[str, Any]:
@@ -110,8 +128,9 @@ def _live(request: Request, cards: list[dict[str, Any]], user: dict[str, Any]) -
             if widget is not None:
                 shown.add(instance_id)
                 error = ((state.get("snapshot") or {}).get("error") or {}).get("message")
-                live[card_id]["widget"] = {**widget, "error": error if state.get("state") == "offline" else None,
-                                           "can_control": user.get("role") in {"operator", "admin"} and not user.get("display_link_id")}
+                manages = user.get("role") in {"operator", "admin"} and not user.get("display_link_id")
+                live[card_id]["widget"] = {**(widget if manages else _private(widget)), "error": error if state.get("state") == "offline" else None,
+                                           "can_control": manages}
     return live
 
 
@@ -128,7 +147,8 @@ def desktop(request: Request, user=Depends(current_user)):
         cards = protected_containers.filter_cards(cards, request.app.state.app_db, getattr(request.app.state, "docker_engine", None))
     cards = [{**card, "look": app_catalog.look(card)} for card in cards]
     return {"groups": groups, "cards": cards, "live": _live(request, cards, user),
-            "containers": _containers(request, cards), "nodes": _nodes(request, cards)}
+            "containers": _containers(request, cards), "nodes": _nodes(request, cards),
+            "unconnected": _unconnected(request, cards, user)}
 
 
 @router.get("/api/desktop/images/{instance_id}/{token}")

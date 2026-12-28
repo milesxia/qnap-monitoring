@@ -44,12 +44,14 @@ class FiguresBody(BaseModel):
 
 
 @router.put("/figures")
-def choose_figures(body: FiguresBody, request: Request, user=Depends(require_role("admin"))):
+async def choose_figures(body: FiguresBody, request: Request, user=Depends(require_role("admin"))):
     collectors = request.app.state.collectors
     try:
         collectors.figures.choose(memory=body.memory, cpu=body.cpu)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="没有这种统计方式。") from exc
+    if body.memory:
+        await collectors.refresh_memory()  # the page shows the new figure at once, not five seconds later
     request.app.state.app_db.audit(user, "dashboard.figures",
                                    {key: value for key, value in (("memory", body.memory), ("cpu", body.cpu)) if value})
     return collectors.figures.describe(list(collectors.recent))

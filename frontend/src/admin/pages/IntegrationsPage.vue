@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { apiGet, apiPost, apiRequest } from '../../lib/api.js'
 import { confirmAction } from '../../lib/confirm.js'
 import { formatBytes, formatDateTime, formatRelative } from '../../lib/format.js'
@@ -44,6 +45,14 @@ const QB_STATES = {
 }
 const TR_STATES = { 0: ['muted', '已暂停'], 1: ['pending', '等待校验'], 2: ['pending', '校验中'], 3: ['pending', '排队中'], 4: ['ok', '下载中'], 5: ['pending', '排队做种'], 6: ['ok', '做种中'] }
 
+// Where the key is found, for the services most people connect.
+const KEY_HELP = {
+  emby: '密钥在 Emby 的“设置 → 高级 → API 密钥”里新建。', jellyfin: '密钥在 Jellyfin 的“控制台 → API 密钥”里新建。',
+  moviepilot_v3: '密钥是 MoviePilot“设定 → 系统”里的 API 令牌（API_TOKEN）。', transmission: '填 Transmission 网页界面的用户名和密码，没有设置密码就留空。',
+  qbittorrent: '填 qBittorrent 网页界面的用户名和密码。', plex: '令牌是 Plex 的 X-Plex-Token。',
+}
+const route = useRoute()
+const router = useRouter()
 const { hasRole } = useSession()
 const isAdmin = computed(() => hasRole('admin'))
 const canOperate = computed(() => hasRole('operator'))
@@ -263,6 +272,7 @@ function editInstance(item) {
 }
 
 async function submitForm() {
+  let created = null
   form.busy = true
   form.error = ''
   const typed = Object.fromEntries(Object.entries(form.credentials).filter(([, value]) => String(value).trim() !== ''))
@@ -271,10 +281,12 @@ async function submitForm() {
   if (!form.instance || Object.keys(typed).length) body.credentials = typed
   try {
     if (form.instance) await apiRequest(`/api/integrations/instances/${form.instance.instance_id}`, { method: 'PUT', body })
-    else await apiPost('/api/integrations/instances', { ...body, provider_id: form.provider.id })
-    notify(`已保存 ${body.name}，建议测试一次连接`, 'ok')
+    else created = await apiPost('/api/integrations/instances', { ...body, provider_id: form.provider.id })
     form.open = false
     await load()
+    // A new connection is tried at once: a wrong key shows up here, not later on the home page.
+    if (created?.instance_id) testInstance(created)
+    else notify(`已保存 ${body.name}，建议测试一次连接`, 'ok')
     if (tab.value === 'discover') loadDiscovery()
   } catch (failure) {
     form.error = explain(failure.code, failure.message)
@@ -311,7 +323,13 @@ function showTab(key) {
   if (key === 'discover' && !discovery.loaded) loadDiscovery()
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // The home page sends people here with the service it found.
+  const provider = providerById.value[route.query.connect]
+  if (provider && isAdmin.value) openForm(provider, null, { name: String(route.query.name || provider.name).slice(0, 100), base_url: String(route.query.url || '') })
+  if (route.query.connect) router.replace({ query: {} })
+})
 </script>
 
 <template>
@@ -457,6 +475,7 @@ onMounted(load)
     <AdminDialog :open="form.open" :title="form.instance ? `编辑 ${form.instance.name}` : `接入 ${form.provider?.name || ''}`" wide @close="form.open = false">
       <template v-if="form.provider">
         <p v-if="form.provider.description">{{ form.provider.description }}</p>
+        <p v-if="KEY_HELP[form.provider.id]" class="admin-hint wide">{{ KEY_HELP[form.provider.id] }}</p>
         <form class="form-grid" @submit.prevent="submitForm">
           <label class="form-field">名称<input v-model="form.name" class="admin-input" required maxlength="100" /></label>
           <label class="form-field">采集间隔（秒）<input v-model.number="form.poll_interval" class="admin-input" type="number" min="5" max="600" /></label>

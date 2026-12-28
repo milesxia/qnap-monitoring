@@ -63,6 +63,15 @@ _KEYS = sorted(_BY_KEY, key=len, reverse=True)
 _WORD = {key: re.compile(rf"(?:^|[^a-z0-9]){re.escape(key)}(?:$|[^a-z])") for key in _KEYS}
 
 
+# Apps whose own figures the panel can show: the title above -> the kind of connection.
+PROVIDERS = {"Emby": "emby", "Jellyfin": "jellyfin", "Plex": "plex", "NextEmby": "nextemby", "NovaEmby": "novaemby",
+             "MoviePilot": "moviepilot_v3", "qBittorrent": "qbittorrent", "Transmission": "transmission"}
+
+
+def provider_of(name: Any, image: Any = "") -> str | None:
+    return PROVIDERS.get((match(name, image) or {}).get("title", ""))
+
+
 def image_repository(image: Any) -> str:
     """"ghcr.io/linuxserver/jellyfin:10.9@sha256:..." -> "ghcr.io/linuxserver/jellyfin"."""
     text = str(image or "").strip().lower().split("@", 1)[0]
