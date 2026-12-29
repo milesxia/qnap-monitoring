@@ -9,7 +9,7 @@ import { uiLocale } from '../i18n/index.js'
 import CardIcon from './CardIcon.vue'
 import { usedOfTotal } from './figures.js'
 
-const props = defineProps({ card: { type: Object, required: true }, live: { type: Object, required: true }, url: { type: String, default: '' }, target: { type: String, default: '_blank' } })
+const props = defineProps({ card: { type: Object, required: true }, live: { type: Object, required: true }, url: { type: String, default: '' }, acting: { type: String, default: '' }, target: { type: String, default: '_blank' } })
 const emit = defineEmits(['changed', 'open'])
 const box = ref(null)
 let watcher = null
@@ -28,7 +28,7 @@ const widget = computed(() => props.live.widget)
 const broken = reactive(new Set())
 const busy = reactive(new Set())
 const STATES = { online: ['ok', '在线'], degraded: ['warn', '部分数据没有读到'], offline: ['bad', '连不上'], unknown: ['muted', '正在连接'] }
-const state = computed(() => STATES[props.live.state] || STATES.unknown)
+const state = computed(() => (props.acting ? ['warn', props.acting] : STATES[props.live.state] || STATES.unknown))
 const picture = (token) => (token && !broken.has(token) ? `/api/desktop/images/${encodeURIComponent(props.live.instance_id)}/${token}` : '')
 const figure = (stat) => {
   if (stat.unit === 'B/s') return `${formatBytes(stat.value)}/s`

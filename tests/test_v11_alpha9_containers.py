@@ -67,12 +67,27 @@ class HomeTests(unittest.TestCase):
     def test_stopped_and_host_network_containers_get_a_tile(self):
         self.service.scan()
         cards = self.cards()
-        self.assertEqual(cards["reader"]["internal_url"], "http://192.168.2.210:8342")
+        self.assertEqual(cards["阅读"]["internal_url"], "http://192.168.2.210:8342")
         self.assertEqual(cards["Lucky"]["internal_url"], "http://192.168.2.210:16601")
         self.assertNotIn("redis", cards)
         before = len(self.asked)
         self.service.scan()
         self.assertEqual(len(self.asked), before, "settings of a container never change: asked once")
+
+    def test_a_tile_moves_once_its_app_is_known(self):
+        from app.services import app_catalog
+        with mock.patch.object(app_catalog, "match", return_value=None):
+            self.service.scan()
+        cards = self.cards()
+        self.assertIn("jellyfin", cards)
+        self.navigation.update_card(cards["reader"]["card_id"], {"title": "我的书"})
+        result = self.service.scan()
+        groups = {group["group_id"]: group["name"] for group in self.navigation.list_groups(True)}
+        cards = self.cards()
+        self.assertEqual((groups[cards["Jellyfin"]["group_id"]], cards["Jellyfin"]["icon_ref"]), ("影音", "builtin:jellyfin"))
+        self.assertEqual(groups[cards["我的书"]["group_id"]], "影音", "a name given by hand stays")
+        self.assertGreater(result["sorted"], 0)
+        self.assertEqual(self.service.scan()["sorted"], 0, "once")
 
     def test_the_rest_is_listed_with_the_stopped_ones_first(self):
         self.service.scan()
@@ -80,7 +95,7 @@ class HomeTests(unittest.TestCase):
 
     def test_removed_tiles_and_protected_containers_do_not_come_back(self):
         self.service.scan()
-        self.navigation.delete_card(self.cards()["reader"]["card_id"])
+        self.navigation.delete_card(self.cards()["阅读"]["card_id"])
         self.service.scan()
         self.assertNotIn("reader", [name for name, _ in self.others()])
         protected_containers.save(self.db, ["iyuuplus"])
@@ -95,7 +110,7 @@ class HomeTests(unittest.TestCase):
     def test_tiles_carry_what_the_menu_needs(self):
         self.service.scan()
         entries = {card["title"]: self.status.for_cards([card])[card["card_id"]] for card in self.cards().values()}
-        self.assertEqual((entries["reader"]["state"], entries["reader"]["id"], entries["reader"]["name"], entries["reader"]["node_id"]), ("exited", "b" * 64, "reader", "local"))
+        self.assertEqual((entries["阅读"]["state"], entries["阅读"]["id"], entries["阅读"]["name"], entries["阅读"]["node_id"]), ("exited", "b" * 64, "reader", "local"))
 
     def test_a_change_is_seen_at_once(self):
         self.service.scan()

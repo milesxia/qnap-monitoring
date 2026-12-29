@@ -186,5 +186,5 @@ defineExpose({ load })
 @keyframes pn-open { from { opacity: 0; transform: translateY(-6px); } }
 :root[data-motion="off"] .pn-form { animation: none; }
 :root[data-design="grid"] .pn-form { border-radius: 0; border: 1px solid var(--skin-border); background: none; }
-@media (max-width: 760px) { .pn-line { gap: 12px; min-height: 76px; } .pn-form { grid-template-columns: minmax(0, 1fr); margin-left: 0; padding: 16px; } .pn-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .pn-line .admin-button.small { min-height: 40px; } .pn-actions .admin-button { min-height: 44px; } }
+@media (max-width: 760px) { .pn-row.open .pn-note { -webkit-line-clamp: none !important; } .pn-line { gap: 12px; min-height: 76px; } .pn-form { grid-template-columns: minmax(0, 1fr); margin-left: 0; padding: 16px; } .pn-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .pn-line .admin-button.small { min-height: 40px; } .pn-actions .admin-button { min-height: 44px; } }
 </style>

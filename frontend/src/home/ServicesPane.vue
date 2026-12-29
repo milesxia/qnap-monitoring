@@ -695,7 +695,7 @@ onBeforeUnmount(() => {
             <button type="button" class="ghost small" aria-label="分组下移" @click="moveSection(section.id, 1)">↓</button>
           </span>
         </header>
-        <div v-if="section.panels.length" v-show="!section.collapsed || display.on" class="svc-panels"><ServicePanel v-for="item in section.panels" :key="item.id" data-tile :data-id="item.id" :card="cardById[item.id]" :live="live[item.id]" :url="urlFor(cardById[item.id])" :target="appearance.openMode === 'same' ? '_self' : '_blank'" @open="openCard($event, item)" @changed="load({ withLayout: false })" /></div>
+        <div v-if="section.panels.length" v-show="!section.collapsed || display.on" class="svc-panels"><ServicePanel v-for="item in section.panels" :key="item.id" data-tile :data-id="item.id" :card="cardById[item.id]" :live="live[item.id]" :acting="containerOf(item.id)?.acting" :url="urlFor(cardById[item.id])" :target="appearance.openMode === 'same' ? '_self' : '_blank'" @open="openCard($event, item)" @changed="load({ withLayout: false })" /></div>
         <div v-show="!section.collapsed || display.on" class="svc-tiles">
           <component :is="!editing && hrefOf(cell.item) ? 'a' : 'div'" v-for="cell in section.cells" :key="cell.item.id"
             class="tile" :class="{ site: section.sites, wide: cell.w > 1, selected: selectedId === cell.item.id, ghosted: drag.id === cell.item.id, stopped: isStopped(cell.item), active: isActive(cell.item) }" :style="{ '--w': cell.w }"

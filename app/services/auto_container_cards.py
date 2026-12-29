@@ -225,7 +225,7 @@ class AutoContainerCards:
 
     def _sort_existing(self, cards: list[dict[str, Any]], candidates: list[dict[str, Any]], settings: dict[str, Any],
                        groups: dict[str, str], result: dict[str, Any]) -> None:
-        """Re-sorts automatic cards after the grouping rule changed, including
+        """Re-sorts automatic cards after the grouping rule changed or their app became known, including
         cards made before 11.0.0-alpha.8, which all went into one group. Only
         the parts the user has not touched move."""
         by_card = {item["card_id"]: item for item in candidates if item.get("card_id")}
@@ -235,7 +235,11 @@ class AutoContainerCards:
             card_settings = card.get("settings") if isinstance(card.get("settings"), dict) else {}
             auto = card_settings.get("auto") if isinstance(card_settings.get("auto"), dict) else None
             candidate = by_card.get(card["card_id"])
-            if not auto or not candidate or auto.get("group_mode") == settings["group_mode"]:
+            if not auto or not candidate:
+                continue
+            # An update may know apps that were unknown when their tile was made.
+            learned = not auto.get("purpose") and app_catalog.match(candidate["name"], candidate.get("image", ""))
+            if auto.get("group_mode") == settings["group_mode"] and not learned:
                 continue
             placed = auto.get("placed") if isinstance(auto.get("placed"), dict) else {
                 "group_id": default_group, "title": candidate["name"], "icon_ref": None}
