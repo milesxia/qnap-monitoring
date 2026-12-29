@@ -3,21 +3,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { apiGet, apiRequest } from '../lib/api.js'
 import { formatBytes, formatDateTime } from '../lib/format.js'
+import { COLLECTORS, MOUNT_NAMES, SNMP_HELP } from '../lib/selfCheck.js'
 import { notify } from '../lib/toast.js'
 
-// What each SNMP probe outcome means and what to do in QTS.
-const SNMP_HELP = {
-  ok: 'NAS 正常响应 SNMP 查询，温度、风扇和硬盘数据可以正常采集。',
-  not_configured: '没有设置 NAS_IP。请在部署文件的环境变量中填写这台 NAS 的局域网 IP，然后重新创建容器。',
-  timeout: 'NAS 没有响应 SNMP 查询。最常见的原因是 SNMP 没有开启，或者团体名不一致：在 QTS 的“控制台 → 网络和文件服务 → SNMP”中勾选“启用 SNMP 服务”，选择 SNMP V1/V2，并确认团体名（Community）与部署文件中的 SNMP_COMMUNITY 完全一致。',
-  refused: 'NAS 拒绝了 SNMP 请求，SNMP 服务很可能没有开启。请在 QTS 的“控制台 → 网络和文件服务 → SNMP”中启用 SNMP 服务（V1/V2）。',
-  dns_failed: 'NAS_IP 无法解析，请改填 NAS 的局域网 IP 地址。',
-  network_error: '无法访问 NAS_IP 所指的地址，请确认 IP 是否正确、容器能否访问这台 NAS。',
-  invalid_response: '收到了无法识别的响应，请确认 NAS_IP 指向的是这台 NAS，并且 SNMP 端口为 161。',
-  snmp_error: 'NAS 返回了 SNMP 错误，请在 QTS 中检查 SNMP 设置，确认使用 V1/V2。',
-}
-const MOUNT_NAMES = { host_proc: 'CPU、内存与进程数据', host_sys: '硬件传感器与网卡数据', host_config: 'QTS 型号与配置信息', share: '共享文件夹与 Compose 项目扫描' }
-const COLLECTORS = { qnap: 'QNAP SNMP', host: '宿主机', realtime: '实时资源', process: '进程', pcie: 'PCIe', fan: '风扇' }
 const DAYS = [7, 14, 30, 60, 90, 180, 365]
 const status = ref(null)
 const summary = ref(null)

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class V10UnifiedExperienceTests(unittest.TestCase):
     def test_version_starts_v10(self):
         for rel in ["Dockerfile", "docker-compose.yml", ".github/workflows/build-and-push.yml", "frontend/package.json", "frontend/package-lock.json", "app/config.py"]:
-            self.assertIn("11.0.0-alpha.8", (ROOT / rel).read_text(encoding="utf-8"))
+            self.assertIn("11.0.0-alpha.9", (ROOT / rel).read_text(encoding="utf-8"))
 
     def test_preferences_are_isolated_per_user(self):
         with TemporaryDirectory() as tmp:

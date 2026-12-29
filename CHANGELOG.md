@@ -1,5 +1,18 @@
 # Changelog / 版本记录
 
+## 11.0.0-alpha.9
+
+- Home page: right-click (long-press on phones) a container to start, stop or restart it, open its logs or its details. Stopping and restarting ask first, and the tile says so while it happens. Operators and administrators only; the server checks it too. / 首页右键（手机长按）容器可以启动、停止、重启、看日志、看详情；停止和重启会先问一次。
+- Fix: stopped containers and containers on the host network never got a tile, because Docker leaves their ports out of its list. Their ports are now read from the container's own settings. Stopped containers without a web page are listed at the end of the home page, where they can be started; the count under the clock opens the list of stopped containers. / 修复：已停止的容器和 host 网络的容器没有格子（Docker 的列表里不写它们的端口）。没有网页的已停止容器列在首页最后，也能直接启动。
+- Service panels for 45 services with a switch each in Settings → Integrations: turn it on, enter the key or account if one is needed (each says where to find it), done. A connection is only stored once it works. New: Sonarr, Radarr, Lidarr, Readarr, Prowlarr, Jackett, Jellyseerr/Overseerr, Navidrome and other Subsonic servers, Audiobookshelf, Aria2, SABnzbd, NZBGet, MeTube, yt-dlp WebUI, Immich, OpenList, Syncthing, Nextcloud, Paperless-ngx, Home Assistant, Frigate, AdGuard Home, Pi-hole, Nginx Proxy Manager, Traefik, Lucky, Portainer, Uptime Kuma, Scrutiny, Gitea, n8n, Qinglong, Ollama; Emby, Jellyfin, Plex, MoviePilot, qBittorrent, Transmission, CloudDrive2 and Nezha show much more than before. / 45 种服务的面板，每种一个开关，需要密钥的旁边就能填，连上才保存。
+- CPU and memory are counted the way QTS does: CPU is the average of the whole interval instead of a moment, memory is read live, and what counts as "in use" follows QTS. With SNMP the panel compares itself with QTS and picks the way of counting; without it an administrator can pick it on the monitor page. / CPU 和内存按 QTS 的算法计算；开了 SNMP 会自动核对，没开可以在监控页自己选。
+- The windows for sensors are back, each with its name: CPU, system, graphics card and every disk; every fan; every volume with its real usage; processes. Which ones are shown can be chosen. / 温度逐项写明是谁的，风扇一个一个列出，存储按卷显示实际用量。
+- Without SNMP the panel tries QTS's own sensor tool for temperatures and fans. / 没开 SNMP 时，会尝试用 QTS 自带的工具读温度和风扇。
+- Expansion cards: every card gets a window. NVIDIA and AMD cards show load, memory, temperature and power; other cards at least their model and driver, and a card that was taken for a built-in one can be ticked by hand. / 每张扩展卡都有窗口，其他品牌的卡至少显示型号；没自动认出的可以手动勾选。
+- Self-check in Settings → System: every reading, its source, what is missing and how to fix it, with a report to copy that holds no addresses, names or keys. / 设置 → 系统里新增自检，报告可以一键复制，不含地址、名称和密钥。
+- Small tiles fill the space beside large panels; containers without a picture show their initials instead of the same drawing. / 小格子会填满大面板旁边的空位；没有图标的容器显示名称首字。
+- API: new `GET/POST /api/integrations/panels`, `PUT /api/integrations/panels/{id}`, `POST /api/integrations/panels/{id}/switch`, `GET/PUT /api/dashboard/figures`, `GET/PUT /api/dashboard/pcie-cards`; `GET /api/desktop` also returns `others` and `operations`.
+
 ## 11.0.0-alpha.8
 
 The interface is new. / 界面整个重做。

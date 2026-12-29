@@ -162,7 +162,7 @@ if dashboard_api.exists() and '@router.post("/refresh")' not in dashboard_api.re
 # One interface: the page of earlier versions and its styles must not come back.
 for rel in ("App.vue", "Root.vue", "style.css", "dashboardTemplates.js", "admin/AdminShell.vue"):
     if (ROOT / "frontend/src" / rel).exists():
-        errors.append(f"replaced in 11.0.0-alpha.8, must be removed: frontend/src/{rel}")
+        errors.append(f"replaced in 11.0.0-alpha.9, must be removed: frontend/src/{rel}")
 
 if not compileall.compile_dir(ROOT / "app", quiet=1):
     errors.append("Python compile check failed under app/")

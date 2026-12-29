@@ -6,7 +6,8 @@
 
 | 标签 | 说明 |
 |---|---|
-| `11.0.0-alpha.8` | V11 第八个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.9` | V11 第九个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.8` | V11 第八个预发布版 |
 | `11.0.0-alpha.7` | V11 第七个预发布版 |
 | `11.0.0-alpha.6` | V11 第六个预发布版 |
 | `11.0.0-alpha.5` | V11 第五个预发布版 |
@@ -19,7 +20,17 @@
 
 源码、英文说明和完整版本记录：<https://github.com/milesxia/qnap-monitoring>
 
-## 11.0.0-alpha.8 新内容
+## 11.0.0-alpha.9 新内容
+
+- **首页直接操作容器**：右键（手机长按）容器，可以启动、停止、重启、看日志、看详情。停止和重启会先问一次，只有运维和管理员能操作。
+- **看得到已停止的容器**：之前已停止的容器和 host 网络的容器不会出现在首页，已修复。没有网页的已停止容器列在首页最后，也能直接启动。
+- **45 种服务面板，每种一个开关**：在“设置 → 集成”里打开，需要密钥或账号的旁边就能填，并写明在哪里找；连上了才保存。Emby、Jellyfin、Plex 看谁在播放和最近入库，MoviePilot 看订阅和入库，下载器看进度，还有音乐、相册、网盘、家居、广告过滤、反向代理、监控、AI 等。
+- **CPU 和内存按 QTS 的算法算**：开了 SNMP 会自动核对；没开的话，在“监控 → 和 QTS 核对”里点一下和 QTS 一样的数字。
+- **监控窗口补回来了**：温度逐项写明是 CPU、系统、显卡还是哪块硬盘；风扇一个一个列出；存储按卷显示实际用量；每张扩展卡一个窗口。没开 SNMP 时会尝试用 QTS 自带的工具读温度和风扇。
+- **显卡**：NVIDIA 和 AMD 显示占用、显存、温度和功耗，其他品牌至少显示型号和驱动；没自动认出的卡可以手动勾选。
+- **自检**：在“设置 → 系统”，逐项列出读到了什么、缺什么、怎么补，报告可以一键复制，里面没有地址、名称和密钥。
+
+## 11.0.0-alpha.8 内容
 
 界面整个重做。
 
@@ -85,7 +96,7 @@
 
 ## V11 主要功能
 
-- **首页**：系统数据和服务分两边，各自滑动；容器自动建格子、配图标、分组；格子显示状态、CPU、内存和 70 种集成服务的实时数据；每人、每类设备（电脑和手机分开）各有一份布局；挂墙展示时全屏、防息屏、按分组轮播。
+- **首页**：系统数据和服务分两边，各自滑动；容器自动建格子、配图标、分组；格子显示状态、CPU、内存和 45 种服务面板的实时数据；每人、每类设备（电脑和手机分开）各有一份布局；挂墙展示时全屏、防息屏、按分组轮播。
 - **监控**：CPU、内存、温度、风扇、硬盘、存储、网络、PCIe、显卡和进程，实时或最近 30 天。
 - **容器和节点**：容器、镜像、网络、数据卷、Compose 项目、定时重启；远程主机（SSH 或 Agent，带网页终端和文件浏览）。
 - **六款设计语言**，浅色和深色，动效可调；清玻可以用自己的图片或视频做壁纸。
@@ -106,7 +117,7 @@
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:11.0.0-alpha.8
+    image: milesxia/qnap-monitoring:11.0.0-alpha.9
     container_name: qnap-monitoring
     restart: unless-stopped
     # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged
@@ -165,9 +176,13 @@ services:
 
 带完整中英双语注释的版本见 GitHub 仓库里的 [`docker-compose.yml`](https://github.com/milesxia/qnap-monitoring/blob/main/docker-compose.yml)。
 
+## 从 11.0.0-alpha.8 升级
+
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.9`，重新创建容器即可，不用改挂载和环境变量。升级后几分钟内，已停止的容器和 host 网络的容器会补上格子；你改过名称、分组或隐藏过的卡片不变。CPU 和内存的数字会和以前不同，因为改成了 QTS 的算法。
+
 ## 从 11.0.0-alpha.7 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.8`，重新创建容器即可，不用改挂载和环境变量。`QNAP_DEFAULT_MODE` 已不再使用，留着也没有影响。升级后会有这些变化：
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.9`，重新创建容器即可，不用改挂载和环境变量。`QNAP_DEFAULT_MODE` 已不再使用，留着也没有影响。升级后会有这些变化：
 
 - 界面换成新的，默认是“清玻”，在“设置 → 外观”里换。原来选的皮肤和模板不再使用；卡片的顺序、分组和隐藏会保留。
 - 历史数据默认保存，原来用 Lite 的也一样；不需要就在“设置 → 监控与历史”里关掉。
@@ -175,19 +190,19 @@ services:
 
 ## 从 11.0.0-alpha.5 或 alpha.6 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.8`，重新创建容器即可，不用改挂载和环境变量。采集端口 9273–9278 现在只在容器内部监听；如果你用 host 网络并从外部读取这些端口，加上 `QNAP_EXPORTER_BIND: 0.0.0.0`。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.9`，重新创建容器即可，不用改挂载和环境变量。采集端口 9273–9278 现在只在容器内部监听；如果你用 host 网络并从外部读取这些端口，加上 `QNAP_EXPORTER_BIND: 0.0.0.0`。
 
 ## 从 11.0.0-alpha.4 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.8`，重新创建容器即可，不用改挂载和环境变量。远程节点想看 CPU 使用率和容器的 CPU/内存，把 Agent 更新到 1.1.0（旧版 Agent 仍能用，只是少这两项）。同一个 Telegram 机器人如果还被 Docker-Panel 用来收消息，面板里会显示“另一个程序正在用这个机器人接收消息”，二选一即可。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.9`，重新创建容器即可，不用改挂载和环境变量。远程节点想看 CPU 使用率和容器的 CPU/内存，把 Agent 更新到 1.1.0（旧版 Agent 仍能用，只是少这两项）。同一个 Telegram 机器人如果还被 Docker-Panel 用来收消息，面板里会显示“另一个程序正在用这个机器人接收消息”，二选一即可。
 
 ## 从 11.0.0-alpha.3 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.8`，重新创建容器即可，不用改挂载和环境变量。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.9`，重新创建容器即可，不用改挂载和环境变量。
 
 ## 从 11.0.0-alpha.1 或 alpha.2 升级
 
-1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.8`。
+1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.9`。
 2. 要在面板里编辑 Compose 项目，在 `volumes` 里加上这两行（必须按原路径挂载）：
    ```yaml
    - /share/Container:/share/Container
@@ -200,7 +215,7 @@ services:
 
 1. 先在旧版里备份 `/share/Container/qnap-monitoring` 文件夹。
 2. 在 Container Station 里编辑应用程序：
-   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.8`；
+   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.9`；
    - `volumes` 里加上 `- /var/run/docker.sock:/var/run/docker.sock`；
    - `volumes` 里加上上面示例中的两行 Compose 目录挂载；
    - `environment` 里加上 `QNAP_DOCKER_ENABLED`、`QNAP_DOCKER_MUTATIONS_ENABLED`、`QNAP_REMOTE_MUTATIONS_ENABLED`、`QNAP_COMPOSE_ROOTS`、`QNAP_UPDATE_CHECK` 五项（值见上面）。

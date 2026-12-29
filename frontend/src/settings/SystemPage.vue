@@ -5,6 +5,7 @@ import { apiGet, apiRequest } from '../lib/api.js'
 import { formatDateTime } from '../lib/format.js'
 import { useSession } from '../lib/session.js'
 import { notify } from '../lib/toast.js'
+import SelfCheck from './SelfCheck.vue'
 
 const { hasRole } = useSession()
 const status = ref(null)
@@ -55,5 +56,6 @@ onMounted(() => { load(); check() })
       <div class="setting-row"><span><strong>备份与恢复</strong><small>生成加密备份，或者用备份恢复设置和历史数据。</small></span><RouterLink class="ghost" to="/settings/security">打开</RouterLink></div>
       <div class="setting-row"><span><strong>服务器时间</strong></span><b class="num">{{ formatDateTime(status.server_time) }}</b></div>
     </section>
+    <SelfCheck v-if="hasRole('operator')" :version="status?.version" />
   </div>
 </template>
