@@ -86,6 +86,17 @@ class Pictures:
                            f"/Items/{urllib.parse.quote(reference[5:], safe='')}/Images/Primary") + "?maxHeight=330&quality=85"
             headers["X-Emby-Token"] = str(credentials.get("api_key") or credentials.get("token") or "")
             verify = bool(settings.get("verify_tls", True))
+        elif reference.startswith(("path:/", "subsonic:")):
+            from app.services.integration_engine.adapters import ADAPTERS
+            from app.services.integration_engine.catalog import get_provider
+            adapter = ADAPTERS[get_provider(str(instance["provider_id"])).adapter]
+            base, verify = str(instance.get("base_url") or "").rstrip("/"), bool(settings.get("verify_tls", True))
+            if reference.startswith("subsonic:"):
+                url = join_url(base, "/rest/getCoverArt") + "?" + urllib.parse.urlencode({"id": reference[9:], "size": 240, **adapter.sign(instance)})
+            else:
+                path, _, query = reference[5:].partition("?")
+                url = join_url(base, path) + (f"?{query}" if query else "")
+                headers.update({key: value for key, value in adapter.headers(instance).items() if key.lower() != "accept"})
         else:
             url, verify = reference, True
         _, answer, body = request_bytes(url, headers=headers, timeout=10, verify_tls=verify, max_bytes=MAX_IMAGE)
@@ -120,6 +131,22 @@ class _Builder:
         value = self.data.get(key)
         return [item for item in value[:limit] if isinstance(item, dict)] if isinstance(value, list) else []
 
+    # --------------------------------------------- services whose adapter wrote the panel
+    def panel(self) -> dict[str, Any]:
+        found = self.data["panel"]
+        result = {**found, "stats": [item for item in found.get("stats") or [] if isinstance(item, dict) and _number(item.get("value")) is not None]}
+        for name, limit in (("sessions", 6), ("transfers", 8), ("posters", 12), ("rows", 16), ("notes", 6)):
+            rows = [dict(item) for item in (found.get(name) or [])[:limit] if isinstance(item, dict)]
+            for row in rows:
+                reference = _text(row.pop("image_ref", ""), 500)
+                if name in {"sessions", "transfers", "posters"}:
+                    row["image"] = self.picture(reference if reference.startswith(("path:/", "subsonic:")) else poster_reference(reference))
+                if name == "sessions":
+                    runtime, place = _number(row.get("runtime_seconds")), _number(row.get("position_seconds"))
+                    row["percent"] = round(min(100.0, place * 100 / runtime), 1) if runtime and place is not None else None
+            result[name] = rows
+        return result
+
     # ------------------------------------------------------------- media servers
     def media(self) -> dict[str, Any]:
         data = self.data
@@ -143,10 +170,6 @@ class _Builder:
                       *_stat("episodes", "单集", counts.get("EpisodeCount")), *(_stat("songs", "歌曲", counts.get("SongCount")) if counts.get("SongCount") else []),
                       *_stat("users", "用户", data.get("user_count")), *_stat("active_sessions", "正在播放", data.get("active_sessions"))],
         }
-
-    def plex(self) -> dict[str, Any]:
-        return {**self.media(), "stats": [*_stat("libraries", "媒体库", self.data.get("library_count")),
-                                          *_stat("active_sessions", "正在播放", self.data.get("active_sessions"))]}
 
     # --------------------------------------------------------------- MoviePilot
     def moviepilot(self) -> dict[str, Any]:
@@ -218,7 +241,9 @@ class _Builder:
 def build(provider_id: str, data: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
     """(what the home page shows, the pictures it may ask for); None for a service without a card of its own."""
     builder = _Builder(data)
-    make = {**{key: builder.media for key in MEDIA}, "plex": builder.plex, "moviepilot_v3": builder.moviepilot,
+    if isinstance(data.get("panel"), dict):
+        return builder.panel(), builder.references
+    make = {**{key: builder.media for key in MEDIA}, "moviepilot_v3": builder.moviepilot,
             "transmission": builder.transmission, "qbittorrent": builder.qbittorrent}.get(provider_id)
     if make is None or not data:
         return None, []

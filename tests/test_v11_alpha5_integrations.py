@@ -5,9 +5,10 @@ import json
 import time
 import unittest
 import urllib.parse
+from contextlib import contextmanager
 from unittest import mock
 
-from app.services.integration_engine import adapters as A
+from app.services.integration_engine import adapters as A, service_adapters
 from app.services.integration_engine.catalog import get_provider
 from app.services.integration_engine.http import IntegrationError
 
@@ -27,7 +28,7 @@ class Router:
         self.calls.append((method, path, dict(headers or {}), data, dict(query or {})))
         answer = self.routes.get((method, path)) or self.routes.get(path)
         if answer is None:
-            raise IntegrationError("upstream_http_error", "HTTP 404")
+            raise IntegrationError("upstream_http_error", "HTTP 404", upstream_status=404)
         return answer(headers or {}, data, query or {}) if callable(answer) else answer
 
     def bytes(self, url, *, method="GET", headers=None, data=None, timeout=8.0, verify_tls=True, max_bytes=0, accepted_statuses=None):
@@ -35,11 +36,13 @@ class Router:
         self.calls.append((method, path, dict(headers or {}), data, {}))
         answer = self.routes.get((method, path)) or self.routes.get(path)
         if answer is None:
-            raise IntegrationError("upstream_http_error", "HTTP 404")
+            raise IntegrationError("upstream_http_error", "HTTP 404", upstream_status=404)
         return answer(headers or {}, data) if callable(answer) else answer
 
+    @contextmanager
     def patch(self):
-        return mock.patch.multiple(A, request_json=self.json, request_bytes=self.bytes)
+        with mock.patch.multiple(A, request_json=self.json, request_bytes=self.bytes), mock.patch.multiple(service_adapters, request_json=self.json, request_bytes=self.bytes):
+            yield
 
 
 def varint(value):
@@ -82,6 +85,7 @@ class CloudDrive2Tests(unittest.TestCase):
         router = Router({("POST", "/clouddrive.CloudDriveFileSrv/GetAllTasksCount"): answer})
         with router.patch():
             result = A.ADAPTERS["clouddrive2"].collect(instance(token="tok"))
+        self.assertEqual([item["value"] for item in result.pop("panel")["stats"]], [3, 12, 2])
         self.assertEqual(result, {"health": "ok", "version": "0.9.5", "download_count": 3, "upload_count": 12,
                                   "copy_task_count": 2, "has_update": True})
 
@@ -182,7 +186,7 @@ class TorrentDeleteTests(unittest.TestCase):
         def call(self_, inst, path, method="GET", data=None, cookie=None):
             calls.append((path, data))
             if path.endswith("/stop"):
-                raise IntegrationError("upstream_http_error", "HTTP 404")
+                raise IntegrationError("upstream_http_error", "HTTP 404", upstream_status=404)
             return "", {}
 
         adapter = A.ADAPTERS["qbittorrent"]

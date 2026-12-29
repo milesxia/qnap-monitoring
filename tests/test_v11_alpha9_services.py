@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from app.api import desktop
+from app.services import service_panels
 from app.services.integration_engine import adapters, widgets
 from app.services.integration_engine.http import IntegrationError
 from app.services.integration_engine.manager import IntegrationManager
@@ -126,11 +127,11 @@ class LinkTests(unittest.TestCase):
     def test_a_known_container_uses_the_one_account_that_fits(self):
         cards = [self.card("a", "embyserver", "amilys/embyserver:beta"), self.card("b", "moviepilot-v3", "jxxghp/moviepilot-v3:latest"),
                  self.card("c", "transmission", "linuxserver/transmission"), self.card("d", "Emby", kind="custom"), self.card("e", "emby-2", "emby/embyserver")]
-        self.assertEqual(desktop._service_links(cards, self.instances), {"a": "e1", "b": "m1"})
+        self.assertEqual(service_panels.links(cards, self.instances), {"a": "e1", "b": "m1"})
 
     def test_a_choice_wins(self):
         cards = [self.card("a", "embyserver", "amilys/embyserver:beta"), self.card("d", "影库", kind="custom", chosen="e1")]
-        self.assertEqual(desktop._service_links(cards, self.instances), {"d": "e1"})
+        self.assertEqual(service_panels.links(cards, self.instances), {"d": "e1"})
 
 
 class OfferTests(unittest.TestCase):

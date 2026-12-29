@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from app.api.navigation import _store as navigation_store, card_visible_to
 from app.auth.dependencies import current_user
 from app.config import settings
-from app.services import app_catalog
+from app.services import app_catalog, service_panels
 from app.services.integration_engine.http import IntegrationError
 from app.storage.layout_db import LayoutError, LayoutStore
 
@@ -42,31 +42,6 @@ def _layout_call(method, *args, **kwargs):
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from exc
 
 
-def _provider(card: dict[str, Any]) -> str | None:
-    """The kind of service behind a container's card, when it is one whose figures the panel can show."""
-    settings = card.get("settings") if isinstance(card.get("settings"), dict) else {}
-    link = settings.get("container") if isinstance(settings.get("container"), dict) else {}
-    if not (link or card.get("card_type") == "container"):
-        return None
-    auto = settings.get("auto") if isinstance(settings.get("auto"), dict) else {}
-    return app_catalog.provider_of(link.get("name") or card.get("title"), auto.get("image") or link.get("image") or "")
-
-
-def _service_links(cards: list[dict[str, Any]], instances: dict[str, dict[str, Any]]) -> dict[str, str]:
-    """card -> connected service: what someone chose, then the one account that fits a well-known container."""
-    links = {}
-    for card in cards:
-        chosen = (card.get("settings") or {}).get("integration_instance_id")
-        if isinstance(chosen, str) and chosen:
-            links[card["card_id"]] = chosen
-    for card in cards:
-        provider = _provider(card) if card["card_id"] not in links else None
-        fitting = [key for key, item in instances.items() if item.get("provider_id") == provider and item.get("enabled")] if provider else []
-        if len(fitting) == 1 and fitting[0] not in links.values():
-            links[card["card_id"]] = fitting[0]
-    return links
-
-
 def _unconnected(request: Request, cards: list[dict[str, Any]], user: dict[str, Any]) -> list[dict[str, Any]]:
     """Services that run here but have no account yet, so that an administrator learns what connecting them adds."""
     manager = getattr(request.app.state, "integration_manager", None)
@@ -75,15 +50,17 @@ def _unconnected(request: Request, cards: list[dict[str, Any]], user: dict[str, 
     known = {item.get("provider_id") for item in manager.list_instances()}
     found: dict[str, dict[str, Any]] = {}
     for card in cards:
-        provider = _provider(card)
+        provider = service_panels.card_provider(card)
         if provider and provider not in known:
             found.setdefault(provider, {"provider_id": provider, "name": card.get("title"), "url": card.get("internal_url") or ""})
     return list(found.values())
 
 
 def _private(widget: dict[str, Any]) -> dict[str, Any]:
-    """Who is watching on which device is for the people who run the panel, not for a wall screen or a guest."""
-    return {**widget, "sessions": [{**row, "user": "", "device": ""} for row in widget["sessions"]]} if widget.get("sessions") else widget
+    """Who is watching on which device, and lists that name people or files, are for the people who run the
+    panel, not for a wall screen or a guest."""
+    result = {**widget, "rows": [], "notes": [], "empty": "" if widget.get("kind") == "service" else widget.get("empty")} if widget.get("private") else widget
+    return {**result, "sessions": [{**row, "user": "", "device": ""} for row in widget["sessions"]]} if widget.get("sessions") else result
 
 
 def _live(request: Request, cards: list[dict[str, Any]], user: dict[str, Any]) -> dict[str, Any]:
@@ -91,7 +68,7 @@ def _live(request: Request, cards: list[dict[str, Any]], user: dict[str, Any]) -
     if manager is None:
         return {}
     instances = {item["instance_id"]: item for item in manager.list_instances()}
-    wanted = _service_links(cards, instances)
+    wanted = service_panels.links(cards, instances)
     if not wanted:
         return {}
     providers = {item["id"]: item for item in manager.catalog()}
@@ -158,7 +135,7 @@ def service_image(instance_id: str, token: str, request: Request, user=Depends(c
     manager = getattr(request.app.state, "integration_manager", None)
     cards = [card for card in navigation_store(request).list_cards(False) if card_visible_to(card, user)]
     instances = {item["instance_id"]: item for item in manager.list_instances()} if manager else {}
-    if instance_id not in _service_links(cards, instances).values():
+    if instance_id not in service_panels.links(cards, instances).values():
         raise HTTPException(404, detail={"code": "image_not_found", "message": "没有这张图片。"})
     try:
         kind, body = manager.picture(instance_id, token)

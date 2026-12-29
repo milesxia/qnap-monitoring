@@ -19,10 +19,11 @@ from app.services.integration_engine.security import (
 
 
 class IntegrationError(RuntimeError):
-    def __init__(self, code: str, message: str, status_code: int = 502):
+    def __init__(self, code: str, message: str, status_code: int = 502, upstream_status: int | None = None):
         super().__init__(message)
         self.code = code
         self.status_code = status_code
+        self.upstream_status = upstream_status  # what the service itself answered
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -98,11 +99,15 @@ def request_bytes(
             return int(exc.code), dict(exc.headers.items()), body
         if exc.code in {301, 302, 303, 307, 308}:
             raise IntegrationError("upstream_redirect_rejected", "服务要求跳转，面板不跟随跳转。") from exc
-        raise IntegrationError("upstream_http_error", f"服务返回了 HTTP {exc.code}。") from exc
+        raise IntegrationError("upstream_http_error", f"服务返回了 HTTP {exc.code}。", upstream_status=int(exc.code)) from exc
     except urllib.error.URLError as exc:
         reason = getattr(exc, "reason", None)
         if isinstance(reason, TimeoutError):
             raise IntegrationError("upstream_timeout", "服务请求超时。") from exc
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise IntegrationError("tls_untrusted", "服务的证书不受信任。如果是自己签发的证书，请打开“接受自签名证书”。") from exc
+        if isinstance(reason, ssl.SSLError):
+            raise IntegrationError("tls_failed", "加密连接失败。这个端口可能要用 http:// 开头。") from exc
         raise IntegrationError("upstream_unreachable", "连不上设置的服务。") from exc
     except TimeoutError as exc:
         raise IntegrationError("upstream_timeout", "服务请求超时。") from exc

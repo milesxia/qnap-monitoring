@@ -37,11 +37,11 @@ _APPS: tuple[tuple[str, str, str, str | None], ...] = (
     ("lidarr", "Lidarr", "media", None), ("readarr", "Readarr", "media", None), ("bazarr", "Bazarr", "media", None), ("jackett", "Jackett", "media", None),
     ("jellyseerr", "Jellyseerr", "media", None), ("overseerr", "Overseerr", "media", None), ("jellystat", "Jellystat", "media", None), ("tautulli", "Tautulli", "media", None),
     ("moviepilot", "MoviePilot", "media", None), ("symedia", "Symedia", "media", None), ("nas-tools", "NAStool", "media", None), ("nastool", "NAStool", "media", None),
-    ("navidrome", "Navidrome", "media", "navidrome"), ("audiobookshelf", "Audiobookshelf", "media", None), ("komga", "Komga", "media", None), ("kavita", "Kavita", "media", None),
+    ("navidrome", "Navidrome", "media", "navidrome"), ("qm-music", "QM-Music", "media", None), ("gonic", "Gonic", "media", None), ("airsonic", "Airsonic", "media", None), ("airsonic-advanced", "Airsonic", "media", None), ("seerr", "Seerr", "media", None), ("daoliyu-music", "道理鱼音乐", "media", None), ("solara-music", "Solara", "media", None), ("subgen", "Subgen", "media", None), ("lyricflow", "LyricFlow", "media", None), ("audiobookshelf", "Audiobookshelf", "media", None), ("komga", "Komga", "media", None), ("kavita", "Kavita", "media", None),
     ("calibre-web", "Calibre-Web", "media", None), ("calibre", "Calibre", "media", None), ("music-tag", "音乐标签", "media", None), ("xiaomusic", "XiaoMusic", "media", None), ("tvheadend", "Tvheadend", "media", None),
     ("chinesesubfinder", "ChineseSubFinder", "media", None), ("metatube", "MetaTube", "media", None), ("tinymediamanager", "tinyMediaManager", "media", None), ("iyuuplus", "IYUU Plus", "media", None), ("cookiecloud", "CookieCloud", "media", None),
     ("qbittorrent", "qBittorrent", "download", "qbittorrent"), ("qbittorrent-nox", "qBittorrent", "download", "qbittorrent"), ("qbittorrentee", "qBittorrent", "download", "qbittorrent"), ("transmission", "Transmission", "download", "transmission"), ("transmission-openvpn", "Transmission", "download", "transmission"),
-    ("aria2", "Aria2", "download", None), ("aria2-pro", "Aria2", "download", None), ("ariang", "AriaNg", "download", None), ("sabnzbd", "SABnzbd", "download", None), ("nzbget", "NZBGet", "download", None),
+    ("metube", "MeTube", "download", None), ("yt-dlp-webui", "yt-dlp WebUI", "download", None), ("yt-dlp-web-ui", "yt-dlp WebUI", "download", None), ("telegram-media-downloader", "Telegram 下载", "download", None), ("aria2", "Aria2", "download", None), ("aria2-pro", "Aria2", "download", None), ("ariang", "AriaNg", "download", None), ("sabnzbd", "SABnzbd", "download", None), ("nzbget", "NZBGet", "download", None),
     ("thunder", "迅雷", "download", None), ("xunlei", "迅雷", "download", None), ("rutorrent", "ruTorrent", "download", None), ("deluge", "Deluge", "download", None), ("pyload", "pyLoad", "download", None), ("flaresolverr", "FlareSolverr", "download", None), ("vertex", "Vertex", "download", None), ("autobrr", "autobrr", "download", None),
     ("immich", "Immich", "cloud", "immich"), ("immich-server", "Immich", "cloud", "immich"), ("immich-machine-learning", "Immich 机器学习", "cloud", "immich"), ("photoprism", "PhotoPrism", "cloud", "photoprism"), ("mt-photos", "MT Photos", "cloud", None),
     ("nextcloud", "Nextcloud", "cloud", "nextcloud"), ("alist", "AList", "cloud", None), ("openlist", "OpenList", "cloud", None), ("clouddrive2", "CloudDrive2", "cloud", None), ("clouddrive", "CloudDrive2", "cloud", None),
@@ -64,8 +64,15 @@ _WORD = {key: re.compile(rf"(?:^|[^a-z0-9]){re.escape(key)}(?:$|[^a-z])") for ke
 
 
 # Apps whose own figures the panel can show: the title above -> the kind of connection.
-PROVIDERS = {"Emby": "emby", "Jellyfin": "jellyfin", "Plex": "plex", "NextEmby": "nextemby", "NovaEmby": "novaemby",
-             "MoviePilot": "moviepilot_v3", "qBittorrent": "qbittorrent", "Transmission": "transmission"}
+PROVIDERS = {"Emby": "emby", "Jellyfin": "jellyfin", "Plex": "plex", "NextEmby": "nextemby", "NovaEmby": "novaemby", "MoviePilot": "moviepilot_v3",
+             "Navidrome": "navidrome", "QM-Music": "subsonic", "Gonic": "subsonic", "Airsonic": "subsonic", "Audiobookshelf": "audiobookshelf",
+             "Sonarr": "sonarr", "Radarr": "radarr", "Lidarr": "lidarr", "Readarr": "readarr", "Prowlarr": "prowlarr", "Jackett": "jackett",
+             "Jellyseerr": "jellyseerr", "Overseerr": "overseerr", "Seerr": "jellyseerr", "qBittorrent": "qbittorrent", "Transmission": "transmission", "Aria2": "aria2",
+             "MeTube": "metube", "yt-dlp WebUI": "ytdlp_webui", "SABnzbd": "sabnzbd", "NZBGet": "nzbget", "OpenList": "openlist", "AList": "openlist",
+             "CloudDrive2": "clouddrive2", "Immich": "immich", "Syncthing": "syncthing", "Nextcloud": "nextcloud", "Paperless": "paperless_ngx",
+             "Home Assistant": "home_assistant", "Frigate": "frigate", "AdGuard Home": "adguard_home", "Pi-hole": "pihole", "Lucky": "lucky",
+             "Nginx Proxy Manager": "npm", "Traefik": "traefik", "Uptime Kuma": "uptime_kuma", "Scrutiny": "scrutiny", "Portainer": "portainer",
+             "哪吒监控": "nezha", "青龙": "qinglong", "Gitea": "gitea", "Forgejo": "gitea", "n8n": "n8n", "Ollama": "ollama"}
 
 
 def provider_of(name: Any, image: Any = "") -> str | None:
@@ -127,7 +134,7 @@ def look(card: dict[str, Any]) -> dict[str, Any]:
         return {"shape": reference[8:], "color": color}
     is_container = card.get("card_type") == "container" or bool(link)
     known = match(link.get("name") or card.get("title"), auto.get("image") or "") if is_container else None
-    purpose = auto.get("purpose") or (known or {}).get("purpose")
+    purpose = auto.get("purpose") or settings.get("purpose") or (known or {}).get("purpose")
     if not is_container and not purpose:
         return {"glyph": "site", "color": "#4b5b6b"}
     color = PURPOSES.get(purpose, OTHER_GROUP)[2]

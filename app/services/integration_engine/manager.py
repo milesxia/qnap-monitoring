@@ -13,6 +13,7 @@ from app.services.app_catalog import provider_of
 from app.services.integration_engine.adapters import ADAPTERS, IntegrationError, QnapLocalAdapter
 from app.services.integration_engine.http import safe_json
 from app.services.integration_engine.catalog import PROVIDER_BY_ID, catalog_public, get_provider
+from app.services.integration_engine.panels import PANELS, ready as panel_ready
 from app.services.integration_engine.security import IntegrationSecurityError, validate_base_url
 from app.services.integration_engine.store import IntegrationStore
 from app.services.integration_engine.widgets import Pictures, build as build_widget
@@ -20,7 +21,11 @@ from app.services.loop_guard import LoopGuard
 
 # Seconds between readings while the home page is open: who is watching and what is downloading
 # should not lag a minute behind.
-LIVELY = {"emby": 15, "jellyfin": 15, "plex": 15, "nextemby": 15, "novaemby": 15, "qbittorrent": 10, "transmission": 10, "moviepilot_v3": 30}
+LIVELY = {"emby": 15, "jellyfin": 15, "plex": 15, "nextemby": 15, "novaemby": 15, "navidrome": 15, "subsonic": 15, "audiobookshelf": 20, "qbittorrent": 10, "transmission": 10,
+          "aria2": 10, "metube": 10, "ytdlp_webui": 10, "sabnzbd": 10, "nzbget": 10, "clouddrive2": 15, "moviepilot_v3": 30, "home_assistant": 20, "frigate": 30, "uptime_kuma": 30, "nezha": 15, "ollama": 30}
+# These only checked the address before 11.0.0-alpha.9; a connection without a key goes on doing that.
+ADDRESS_ONLY = {"npm", "lucky", "pihole", "uptime_kuma", "portainer", "gitea"}
+NO_KEY = {"api_key_required", "token_required", "credentials_required"}
 
 EventCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
 
@@ -157,13 +162,17 @@ class IntegrationManager:
             settings=clean_settings, enabled=bool(enabled_value),
             poll_interval=interval, poll_when_hidden=bool(hidden_value),
         )
-        if current["provider_id"] == "qnap_qts_api":
-            adapter = ADAPTERS.get("qnap_qts_api")
-            if adapter is not None and hasattr(adapter, "forget"):
-                adapter.forget(instance_id)
+        self._forget(current["provider_id"], instance_id)
         if not ok:
             raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
         return self.get_instance(instance_id) or {}
+
+    @staticmethod
+    def _forget(provider_id: str, instance_id: str) -> None:
+        """Drops the sign-ins and answers an adapter keeps for one connection."""
+        adapter = ADAPTERS.get(get_provider(provider_id).adapter)
+        if hasattr(adapter, "forget"):
+            adapter.forget(instance_id)
 
     def delete_instance(self, instance_id: str) -> dict[str, Any]:
         item = self.store.get_instance(instance_id)
@@ -171,10 +180,7 @@ class IntegrationManager:
             raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
         if item["provider_id"] == "qnap_local":
             raise IntegrationError("protected_local_qnap", "内置的本机 QNAP 集成不能删除。", 403)
-        if item["provider_id"] == "qnap_qts_api":
-            adapter = ADAPTERS.get("qnap_qts_api")
-            if adapter is not None and hasattr(adapter, "forget"):
-                adapter.forget(instance_id)
+        self._forget(item["provider_id"], instance_id)
         self.store.delete_instance(instance_id)
         return {"ok": True, "instance_id": instance_id}
 
@@ -227,6 +233,63 @@ class IntegrationManager:
                 # Notification delivery is isolated from integration collection.
                 pass
 
+    @staticmethod
+    def read(instance: dict[str, Any], *, strict: bool = False) -> dict[str, Any]:
+        """Asks a service once. A refused key is told apart from other failures, so that people know what to correct."""
+        adapter = ADAPTERS.get(get_provider(instance["provider_id"]).adapter)
+        if adapter is None:
+            raise IntegrationError("adapter_unavailable", "这个集成的适配程序不可用。", 503)
+        try:
+            return adapter.collect(instance)
+        except IntegrationError as exc:
+            if not strict and exc.code in NO_KEY and instance["provider_id"] in ADDRESS_ONLY:
+                return ADAPTERS["health"].collect(instance)
+            if exc.code == "upstream_http_error" and exc.upstream_status in {401, 403}:
+                raise IntegrationError("authentication_failed", "服务拒绝了这个密钥或账号。", 502, exc.upstream_status) from exc
+            if exc.code == "upstream_http_error" and exc.upstream_status == 404:
+                raise IntegrationError("upstream_not_found", "这个地址上没有找到服务的接口，请检查端口。", 502, 404) from exc
+            raise
+
+    @staticmethod
+    def _snapshot(instance: dict[str, Any], data: dict[str, Any], latency: int) -> tuple[str, dict[str, Any]]:
+        state = "degraded" if data.get("partial_errors") else "online"
+        return state, safe_json({
+            "instance_id": instance.get("instance_id"), "provider_id": instance["provider_id"], "name": instance["name"],
+            "state": state, "observed_at": int(time.time()), "latency_ms": latency,
+            "capability_level": get_provider(instance["provider_id"]).capability_level, "data": data,
+        })
+
+    async def connect(self, body: dict[str, Any], instance_id: str | None = None) -> dict[str, Any]:
+        """Tries an address and key first and stores them only when the service answers, then shows its panel.
+        Fields left empty keep what was stored before."""
+        stored = self.store.get_runtime_instance(instance_id) if instance_id else None
+        if instance_id and not stored:
+            raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
+        provider_id = stored["provider_id"] if stored else str(body.get("provider_id") or "")
+        if provider_id not in PANELS:
+            raise IntegrationError("unsupported_provider", "不支持这种集成服务。", 422)
+        typed = {key: str(value).strip() for key, value in (body.get("credentials") or {}).items() if key in get_provider(provider_id).auth_fields and str(value or "").strip()}
+        credentials = {**((stored or {}).get("credentials") or {}), **typed}
+        settings = {**((stored or {}).get("settings") or {}), **(body.get("settings") or {})}
+        name = str(body.get("name") or (stored or {}).get("name") or get_provider(provider_id).name).strip()
+        address = str(body.get("base_url") or (stored or {}).get("base_url") or "")
+        interval = int((stored or {}).get("poll_interval") or 60)
+        if not panel_ready(provider_id, credentials):
+            raise IntegrationError("credentials_required", "请先填写密钥或账号。", 422)
+        clean_url, settings, interval = self._validate_instance(provider_id, name, address, credentials, settings, interval)
+        trial = {"instance_id": instance_id, "provider_id": provider_id, "name": name, "base_url": clean_url, "credentials": credentials, "settings": settings, "enabled": True}
+        started = time.monotonic()
+        data = await asyncio.to_thread(lambda: self.read(trial, strict=True))
+        latency = int((time.monotonic() - started) * 1000)
+        if stored:
+            self.store.update_instance(instance_id, name=name, base_url=clean_url, credentials=credentials, settings=settings, enabled=True,
+                                       poll_interval=interval, poll_when_hidden=bool(stored.get("poll_when_hidden")))
+        else:
+            instance_id = self.store.create_instance(provider_id, name, clean_url, credentials, settings, True, interval, False)
+        state, snapshot = self._snapshot({**trial, "instance_id": instance_id}, data, latency)
+        self.store.save_snapshot(instance_id, state, snapshot, latency, None)
+        return self.get_instance(instance_id) or {}
+
     async def refresh(self, instance_id: str, reason: str = "manual") -> dict[str, Any]:
         lock = self._locks.setdefault(instance_id, asyncio.Lock())
         async with lock:
@@ -248,17 +311,9 @@ class IntegrationManager:
                         value = await value
                     snapshot = self._qnap_local.collect_from_summary(value)
                 else:
-                    adapter = ADAPTERS.get(provider.adapter)
-                    if adapter is None:
-                        raise IntegrationError("adapter_unavailable", "这个集成的适配程序不可用。", 503)
-                    snapshot = await asyncio.to_thread(adapter.collect, instance)
+                    snapshot = await asyncio.to_thread(self.read, instance)
                 latency = int((time.monotonic() - started) * 1000)
-                state = "degraded" if snapshot.get("partial_errors") else "online"
-                normalized = safe_json({
-                    "instance_id": instance_id, "provider_id": instance["provider_id"], "name": instance["name"],
-                    "state": state, "observed_at": int(time.time()), "latency_ms": latency,
-                    "capability_level": provider.capability_level, "data": snapshot,
-                })
+                state, normalized = self._snapshot(instance, snapshot, latency)
                 self.store.save_snapshot(instance_id, state, normalized, latency, None)
                 if previous_state in {"offline", "unknown"}:
                     await self._emit("integration.connection_recovered", instance, {"status": state, "latency_ms": latency, "reason": reason})
@@ -362,37 +417,6 @@ class IntegrationManager:
         if not isinstance(response, dict) or not isinstance(response.get("items"), list):
             raise IntegrationError("invalid_docker_inventory", "Docker 引擎返回的容器列表不正确。", 502)
 
-        signatures = {
-            "emby": ("emby/embyserver", "linuxserver/emby"),
-            "jellyfin": ("jellyfin/jellyfin", "linuxserver/jellyfin"),
-            "plex": ("plexinc/pms-docker", "linuxserver/plex"),
-            "qbittorrent": ("linuxserver/qbittorrent", "qbittorrentofficial/qbittorrent-nox", "qbittorrent/qbittorrent"),
-            "transmission": ("linuxserver/transmission", "transmission/transmission"),
-            "sabnzbd": ("linuxserver/sabnzbd", "sabnzbd/sabnzbd"),
-            "moviepilot_v3": ("jxxghp/moviepilot-v3", "moviepilot-v3"),
-            "symedia": ("shenxianmq/symedia", "shenxianmq/symedia_arm64"),
-            "sonarr": ("linuxserver/sonarr", "hotio/sonarr"),
-            "radarr": ("linuxserver/radarr", "hotio/radarr"),
-            "prowlarr": ("linuxserver/prowlarr", "hotio/prowlarr"),
-            "lidarr": ("linuxserver/lidarr", "hotio/lidarr"),
-            "readarr": ("linuxserver/readarr", "hotio/readarr"),
-            "bazarr": ("linuxserver/bazarr", "hotio/bazarr"),
-            "immich": ("immich-server", "ghcr.io/immich-app/immich-server"),
-            "syncthing": ("syncthing/syncthing", "linuxserver/syncthing"),
-            "nextcloud": ("nextcloud", "linuxserver/nextcloud"),
-            "adguard_home": ("adguard/adguardhome",),
-            "portainer": ("portainer/portainer", "portainer/portainer-ce"),
-            "home_assistant": ("home-assistant/home-assistant",),
-            "frigate": ("blakeblackshear/frigate",),
-            "n8n": ("n8nio/n8n",),
-            "gitea": ("gitea/gitea",),
-            "ollama": ("ollama/ollama",),
-            "audiobookshelf": ("advplyr/audiobookshelf",),
-            "minio": ("minio/minio",),
-            "jellyseerr": ("fallenbagel/jellyseerr",),
-            "overseerr": ("sctx/overseerr",),
-            "docker_panel": ("mouyanbin/docker-panel",),
-        }
         existing = {str((item.get("settings") or {}).get("container_id")) for item in self.store.list_instances()}
         candidates = []
         for item in response["items"]:
@@ -407,11 +431,7 @@ class IntegrationManager:
             if isinstance(explicit, str) and explicit in PROVIDER_BY_ID:
                 provider_id = explicit
             else:
-                for candidate_id, image_names in signatures.items():
-                    if any(signature in image for signature in image_names):
-                        provider_id = candidate_id
-                        break
-                provider_id = provider_id or provider_of(name, image)
+                provider_id = provider_of(name, image) or ("docker_panel" if "docker-panel" in image else "symedia" if "symedia" in image else "minio" if "minio/minio" in image else "bazarr" if "bazarr" in image else None)
             if not provider_id:
                 continue
             ports_raw = item.get("ports", item.get("Ports", []))

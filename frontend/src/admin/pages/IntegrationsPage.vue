@@ -1,11 +1,11 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { apiGet, apiPost, apiRequest } from '../../lib/api.js'
 import { confirmAction } from '../../lib/confirm.js'
 import { formatBytes, formatDateTime, formatRelative } from '../../lib/format.js'
 import { useSession } from '../../lib/session.js'
 import { notify } from '../../lib/toast.js'
+import ServicePanels from '../../settings/ServicePanels.vue'
 import AdminDialog from '../components/AdminDialog.vue'
 
 const CATEGORIES = {
@@ -16,7 +16,7 @@ const CATEGORIES = {
 const LEVELS = { full: '完整数据', partial: '部分数据', health: '仅健康检查', custom: '自定义' }
 const STATES = { online: ['ok', '在线'], degraded: ['warn', '部分异常'], offline: ['error', '离线'], unknown: ['pending', '未检测'] }
 const CREDENTIALS = {
-  api_key: ['API Key', true], token: ['访问令牌', true], bearer_token: ['Bearer 令牌', true], username: ['用户名', false],
+  api_key: ['API 密钥', true], token: ['访问令牌', true], client_id: ['Client ID', false], client_secret: ['Client Secret', true], bearer_token: ['Bearer 令牌', true], username: ['用户名', false],
   password: ['密码', true], community: ['SNMP 团体名', true], snmp_version: ['SNMP 版本', false],
   auth_protocol: ['认证协议', false], auth_password: ['认证密码', true], privacy_protocol: ['加密协议', false], privacy_password: ['加密密码', true],
 }
@@ -45,18 +45,11 @@ const QB_STATES = {
 }
 const TR_STATES = { 0: ['muted', '已暂停'], 1: ['pending', '等待校验'], 2: ['pending', '校验中'], 3: ['pending', '排队中'], 4: ['ok', '下载中'], 5: ['pending', '排队做种'], 6: ['ok', '做种中'] }
 
-// Where the key is found, for the services most people connect.
-const KEY_HELP = {
-  emby: '密钥在 Emby 的“设置 → 高级 → API 密钥”里新建。', jellyfin: '密钥在 Jellyfin 的“控制台 → API 密钥”里新建。',
-  moviepilot_v3: '密钥是 MoviePilot“设定 → 系统”里的 API 令牌（API_TOKEN）。', transmission: '填 Transmission 网页界面的用户名和密码，没有设置密码就留空。',
-  qbittorrent: '填 qBittorrent 网页界面的用户名和密码。', plex: '令牌是 Plex 的 X-Plex-Token。',
-}
-const route = useRoute()
-const router = useRouter()
 const { hasRole } = useSession()
 const isAdmin = computed(() => hasRole('admin'))
 const canOperate = computed(() => hasRole('operator'))
-const tab = ref('instances')
+const tab = ref('panels')
+const panels = ref(null)
 const catalog = ref([])
 const instances = ref([])
 const loaded = ref(false)
@@ -66,7 +59,6 @@ const current = ref(null)
 const snapshot = ref(null)
 const picker = reactive({ open: false, query: '', category: '' })
 const form = reactive({ open: false, instance: null, provider: null, name: '', base_url: '', credentials: {}, poll_interval: 60, enabled: true, busy: false, error: '' })
-const discovery = reactive({ items: [], loading: false, loaded: false, error: '' })
 const torrentQuery = ref('')
 const removing = reactive({ open: false, row: null, files: false, busy: false })
 
@@ -295,61 +287,29 @@ async function submitForm() {
   }
 }
 
-async function loadDiscovery() {
-  discovery.loading = true
-  discovery.error = ''
-  try {
-    discovery.items = (await apiGet('/api/integrations/discover'))?.items || []
-  } catch (failure) {
-    discovery.error = failure.code === 'docker_engine_unavailable' ? 'Docker 不可用，无法识别容器里的服务。' : explain(failure.code, failure.message)
-  } finally {
-    discovery.loading = false
-    discovery.loaded = true
-  }
-}
 
-function suggestedUrl(item) {
-  const port = item.ports.find((entry) => entry.private_port === item.default_port && entry.public_port) || item.ports.find((entry) => entry.public_port)
-  return port ? `http://${window.location.hostname}:${port.public_port}` : ''
-}
-
-function addDiscovered(item) {
-  const provider = providerById.value[item.provider_id]
-  if (provider) openForm(provider, null, { name: item.container_name || provider.name, base_url: suggestedUrl(item) })
-}
-
-function showTab(key) {
-  tab.value = key
-  if (key === 'discover' && !discovery.loaded) loadDiscovery()
-}
-
-onMounted(async () => {
-  await load()
-  // The home page sends people here with the service it found.
-  const provider = providerById.value[route.query.connect]
-  if (provider && isAdmin.value) openForm(provider, null, { name: String(route.query.name || provider.name).slice(0, 100), base_url: String(route.query.url || '') })
-  if (route.query.connect) router.replace({ query: {} })
-})
+onMounted(load)
 </script>
 
 <template>
   <div class="module-page">
     <section class="page-strip">
-      <p class="page-lead">{{ summary }}</p>
+      <p class="page-lead">{{ tab === 'panels' ? '打开一个服务，它的面板就出现在首页。' : summary }}</p>
       <div class="admin-actions">
-        <button v-if="isAdmin" type="button" class="admin-button primary" @click="openPicker">添加服务</button>
-        <button type="button" class="admin-button" @click="tab === 'discover' ? loadDiscovery() : load()">刷新</button>
+        <button v-if="isAdmin && tab === 'instances'" type="button" class="admin-button primary" @click="openPicker">添加连接</button>
+        <button type="button" class="admin-button" @click="tab === 'panels' ? panels.load() : load()">刷新</button>
       </div>
     </section>
     <div class="admin-toolbar">
       <div class="admin-segmented" role="tablist" aria-label="集成中心">
-        <button type="button" role="tab" :aria-selected="tab === 'instances'" @click="showTab('instances')">服务实例</button>
-        <button type="button" role="tab" :aria-selected="tab === 'discover'" @click="showTab('discover')">从容器识别</button>
+        <button type="button" role="tab" :aria-selected="tab === 'panels'" @click="tab = 'panels'">首页面板</button>
+        <button type="button" role="tab" :aria-selected="tab === 'instances'" @click="load(); tab = 'instances'">全部连接</button>
       </div>
     </div>
 
-    <template v-if="tab === 'instances'">
-      <p class="admin-hint">接入服务后，面板会定期读取它们的状态和关键数据，例如下载速度、正在播放的内容，用于首页的格子和告警。认证信息加密保存，不会再显示出来。</p>
+    <ServicePanels v-if="tab === 'panels'" ref="panels" />
+    <template v-else>
+      <p class="admin-hint">包括没有首页面板的连接：其他 NAS，以及只检查是否在线的服务。密钥加密保存，不会再显示出来。</p>
       <p v-if="error" class="admin-error">{{ error }}</p>
       <div class="admin-table-wrap">
         <table class="admin-table">
@@ -367,27 +327,10 @@ onMounted(async () => {
                 </div>
               </td>
             </tr>
-            <tr v-if="loaded && !instances.length && !error"><td colspan="5" class="admin-empty">还没有接入服务。</td></tr>
+            <tr v-if="loaded && !instances.length && !error"><td colspan="5" class="admin-empty">还没有连接。</td></tr>
           </tbody>
         </table>
       </div>
-    </template>
-
-    <template v-else>
-      <p class="admin-hint">按容器镜像识别出可以接入的服务。也可以给容器加上标签 qnap.monitoring.provider=服务类型 来指定。</p>
-      <p v-if="discovery.loading" class="admin-empty">正在识别…</p>
-      <p v-else-if="discovery.error" class="admin-error">{{ discovery.error }}</p>
-      <ul v-else class="remote-list">
-        <li v-for="item in discovery.items" :key="item.container_id">
-          <div class="grow">
-            <strong>{{ item.container_name }}</strong> <span class="chip">{{ item.provider_name }}</span> <span v-if="item.already_configured" class="chip">已接入</span>
-            <span class="cell-sub mono">{{ item.image }}</span>
-            <span class="cell-sub">{{ item.status }}{{ suggestedUrl(item) ? `，建议地址 ${suggestedUrl(item)}` : '，没有映射端口' }}</span>
-          </div>
-          <button v-if="isAdmin && !item.already_configured" type="button" class="admin-button small primary" @click="addDiscovered(item)">接入</button>
-        </li>
-        <li v-if="discovery.loaded && !discovery.items.length" class="admin-empty">没有识别到可以接入的服务。</li>
-      </ul>
     </template>
 
     <aside v-if="current" class="admin-drawer" role="dialog" :aria-label="`服务 ${current.name}`">
@@ -475,7 +418,6 @@ onMounted(async () => {
     <AdminDialog :open="form.open" :title="form.instance ? `编辑 ${form.instance.name}` : `接入 ${form.provider?.name || ''}`" wide @close="form.open = false">
       <template v-if="form.provider">
         <p v-if="form.provider.description">{{ form.provider.description }}</p>
-        <p v-if="KEY_HELP[form.provider.id]" class="admin-hint wide">{{ KEY_HELP[form.provider.id] }}</p>
         <form class="form-grid" @submit.prevent="submitForm">
           <label class="form-field">名称<input v-model="form.name" class="admin-input" required maxlength="100" /></label>
           <label class="form-field">采集间隔（秒）<input v-model.number="form.poll_interval" class="admin-input" type="number" min="5" max="600" /></label>

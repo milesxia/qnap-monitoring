@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+from app.services.integration_engine.service_adapters import SERVICES, stat
 from app.services.integration_engine.http import (
     IntegrationError, basic_auth, bounded_list, join_url, parse_xml, request_bytes,
     request_json, request_text, safe_json,
@@ -410,45 +412,28 @@ class JellyfinAdapter(EmbyAdapter):
         return "需要 Jellyfin API 密钥。"
 
 
-class AudiobookshelfAdapter(Adapter):
-    adapter_id = "audiobookshelf"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        token = str(self.creds(instance).get("token", ""))
-        if not token:
-            raise IntegrationError("token_required", "需要 Audiobookshelf API 密钥。", 422)
-        headers = {"Authorization": "Bearer " + token}
-        base = self.base(instance)
-        ping = request_json(base, "/ping", timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        libraries = request_json(base, "/api/libraries", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        items = libraries.get("libraries", []) if isinstance(libraries, dict) else []
-        return {"health": "ok", "ping": safe_json(ping), "library_count": len(items),
-                "libraries": [{"id": item.get("id"), "name": item.get("name"), "media_type": item.get("mediaType"),
-                               "folder_count": len(item.get("folders", [])) if isinstance(item.get("folders"), list) else 0}
-                              for item in items[:100] if isinstance(item, dict)]}
-
-
-class PlexAdapter(Adapter):
-    adapter_id = "plex"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        token = str(self.creds(instance).get("token", ""))
-        if not token:
-            raise IntegrationError("token_required", "需要 Plex 令牌。", 422)
-        headers = {"Accept": "application/xml", "X-Plex-Token": token}
-        base = self.base(instance)
-        identity = parse_xml(request_text(base, "/identity", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance)))
-        sections = parse_xml(request_text(base, "/library/sections", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance)))
-        sessions = parse_xml(request_text(base, "/status/sessions", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance)))
-        libraries = [{"title": node.attrib.get("title"), "type": node.attrib.get("type"), "key": node.attrib.get("key")} for node in sections.findall("Directory")]
-        playing = [{"title": node.attrib.get("title"), "user": (node.find("User").attrib.get("title") if node.find("User") is not None else None),
-                    "player": (node.find("Player").attrib.get("title") if node.find("Player") is not None else None)} for node in sessions.findall("Video")]
-        return {"health": "ok", "version": identity.attrib.get("version"), "machine_identifier": identity.attrib.get("machineIdentifier"),
-                "library_count": len(libraries), "libraries": libraries, "active_sessions": len(playing), "playing": playing}
-
-
 class QBittorrentAdapter(Adapter):
     adapter_id = "qbittorrent"
+
+    def __init__(self) -> None:
+        self._cookies: dict[str, str] = {}
+
+    def forget(self, instance_id: str) -> None:
+        self._cookies = {key: value for key, value in self._cookies.items() if not key.startswith(f"{instance_id}|")}
+
+    def _signed_in(self, instance: dict[str, Any], call: Any) -> Any:
+        """A reading every ten seconds must not leave a new session behind each time."""
+        about = json.dumps([instance.get("base_url"), instance.get("credentials")], sort_keys=True, default=str)
+        key = f"{instance.get('instance_id') or 'trial'}|{hashlib.sha256(about.encode()).hexdigest()[:16]}"
+        if self._cookies.get(key) is not None:
+            try:
+                return call(self._cookies[key])
+            except IntegrationError as exc:
+                if getattr(exc, "upstream_status", None) not in {401, 403}:
+                    raise
+        creds = self.creds(instance)
+        self._cookies[key] = self._login(instance) if creds.get("username") or creds.get("password") else ""
+        return call(self._cookies[key])
 
     def _call(self, instance: dict[str, Any], path: str, method: str = "GET", data: dict[str, Any] | None = None,
               cookie: str | None = None) -> tuple[str, dict[str, str]]:
@@ -470,11 +455,13 @@ class QBittorrentAdapter(Adapter):
         _, headers = self._call(instance, "/api/v2/auth/login", "POST", {"username": creds["username"], "password": creds["password"]})
         cookie = headers.get("Set-Cookie") or headers.get("set-cookie")
         if not cookie:
-            raise IntegrationError("authentication_failed", "qBittorrent 没有返回登录会话。", 401)
+            raise IntegrationError("authentication_failed", "qBittorrent 不接受这组用户名和密码。", 401)
         return cookie.split(";", 1)[0]
 
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        cookie = self._login(instance)
+        return self._signed_in(instance, lambda cookie: self._read(instance, cookie))
+
+    def _read(self, instance: dict[str, Any], cookie: str) -> dict[str, Any]:
         version, _ = self._call(instance, "/api/v2/app/version", cookie=cookie)
         transfer_raw, _ = self._call(instance, "/api/v2/transfer/info", cookie=cookie)
         torrents_raw, _ = self._call(instance, "/api/v2/torrents/info?limit=200", cookie=cookie)
@@ -507,17 +494,20 @@ class QBittorrentAdapter(Adapter):
             if not re.fullmatch(r"[a-f0-9]{40,64}", item):
                 raise IntegrationError("invalid_hash", "种子哈希的格式不正确。", 422)
             clean.append(item)
-        cookie = self._login(instance)
         form = {"hashes": "|".join(clean)}
         if action == "delete":
             form["deleteFiles"] = "true" if payload.get("delete_files") is True else "false"
-        for index, endpoint in enumerate(allowed[action]):
-            try:
-                self._call(instance, "/api/v2/torrents/" + endpoint, "POST", form, cookie)
-                break
-            except IntegrationError as exc:
-                if exc.code != "upstream_http_error" or index == len(allowed[action]) - 1:
-                    raise
+
+        def send(cookie: str) -> None:
+            for index, endpoint in enumerate(allowed[action]):
+                try:
+                    self._call(instance, "/api/v2/torrents/" + endpoint, "POST", form, cookie)
+                    return
+                except IntegrationError as exc:
+                    if getattr(exc, "upstream_status", None) != 404 or index == len(allowed[action]) - 1:
+                        raise
+
+        self._signed_in(instance, send)
         return {"ok": True, "action": action, "affected": len(clean), "files_deleted": form.get("deleteFiles") == "true"}
 
 
@@ -634,275 +624,6 @@ class MoviePilotV3Adapter(Adapter):
                 if isinstance(downloader.get(name), (int, float)):
                     figures[name] = downloader[name]
         return figures
-
-
-class ServarrAdapter(Adapter):
-    adapter_id = "servarr"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        provider = instance["provider_id"]
-        key = str(self.creds(instance).get("api_key", ""))
-        if not key:
-            raise IntegrationError("api_key_required", "需要 Servarr API 密钥。", 422)
-        version = "v1" if provider in {"prowlarr", "lidarr", "readarr"} else "v3"
-        headers = {"X-Api-Key": key}
-        base = self.base(instance)
-        status = request_json(base, f"/api/{version}/system/status", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        result: dict[str, Any] = {"health": "ok", "version": status.get("version"), "instance_name": status.get("instanceName"),
-                                  "branch": status.get("branch"), "is_debug": status.get("isDebug")}
-        try:
-            queue = request_json(base, f"/api/{version}/queue?page=1&pageSize=50", headers=headers,
-                                 timeout=self.timeout(instance), verify_tls=self.tls(instance))
-            result["queue"] = safe_json(queue)
-        except IntegrationError as exc:
-            result["queue_error"] = exc.code
-        if provider == "radarr":
-            path = "/api/v3/movie"
-        elif provider == "sonarr":
-            path = "/api/v3/series"
-        elif provider == "lidarr":
-            path = "/api/v1/artist"
-        elif provider == "readarr":
-            path = "/api/v1/author"
-        else:
-            path = "/api/v1/indexer"
-        try:
-            library = request_json(base, path, headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-            result["library_count"] = len(library) if isinstance(library, list) else None
-            result["library_preview"] = safe_json(library[:30] if isinstance(library, list) else library)
-        except IntegrationError as exc:
-            result["library_error"] = exc.code
-        return result
-
-
-class ImmichAdapter(Adapter):
-    adapter_id = "immich"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        key = str(self.creds(instance).get("api_key", ""))
-        if not key:
-            raise IntegrationError("api_key_required", "需要 Immich API 密钥。", 422)
-        headers = {"x-api-key": key}
-        base = self.base(instance)
-        info = request_json(base, "/api/server-info", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        stats = request_json(base, "/api/server-statistics", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        return {"health": "ok", "version": info.get("version"), "server_info": safe_json(info), "statistics": safe_json(stats)}
-
-
-class SyncthingAdapter(Adapter):
-    adapter_id = "syncthing"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        key = str(self.creds(instance).get("api_key", ""))
-        if not key:
-            raise IntegrationError("api_key_required", "需要 Syncthing API 密钥。", 422)
-        headers = {"X-API-Key": key}
-        base = self.base(instance)
-        status = request_json(base, "/rest/system/status", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        connections = request_json(base, "/rest/system/connections", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        devices = connections.get("connections", {}) if isinstance(connections, dict) else {}
-        folders = request_json(base, "/rest/stats/folder", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        return {"health": "ok", "version": status.get("version"), "uptime": status.get("uptime"),
-                "device_count": len(devices), "connected_device_count": sum(1 for x in devices.values() if x.get("connected")),
-                "devices": safe_json(devices), "folders": safe_json(folders)}
-
-
-class NextcloudAdapter(Adapter):
-    adapter_id = "nextcloud"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        creds = self.creds(instance)
-        if not creds.get("username") or not creds.get("password"):
-            raise IntegrationError("credentials_required", "需要 Nextcloud 用户名和应用密码。", 422)
-        headers = {"Authorization": basic_auth(str(creds["username"]), str(creds["password"])), "OCS-APIRequest": "true", "Accept": "application/json"}
-        info = request_json(self.base(instance), "/ocs/v2.php/apps/serverinfo/api/v1/info?format=json", headers=headers,
-                            timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        data = ((info.get("ocs") or {}).get("data") or {}) if isinstance(info, dict) else {}
-        return {"health": "ok", "server_info": safe_json(data)}
-
-
-class AdGuardAdapter(Adapter):
-    adapter_id = "adguard"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        creds = self.creds(instance)
-        headers = {}
-        if creds.get("username") is not None:
-            headers["Authorization"] = basic_auth(str(creds.get("username", "")), str(creds.get("password", "")))
-        base = self.base(instance)
-        status = request_json(base, "/control/status", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        result = {"health": "ok", "status": safe_json(status)}
-        try:
-            result["statistics"] = safe_json(request_json(base, "/control/stats", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance)))
-        except IntegrationError as exc:
-            result["statistics_error"] = exc.code
-        return result
-
-
-class HomeAssistantAdapter(Adapter):
-    adapter_id = "home_assistant"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        token = str(self.creds(instance).get("token", ""))
-        if not token:
-            raise IntegrationError("token_required", "需要 Home Assistant 长期访问令牌。", 422)
-        headers = {"Authorization": "Bearer " + token}
-        base = self.base(instance)
-        version = request_json(base, "/api/", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        states = request_json(base, "/api/states", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance), max_bytes=2_000_000)
-        entities = states if isinstance(states, list) else []
-        domains: dict[str, int] = {}
-        for item in entities:
-            entity_id = str(item.get("entity_id", ""))
-            domain = entity_id.split(".", 1)[0] if "." in entity_id else "unknown"
-            domains[domain] = domains.get(domain, 0) + 1
-        return {"health": "ok", "message": version.get("message") if isinstance(version, dict) else "ok",
-                "entity_count": len(entities), "domains": domains}
-
-
-class FrigateAdapter(Adapter):
-    adapter_id = "frigate"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        base = self.base(instance)
-        version = request_json(base, "/api/version", timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        stats = request_json(base, "/api/stats", timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        cameras = stats.get("cameras", {}) if isinstance(stats, dict) else {}
-        return {"health": "ok", "version": version, "camera_count": len(cameras), "cameras": safe_json(cameras), "stats": safe_json(stats)}
-
-
-class PortainerAdapter(Adapter):
-    adapter_id = "portainer"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        key = str(self.creds(instance).get("api_key", ""))
-        headers = {"X-API-Key": key} if key else {}
-        base = self.base(instance)
-        status = request_json(base, "/api/status", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        result = {"health": "ok", "version": status.get("Version"), "status": safe_json(status)}
-        if key:
-            try:
-                endpoints = request_json(base, "/api/endpoints", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-                result["endpoint_count"] = len(endpoints) if isinstance(endpoints, list) else None
-                result["endpoints"] = safe_json(endpoints)
-            except IntegrationError as exc:
-                result["endpoints_error"] = exc.code
-        return result
-
-
-class OllamaAdapter(Adapter):
-    adapter_id = "ollama"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        base = self.base(instance)
-        version = request_json(base, "/api/version", timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        tags = request_json(base, "/api/tags", timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        running = request_json(base, "/api/ps", timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        models = tags.get("models", []) if isinstance(tags, dict) else []
-        active = running.get("models", []) if isinstance(running, dict) else []
-        return {"health": "ok", "version": version.get("version"), "model_count": len(models),
-                "models": safe_json(models), "running_model_count": len(active), "running_models": safe_json(active)}
-
-
-class GiteaAdapter(Adapter):
-    adapter_id = "gitea"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        token = str(self.creds(instance).get("token", ""))
-        headers = {"Authorization": "token " + token} if token else {}
-        version = request_json(self.base(instance), "/api/v1/version", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        return {"health": "ok", "version": version.get("version") if isinstance(version, dict) else version}
-
-
-class N8nAdapter(Adapter):
-    adapter_id = "n8n"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        key = str(self.creds(instance).get("api_key", ""))
-        if not key:
-            raise IntegrationError("api_key_required", "需要 n8n API 密钥。", 422)
-        headers = {"X-N8N-API-KEY": key}
-        data = request_json(self.base(instance), "/api/v1/workflows?limit=100", headers=headers,
-                            timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        items = data.get("data", []) if isinstance(data, dict) else []
-        return {"health": "ok", "workflow_count": data.get("count", len(items)) if isinstance(data, dict) else len(items),
-                "workflows": [{"id": x.get("id"), "name": x.get("name"), "active": x.get("active")} for x in items[:100] if isinstance(x, dict)]}
-
-
-class NzbgetAdapter(Adapter):
-    adapter_id = "nzbget"
-
-    def _rpc(self, instance: dict[str, Any], method: str, params: list[Any] | None = None) -> Any:
-        creds = self.creds(instance)
-        if not creds.get("username") or not creds.get("password"):
-            raise IntegrationError("credentials_required", "需要 NZBGet RPC 用户名和密码。", 422)
-        headers = {"Authorization": basic_auth(str(creds["username"]), str(creds["password"]))}
-        response = request_json(self.base(instance), "/jsonrpc", method="POST", headers=headers,
-                                data={"method": method, "params": params or [], "id": "qnap-monitoring"},
-                                timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        if not isinstance(response, dict) or response.get("error"):
-            raise IntegrationError("nzbget_rpc_error", "NZBGet JSON-RPC 返回了错误。")
-        return response.get("result")
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        status = self._rpc(instance, "status") or {}
-        groups = self._rpc(instance, "listgroups") or []
-        return {"health": "ok", "download_rate": status.get("DownloadRate"),
-                "remaining_size_mb": status.get("RemainingSizeMB"), "download_paused": status.get("DownloadPaused"),
-                "queue_count": len(groups) if isinstance(groups, list) else 0,
-                "queue": [{"id": item.get("NZBID"), "name": item.get("NZBName"), "status": item.get("Status"),
-                           "remaining_size_mb": item.get("RemainingSizeMB"), "download_rate": item.get("DownloadRate")}
-                          for item in groups[:100] if isinstance(item, dict)]}
-
-
-class PaperlessAdapter(Adapter):
-    adapter_id = "paperless"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        token = str(self.creds(instance).get("token", ""))
-        if not token:
-            raise IntegrationError("token_required", "需要 Paperless-ngx API 令牌。", 422)
-        headers = {"Authorization": "Token " + token}
-        base = self.base(instance)
-        documents = request_json(base, "/api/documents/?page_size=1", headers=headers,
-                                 timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        return {"health": "ok", "document_count": documents.get("count") if isinstance(documents, dict) else None,
-                "sample": safe_json((documents.get("results") or [])[:1]) if isinstance(documents, dict) else []}
-
-
-class SABnzbdAdapter(Adapter):
-    adapter_id = "sabnzbd"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        key = str(self.creds(instance).get("api_key", ""))
-        if not key:
-            raise IntegrationError("api_key_required", "需要 SABnzbd API 密钥。", 422)
-        queue = request_json(self.base(instance), "/api", query={"mode": "queue", "output": "json", "apikey": key},
-                             timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        data = (queue.get("queue") or {}) if isinstance(queue, dict) else {}
-        slots = data.get("slots", []) if isinstance(data, dict) else []
-        return {"health": "ok", "status": data.get("status"), "speed": data.get("kbpersec"), "queue_count": len(slots),
-                "queue": [{"filename": x.get("filename"), "status": x.get("status"), "percentage": x.get("percentage"),
-                           "timeleft": x.get("timeleft")} for x in slots[:100] if isinstance(x, dict)]}
-
-
-class JellyseerrAdapter(Adapter):
-    adapter_id = "jellyseerr"
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        key = str(self.creds(instance).get("api_key", ""))
-        if not key:
-            raise IntegrationError("api_key_required", "需要 Jellyseerr/Overseerr API 密钥。", 422)
-        headers = {"X-Api-Key": key}
-        base = self.base(instance)
-        status = request_json(base, "/api/v1/status", headers=headers, timeout=self.timeout(instance), verify_tls=self.tls(instance))
-        result = {"health": "ok", "version": status.get("version"), "status": safe_json(status)}
-        try:
-            result["request_count"] = safe_json(request_json(base, "/api/v1/request/count", headers=headers,
-                                                               timeout=self.timeout(instance), verify_tls=self.tls(instance)))
-        except IntegrationError as exc:
-            result["request_count_error"] = exc.code
-        return result
 
 
 class MinioAdapter(Adapter):
@@ -1045,7 +766,8 @@ class CloudDrive2Adapter(Adapter):
         version = (fields.get(3) or [b""])[0]
         return {"health": "ok", "version": version.decode("utf-8", "replace") if isinstance(version, bytes) else None,
                 "download_count": number(1), "upload_count": number(2), "copy_task_count": number(6),
-                "has_update": bool(number(5))}
+                "has_update": bool(number(5)),
+                "panel": {"kind": "service", "stats": [stat("down_tasks", "下载任务", number(1)), stat("up_tasks", "上传任务", number(2)), stat("copies", "复制任务", number(6))]}}
 
 
 class NezhaAdapter(Adapter):
@@ -1126,7 +848,15 @@ class NezhaAdapter(Adapter):
                 "average_cpu": round(sum(cpus) / len(cpus), 1) if cpus else None,
                 "net_in_speed": sum(item.get("net_in_speed") or 0 for item in online if isinstance(item.get("net_in_speed"), (int, float))),
                 "net_out_speed": sum(item.get("net_out_speed") or 0 for item in online if isinstance(item.get("net_out_speed"), (int, float))),
-                "servers": servers[:100]}
+                "servers": servers[:100],
+                "panel": {"kind": "service", "rows_label": "服务器", "empty": "还没有服务器", "private": True,
+                          "rows": [{"title": str(item.get("name") or "")[:80], "value": round(item["cpu"], 1) if item["online"] and isinstance(item.get("cpu"), (int, float)) else "在线" if item["online"] else "离线",
+                                    "suffix": "%" if item["online"] and isinstance(item.get("cpu"), (int, float)) else "", "raw_suffix": True, "tone": "ok" if item["online"] else "bad",
+                                    "percent": round(item["cpu"], 1) if item["online"] and isinstance(item.get("cpu"), (int, float)) else None}
+                                   for item in sorted(servers, key=lambda item: item["online"])[:10]],
+                          "stats": [stat("online", "在线", len(online)), stat("offline", "离线", len(servers) - len(online)),
+                                    stat("down", "总下行", sum(item.get("net_in_speed") or 0 for item in online if isinstance(item.get("net_in_speed"), (int, float))), "B/s"),
+                                    stat("up", "总上行", sum(item.get("net_out_speed") or 0 for item in online if isinstance(item.get("net_out_speed"), (int, float))), "B/s")]}}
 
 
 def _parse_time(value: Any) -> float | None:
@@ -1142,47 +872,6 @@ def _parse_time(value: Any) -> float | None:
             except ValueError:
                 return None
     return None
-
-
-class OpenListAdapter(Adapter):
-    """OpenList (and AList v3): version, and the state of each storage for an admin token."""
-    adapter_id = "openlist"
-
-    def _token(self, instance: dict[str, Any]) -> str | None:
-        creds = self.creds(instance)
-        token = str(creds.get("token", "") or creds.get("api_key", ""))
-        if token:
-            return token
-        if creds.get("username") and creds.get("password"):
-            data = request_json(self.base(instance), "/api/auth/login", method="POST",
-                                data={"username": creds["username"], "password": creds["password"]},
-                                timeout=self.timeout(instance), verify_tls=self.tls(instance))
-            token = ((data or {}).get("data") or {}).get("token") if isinstance(data, dict) and data.get("code") == 200 else None
-            if not token:
-                raise IntegrationError("authentication_failed", "OpenList 拒绝了这组用户名和密码。", 401)
-            return str(token)
-        return None
-
-    def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        base, timeout, tls = self.base(instance), self.timeout(instance), self.tls(instance)
-        public = request_json(base, "/api/public/settings", timeout=timeout, verify_tls=tls)
-        settings = (public or {}).get("data") if isinstance(public, dict) else None
-        settings = settings if isinstance(settings, dict) else {}
-        result: dict[str, Any] = {"health": "ok", "version": settings.get("version"), "site_title": settings.get("site_title")}
-        token = self._token(instance)
-        if not token:
-            return result
-        data = request_json(base, "/api/admin/storage/list", headers={"Authorization": token}, timeout=timeout, verify_tls=tls,
-                            query={"page": 1, "per_page": 500})
-        if not isinstance(data, dict) or data.get("code") != 200:
-            raise IntegrationError("authentication_failed", "OpenList 不接受这个令牌（需要管理员令牌）。", 401)
-        content = ((data.get("data") or {}).get("content") or []) if isinstance(data.get("data"), dict) else []
-        storages = [{"mount_path": item.get("mount_path"), "driver": item.get("driver"), "status": item.get("status"),
-                     "disabled": bool(item.get("disabled"))} for item in content[:500] if isinstance(item, dict)]
-        broken = [item for item in storages if not item["disabled"] and str(item.get("status") or "").lower() not in {"work", "working", ""}]
-        result.update(storage_count=len(storages), storage_error_count=len(broken),
-                      storage_disabled_count=sum(1 for item in storages if item["disabled"]), storages=storages[:100])
-        return result
 
 
 class SynologyDsmAdapter(Adapter):
@@ -1246,17 +935,10 @@ class SynologyDsmAdapter(Adapter):
                 "volumes": volumes}
 
 
-ADAPTERS: dict[str, Adapter] = {
-    "health": HealthAdapter(), "qnap_local": QnapLocalAdapter(), "qnap_snmp": QnapSnmpAdapter(),
-    "qnap_qts_api": QnapQtsApiAdapter(),
-    "emby": EmbyAdapter(), "jellyfin": JellyfinAdapter(), "plex": PlexAdapter(), "audiobookshelf": AudiobookshelfAdapter(),
-    "qbittorrent": QBittorrentAdapter(), "transmission": TransmissionAdapter(),
-    "moviepilot_v3": MoviePilotV3Adapter(), "servarr": ServarrAdapter(), "immich": ImmichAdapter(),
-    "syncthing": SyncthingAdapter(), "nextcloud": NextcloudAdapter(), "adguard": AdGuardAdapter(),
-    "home_assistant": HomeAssistantAdapter(), "frigate": FrigateAdapter(), "portainer": PortainerAdapter(),
-    "ollama": OllamaAdapter(), "gitea": GiteaAdapter(), "n8n": N8nAdapter(),
-    "sabnzbd": SABnzbdAdapter(), "nzbget": NzbgetAdapter(), "paperless": PaperlessAdapter(),
-    "jellyseerr": JellyseerrAdapter(), "minio": MinioAdapter(),
-    "emby_compatible": EmbyCompatibleAdapter(), "clouddrive2": CloudDrive2Adapter(), "nezha": NezhaAdapter(),
-    "openlist": OpenListAdapter(), "synology_dsm": SynologyDsmAdapter(),
+ADAPTERS: dict[str, Any] = {
+    "health": HealthAdapter(), "qnap_local": QnapLocalAdapter(), "qnap_snmp": QnapSnmpAdapter(), "qnap_qts_api": QnapQtsApiAdapter(),
+    "emby": EmbyAdapter(), "jellyfin": JellyfinAdapter(), "emby_compatible": EmbyCompatibleAdapter(), "moviepilot_v3": MoviePilotV3Adapter(),
+    "qbittorrent": QBittorrentAdapter(), "transmission": TransmissionAdapter(), "clouddrive2": CloudDrive2Adapter(), "nezha": NezhaAdapter(),
+    "minio": MinioAdapter(), "synology_dsm": SynologyDsmAdapter(),
+    **{item.adapter_id: item() for item in SERVICES},
 }
