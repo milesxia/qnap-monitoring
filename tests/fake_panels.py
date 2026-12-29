@@ -148,7 +148,7 @@ class Panels:
         self.requests: list[tuple[str, str]] = []
         self.paused: set[str] = set()
         self.token_logins = 0
-        table = answers(self)
+        table = self.table = answers(self)
         owner = self
 
         class Handler(BaseHTTPRequestHandler):

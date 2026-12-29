@@ -121,12 +121,13 @@ class Service:
         return request_json(self.base(instance), path, method=method, data=data, query=query, max_bytes=BIG,
                             headers={**self.headers(instance), **(headers or {})}, **self.options(instance))
 
-    def maybe(self, instance: dict[str, Any], path: str, **options: Any) -> Any:
-        """For figures the panel can do without: None when the service refuses."""
+    def maybe(self, instance: dict[str, Any], path: str, kind: type = dict, **options: Any) -> Any:
+        """For figures the panel can do without: None when the service refuses, or answers with something else."""
         try:
-            return self.ask(instance, path, **options)
+            found = self.ask(instance, path, **options)
         except IntegrationError:
             return None
+        return found if isinstance(found, kind) else None
 
     def keep(self, instance: dict[str, Any], name: str, seconds: float, make: Callable[[], Any]) -> Any:
         """Slow or large answers, and sign-ins, are asked for again only after a while."""
@@ -180,8 +181,8 @@ class ServarrAdapter(Service):
         status = self.ask(instance, f"{root}/system/status")
         queue = self.maybe(instance, f"{root}/queue", query={"page": 1, "pageSize": 50, **extra}) or {}
         missing = self.keep(instance, "missing", 300, lambda: self.maybe(instance, f"{root}/wanted/missing", query={"page": 1, "pageSize": 1}) or {})
-        library = self.keep(instance, "library", 600, lambda: self._library(self.maybe(instance, f"{root}/{kind}"), kind))
-        problems = [item for item in self.maybe(instance, f"{root}/health") or [] if isinstance(item, dict)]
+        library = self.keep(instance, "library", 600, lambda: self._library(self.maybe(instance, f"{root}/{kind}", list), kind))
+        problems = [item for item in self.maybe(instance, f"{root}/health", list) or [] if isinstance(item, dict)]
         records = [item for item in queue.get("records") or [] if isinstance(item, dict)]
         transfers = [self._transfer(item) for item in records[:8]]
         coming = self.keep(instance, "calendar", 900, lambda: self._coming(instance, provider, root)) if provider in {"sonarr", "radarr"} else []
@@ -225,7 +226,7 @@ class ServarrAdapter(Service):
 
     def _coming(self, instance: dict[str, Any], provider: str, root: str) -> list[dict[str, Any]]:
         now = datetime.now(timezone.utc)
-        found = self.maybe(instance, f"{root}/calendar", query={"start": now.strftime("%Y-%m-%d"), "end": (now + timedelta(days=14)).strftime("%Y-%m-%d"),
+        found = self.maybe(instance, f"{root}/calendar", list, query={"start": now.strftime("%Y-%m-%d"), "end": (now + timedelta(days=14)).strftime("%Y-%m-%d"),
                                                                "includeSeries": "true", "unmonitored": "false"})
         posters = []
         for item in found if isinstance(found, list) else []:
@@ -255,7 +256,7 @@ class ProwlarrAdapter(Service):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         status = self.ask(instance, "/api/v1/system/status")
         indexers = [item for item in self.ask(instance, "/api/v1/indexer") or [] if isinstance(item, dict)]
-        blocked = {item.get("indexerId"): item for item in self.maybe(instance, "/api/v1/indexerstatus") or [] if isinstance(item, dict)}
+        blocked = {item.get("indexerId"): item for item in self.maybe(instance, "/api/v1/indexerstatus", list) or [] if isinstance(item, dict)}
         figures = self.keep(instance, "stats", 300, lambda: self.maybe(instance, "/api/v1/indexerstats") or {})
         used = [item for item in figures.get("indexers") or [] if isinstance(item, dict)]
         failing = [item for item in indexers if item.get("enable") and item.get("id") in blocked]
@@ -852,7 +853,7 @@ class FrigateAdapter(Service):
         service = stats.get("service") or {}
         # Before 0.13 the cameras stood next to the other figures.
         cameras = stats.get("cameras") or {key: item for key, item in stats.items() if isinstance(item, dict) and "camera_fps" in item}
-        events = self.maybe(instance, "/api/events", query={"limit": 5, "include_thumbnails": 0}) or []
+        events = self.maybe(instance, "/api/events", list, query={"limit": 5, "include_thumbnails": 0}) or []
         rows = [{"title": text(name).replace("_", " "), "value": number(item.get("camera_fps")), "suffix": "帧/秒", "tone": "ok" if number(item.get("camera_fps")) else "bad"}
                 for name, item in cameras.items() if isinstance(item, dict)]
         speeds = [number(item.get("inference_speed")) for item in (stats.get("detectors") or {}).values() if isinstance(item, dict)]
@@ -962,7 +963,7 @@ class NginxProxyManagerAdapter(Service):
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
         def read(token: str) -> tuple[Any, Any, Any]:
             headers = {"Authorization": "Bearer " + token}
-            return (self.ask(instance, "/api/nginx/proxy-hosts", headers=headers), self.maybe(instance, "/api/nginx/certificates", headers=headers), self.maybe(instance, "/api/reports/hosts", headers=headers))
+            return (self.ask(instance, "/api/nginx/proxy-hosts", headers=headers), self.maybe(instance, "/api/nginx/certificates", list, headers=headers), self.maybe(instance, "/api/reports/hosts", headers=headers))
 
         hosts, certificates, report = self.signed_in(instance, lambda: self._login(instance), read, seconds=43200)
         hosts, certificates = [item for item in hosts or [] if isinstance(item, dict)], [item for item in certificates or [] if isinstance(item, dict)]
@@ -992,7 +993,7 @@ class TraefikAdapter(Service):
         version = self.maybe(instance, "/api/version") or {}
         parts = [found["http"].get(key) or {} for key in ("routers", "services", "middlewares")]
         errors, warnings = sum(number(item.get("errors")) or 0 for item in parts), sum(number(item.get("warnings")) or 0 for item in parts)
-        broken = [item for item in (self.maybe(instance, "/api/http/routers", query={"status": "disabled"}) or []) if isinstance(item, dict)] if errors else []
+        broken = [item for item in (self.maybe(instance, "/api/http/routers", list, query={"status": "disabled"}) or []) if isinstance(item, dict)] if errors else []
         return {"health": "ok", "version": version.get("Version"), "router_count": number(parts[0].get("total")), "problem_count": errors,
                 "panel": {"kind": "service", "rows": [{"title": text(item.get("name")), "subtitle": text(item.get("rule"), 80), "value": "出错", "tone": "bad"} for item in broken[:6]], "rows_label": "需要处理",
                           "stats": [stat("routers", "路由", parts[0].get("total")), stat("services", "服务", parts[1].get("total")), stat("middlewares", "中间件", parts[2].get("total")),

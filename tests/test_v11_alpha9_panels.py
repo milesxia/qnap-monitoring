@@ -149,6 +149,35 @@ class ServiceTests(unittest.TestCase):
             self.assertLessEqual(self.panels.requests.count(("openlist", "/api/auth/login")), 1)
 
 
+class OddAnswerTests(unittest.TestCase):
+    """Services change between versions. A strange answer to one question may cost its figure, never the page,
+    and is reported in words."""
+
+    def test_every_answer_may_be_strange(self):
+        with Panels() as panels:
+            lost = []
+            for prefix, provider, credentials, expected, _ in CASES:
+                paths = [path for service, path in panels.table if service == prefix]
+                for path in paths:
+                    for odd in (None, [], {}, "text", 7, {"data": None}, [None, 1, "x"]):
+                        with self.subTest(prefix, path=path, odd=odd):
+                            normal = panels.table[(prefix, path)]
+                            panels.table[(prefix, path)] = lambda q, b, h, odd=odd: odd
+                            try:
+                                data = IntegrationManager.read(instance(f"{panels.url}/{prefix}", provider, credentials), strict=True)
+                                widgets.build(provider, json.loads(json.dumps(data)))
+                            except IntegrationError as exc:
+                                if exc.code == "unexpected_answer":
+                                    lost.append((prefix, path, odd))
+                            finally:
+                                panels.table[(prefix, path)] = normal
+            # Only the one answer a panel is built on may cost the panel; everything beside it is left out quietly.
+            beside = {"/api/v3/queue", "/api/v3/health", "/api/v1/indexerstatus", "/api/v1/request", "/api/users/online", "/api/server/storage", "/rest/db/status", "/api/events",
+                      "/api/history", "/api/stats/top_domains", "/api/dns/blocking", "/api/nginx/certificates", "/api/reports/hosts", "/api/http/routers", "/api/system/status",
+                      "/api/v1/notifications/new", "/api/v1/executions", "/api/ps", "/api/v1/version"}
+            self.assertEqual([], [item for item in lost if item[1] in beside])
+
+
 class CatalogueTests(unittest.TestCase):
     def test_every_panel_is_described(self):
         for provider, spec in PANELS.items():

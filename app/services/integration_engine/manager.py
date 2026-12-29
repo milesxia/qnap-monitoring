@@ -27,6 +27,8 @@ LIVELY = {"emby": 15, "jellyfin": 15, "plex": 15, "nextemby": 15, "novaemby": 15
 ADDRESS_ONLY = {"npm", "lucky", "pihole", "uptime_kuma", "portainer", "gitea"}
 NO_KEY = {"api_key_required", "token_required", "credentials_required"}
 
+LOG = logging.getLogger("qnap.integrations")
+
 EventCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
@@ -241,6 +243,10 @@ class IntegrationManager:
             raise IntegrationError("adapter_unavailable", "这个集成的适配程序不可用。", 503)
         try:
             return adapter.collect(instance)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+            # Another version answers in another shape: say so instead of "internal error".
+            LOG.warning("Unexpected answer from %s: %s", instance["provider_id"], type(exc).__name__)
+            raise IntegrationError("unexpected_answer", "服务的回答和预期不一样，可能是它的版本太旧或太新。") from exc
         except IntegrationError as exc:
             if not strict and exc.code in NO_KEY and instance["provider_id"] in ADDRESS_ONLY:
                 return ADAPTERS["health"].collect(instance)

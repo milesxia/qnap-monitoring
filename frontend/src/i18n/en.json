@@ -2922,6 +2922,7 @@
 "d6798d9d": "Partly failing",
 "d68ee3ca": "Create one under Settings → Applications → Manage Access Tokens, with read access to repositories and notifications.",
 "d7100ef8": "Unsupported identity source.",
+"d736e0cc": "The service answered differently than expected. Its version may be too old or too new.",
 "d766522d": "Docker integration is not enabled.",
 "d7759347": "Screens online",
 "d78cde07": "On",
