@@ -6,11 +6,11 @@ A self-hosted dashboard for QNAP NAS in one container: live hardware monitoring,
 
 > This is a community project and is not affiliated with or endorsed by QNAP Systems, Inc. QNAP, QTS and QuTS hero are trademarks of QNAP Systems, Inc.
 
-Current version: **11.0.0-alpha.10** (pre-release). Image: `milesxia/qnap-monitoring:11.0.0-alpha.10` (also `latest`), for linux/amd64 and linux/arm64.
+Current version: **11.0.0-alpha.11** (pre-release). Image: `milesxia/qnap-monitoring:11.0.0-alpha.11` (also `latest`), for linux/amd64 and linux/arm64.
 
 ## What it does
 
-- **Home page in two parts.** System data on one side, your websites and Docker projects on the other, each scrolling on its own on computers and phones. Drag the divider to resize them; put the system data left, right, on top or at the bottom, phones separately. Drag, resize and hide the system windows and the tiles in one edit mode.
+- **Home page in two parts.** System data on one side, your websites and Docker projects on the other, each scrolling on its own on computers and phones. Drag the divider to resize them; put the system data left, right, on top or at the bottom, phones separately. Phones show both parts at once or one at a time. Drag, resize and hide the system windows and the tiles in one edit mode.
 - **One tile per container, sorted by itself.** Containers with a web port get a tile with their name, icon and internal address, in groups by purpose (media, downloads, network, smart home and so on); apps the panel does not know go to a group named after their Compose project. Works for this NAS and for SSH and Agent nodes. Move, resize or hide tiles; what you change is not touched again. Tiles show state, CPU and memory; right-click (long-press) one to start, stop or restart it or read its logs. Stopped containers stay visible.
 - **Panels for 45 services**, one switch each: who is watching what, new posters, download progress, subscriptions, photos, smart home, ad blocking, reverse proxies, AI and more (Emby, Jellyfin, Plex, MoviePilot, *arr apps, Navidrome, qBittorrent, Transmission, Immich, Home Assistant and others).
 - **Six design languages**, each in light and dark and drawn for phones too: Clear glass (moving landscapes or your own wallpaper), Blocks, Big type, Dot matrix, Grid and Keys. Frames, curves and backgrounds move; only services that are at work do. Motion can be soft or off, follows the system's reduced-motion setting and stops in background tabs.
@@ -52,6 +52,7 @@ Tiles can be limited to certain people, for example so children only see media s
 - The web terminal is for administrators only and asks for the password again before it opens; it closes after 15 minutes idle.
 - Passwords, keys and tokens for integrations, notification channels and remote hosts are stored encrypted, with the keys in the data folder. Keep the data folder and its backups private.
 - The panel never changes QTS settings. SSH and SNMP checks only read.
+- Connections to private addresses that an administrator enters (integrations, notifications, the outbound proxy) leave from the NAS's own network, because QTS keeps Docker networks apart. Services that listen only on the NAS's loopback stay closed to the panel. Set `QNAP_HOST_NETWORK` to `"false"` to connect only from the panel's own Docker network.
 - The new-version notice reads the public tag list of the image on Docker Hub and sends nothing about your installation. Set `QNAP_UPDATE_CHECK` to `"false"` to turn it off.
 
 ## Settings
@@ -70,6 +71,7 @@ The ones you are most likely to change (all in `docker-compose.yml`):
 | `QNAP_TRUSTED_PROXIES` | automatic | Reverse proxies whose forwarding headers are trusted; `none` trusts none |
 | `QNAP_ALLOWED_ORIGINS` | empty | Extra addresses the panel is opened from, e.g. `https://nas.example.com`; usually not needed, set it only if actions report that the origin is not allowed |
 | `QNAP_UPDATE_CHECK` | `true` | New-version notice in the admin area |
+| `QNAP_HOST_NETWORK` | `true` | Connect to services from the NAS's own network, so that containers in other Docker networks can be reached |
 
 More in [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
 

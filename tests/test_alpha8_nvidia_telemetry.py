@@ -54,7 +54,7 @@ class Alpha8NvidiaTelemetryTests(unittest.TestCase):
 
     def test_version_is_not_promoted_to_rc(self):
         package_json = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
-        self.assertIn('11.0.0-alpha.10', package_json)
+        self.assertIn('11.0.0-alpha.11', package_json)
         self.assertNotIn('10.0.0-rc.', package_json)
 
 

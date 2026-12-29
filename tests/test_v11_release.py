@@ -1,4 +1,4 @@
-"""Release 11.0.0-alpha.10: one version everywhere and a random first password."""
+"""Release 11.0.0-alpha.11: one version everywhere and a random first password."""
 from __future__ import annotations
 
 import stat
@@ -10,7 +10,7 @@ from app.main import first_start_banner
 from app.storage.app_db import AppDB
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "11.0.0-alpha.10"
+VERSION = "11.0.0-alpha.11"
 
 
 class ReleaseTests(unittest.TestCase):

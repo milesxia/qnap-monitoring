@@ -1,5 +1,12 @@
 # Changelog / 版本记录
 
+## 11.0.0-alpha.11
+
+- Fix: integrations timed out although the address and key were right. The panel runs in a Docker network of its own, and QTS keeps it from the published ports of other containers. Connections to private addresses now leave from the NAS itself (the panel is privileged and has /proc mounted already, so the deployment file stays as it is), with the container's network as the second way. Loopback is never used this way. Applies to integrations, their posters, Lucky, notifications and the outbound proxy. `QNAP_HOST_NETWORK=false` switches it off. / 修复：地址和密钥都对，集成却一直超时。面板在自己单独的 Docker 网络里，QTS 会拦住它访问别的容器。现在改为从 NAS 本机的网络连接，部署文件不用改。
+- The connection test says from where the service was reached, and the self-check has a row "Connecting to other containers". / 测试结果和自检会写明是从哪里连的。
+- Phones: a "Single" button on the home page shows one part at a time, on the whole screen. Two tabs at the top, or a swipe sideways, change between the system and the containers; each tab carries the main figures of its part. "Split" goes back. Also under Edit and in Settings → Home page, with the choice of which part comes first. / 手机首页增加“单屏”按钮：一次只看一边，点标签或左右滑切换，标签上有另一边的关键数据；“分屏”按钮切回来。
+- API: `GET /api/system/diagnostics` returns `host_network`; connection tests return `route`.
+
 ## 11.0.0-alpha.10
 
 - Test a connection: every service has a "Test connection" button. It shows each step (address, port, answer, key, data), an error code such as CONN_REFUSED, TIMEOUT, HTTP_401 or NOT_API, and what to do. Nothing is stored. When the address is the trouble, the other addresses of the same container are tried, and one that works can be taken over with a click. The result can be copied without addresses. / 每个服务都有“测试连接”：逐步显示结果、错误码和处理办法；地址不对时自动找同一个容器能连上的地址，一键改用。
