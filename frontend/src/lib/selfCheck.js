@@ -82,6 +82,7 @@ function sources(summary, diagnostics) {
     rows.push({ label: 'SNMP', value: snmp.ok ? '正常' : snmp.code === 'not_configured' ? '未配置' : '无响应', tone: snmp.ok ? 'ok' : 'warn', note: snmp.ok ? '' : SNMP_HELP[snmp.code] || '' })
     for (const mount of diagnostics.mounts) rows.push({ label: MOUNT_NAMES[mount.key] || mount.key, value: mount.ok ? '已挂载' : '未挂载', tone: mount.ok ? 'ok' : 'warn', note: mount.ok ? '' : '请按部署文件里的挂载补上，然后重新创建容器。' })
     rows.push({ label: '特权模式', value: diagnostics.privileged ? '已开启' : '未开启', tone: diagnostics.privileged ? 'ok' : 'warn', note: diagnostics.privileged ? '' : '未开启时读不到显卡数据和硬件接口上的风扇读数，其他数据不受影响。' })
+    if (diagnostics.host_network) rows.push({ label: '连接其他容器', value: diagnostics.host_network === 'off' ? '只能从面板自己的网络' : '从 NAS 本机', tone: diagnostics.host_network === 'off' ? 'warn' : 'ok', note: diagnostics.host_network === 'off' ? 'QTS 可能会拦住面板访问别的容器，集成会超时。请按部署文件加上特权模式和 /proc 的挂载，然后重新创建容器。' : '' })
     rows.push({ label: 'Docker 连接', value: diagnostics.docker_socket.ok ? '已挂载' : '未挂载', tone: diagnostics.docker_socket.ok ? 'ok' : 'warn', note: diagnostics.docker_socket.ok ? '' : '请按部署文件里的挂载补上，然后重新创建容器。' })
   }
   for (const [name, item] of Object.entries(summary.collectors || {})) rows.push({ label: COLLECTORS[name] || name, value: item.ok ? `${item.sample_count} 项数据` : '没有数据', tone: item.ok ? 'ok' : 'warn', note: item.ok ? '' : item.last_error || '等待第一次采集' })

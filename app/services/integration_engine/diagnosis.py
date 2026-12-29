@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
+from app.services import host_network
 from app.services.integration_engine.http import IntegrationError, _network_error
 from app.services.integration_engine.security import IntegrationSecurityError, guarded_connection
 
@@ -17,7 +18,7 @@ KEY_CODES = {"authentication_failed", "credentials_required", "api_key_required"
 HINTS = {
     "CONN_REFUSED": "看一下容器映射到 NAS 的是哪个端口，再确认容器在运行。",
     "CONN_RESET": "端口对的话，试试把 http:// 换成 https://，或者反过来。",
-    "TIMEOUT": "先确认 IP 对不对。IP 没错的话，多半是防火墙拦住了容器：在 QTS 的 QuFirewall 里允许 Docker 的内部网段访问 NAS，一般是 10.0.5.0/24 和 172.16.0.0/12。",
+    "TIMEOUT": "从 NAS 本机和面板的容器都试过，这个端口都没有回应。先确认 IP 和端口，再看服务是不是在运行。",
     "NO_ROUTE": "地址要填 NAS 或服务所在机器的局域网 IP。",
     "DNS_FAILED": "把域名换成局域网 IP 试试。",
     "REDIRECT": "服务要求换一个地址访问，常见的是 http:// 要换成 https://。",
@@ -37,7 +38,13 @@ HINTS = {
 }
 
 
+# When the panel cannot leave from the NAS itself, Docker's separate networks are the likely reason.
+APART = "面板现在只能从自己的 Docker 网络出去，QTS 会拦住它访问别的容器。请按部署文件加上 privileged: true 和 /proc:/host-proc:ro，然后重新创建容器。"
+
+
 def hint(code: str) -> str:
+    if code in {"TIMEOUT", "NO_ROUTE"} and host_network.state() == "off":
+        return APART
     return HINTS.get(code) or ("服务自己出错了，看一下它的日志。" if code.startswith("HTTP_5") else "")
 
 
@@ -65,9 +72,10 @@ def diagnose(url: str, read: Callable[[], dict[str, Any]], *, ready: bool = True
     """`failure` is what a reading just ran into; without it the service is asked here."""
     host, port = _port_of(url)
     steps: list[dict[str, Any]] = [_step("address", "ok", f"{host}:{port}")]
+    route, numeric = "", host
 
     def result(error: IntegrationError | None, data: dict[str, Any] | None = None) -> dict[str, Any]:
-        found = {"ok": error is None, "url": url, "steps": steps, "version": str((data or {}).get("version") or "")[:80], "partial": sorted((data or {}).get("partial_errors") or {})}
+        found = {"ok": error is None, "url": url, "steps": steps, "version": str((data or {}).get("version") or "")[:80], "partial": sorted((data or {}).get("partial_errors") or {}), "route": {"same": "nas"}.get(host_network.state()) or (route if route else "")}
         if error is not None:
             found.update(code=error.code, error_code=error.shown, message=str(error), request=error.request, hint=hint(error.shown))
         return found
@@ -83,12 +91,14 @@ def diagnose(url: str, read: Callable[[], dict[str, Any]], *, ready: bool = True
             steps.append(_step("name", "bad", "", started))
             return result(error)
         steps.append(_step("name", "ok", str(address), started))
+        numeric = str(address)
     started = time.monotonic()
     try:
         reach(url)
     except IntegrationError as exc:
         steps.append(_step("port", "bad", str(port), started))
         return result(exc)
+    route = host_network.route_of(numeric, port)
     steps.append(_step("port", "ok", str(port), started))
     if not ready and failure is None:
         steps.append(_step("key", "bad"))

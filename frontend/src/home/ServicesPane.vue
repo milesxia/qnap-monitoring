@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, apiGet, apiRequest } from '../lib/api.js'
 import { appearance } from '../lib/appearance.js'
-import { homeEditing, keepArrangement, resetSystem, restoreArrangement, screenKind } from '../lib/systemLayout.js'
+import { editActions, homeEditing, keepArrangement, resetSystem, restoreArrangement, screenKind } from '../lib/systemLayout.js'
 import { TEXT_ICON_COLORS, copyText, runState } from '../lib/cardExtras.js'
 import { confirmAction } from '../lib/confirm.js'
 import { ACTING, confirmContainerAction, isRunning, runContainerAction } from '../lib/containerActions.js'
@@ -701,6 +701,7 @@ onMounted(async () => {
   if (readOnly.value) display.prompt = true
 })
 
+editActions.value = { start: startEditing, finish: finishEditing, cancel: cancelEditing }
 onBeforeUnmount(() => {
   editing.value = false
   exitDisplay()

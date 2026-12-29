@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from app.services import host_network
 from app.services.chat_control import ChatControl, Reply
 
 LOG = logging.getLogger("qnap.notify.telegram")
@@ -30,7 +31,7 @@ class TelegramError(Exception):
 def call(config: dict[str, Any], method: str, body: dict[str, Any], timeout: float = 10) -> Any:
     from app.services import outbound_proxy
     base = (config.get("api_base") or DEFAULT_API).rstrip("/")
-    opener = urllib.request.build_opener(outbound_proxy.handler("telegram"))
+    opener = urllib.request.build_opener(outbound_proxy.handler("telegram"), *host_network.handlers())
     request = urllib.request.Request(f"{base}/bot{config['bot_token']}/{method}", data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"}, method="POST")
     try:

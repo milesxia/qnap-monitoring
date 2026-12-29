@@ -35,6 +35,8 @@ DEFAULT_APPEARANCE: dict[str, Any] = {
     # and whether the two sides trade places.
     # "phoneSplit" is the upper part's share on phones, which are always stacked.
     "homeSplit": 34, "phoneSplit": 40, "homeDirection": "row", "homeSwap": False, "phoneSwap": False,
+    # Phones show both parts one above the other ("split") or one at a time ("single").
+    "phoneView": "split",
     # How cards open: new tab, same tab, a small window, or the built-in viewer.
     "openMode": "tab",
     # The system side: which windows in which order, how wide, and which main figures are left out.
@@ -75,6 +77,7 @@ def normalize_appearance_preferences(raw: dict[str, Any]) -> dict[str, Any]:
             cleaned[key] = raw[key]
     cleaned["homeSwap"] = raw.get("homeSwap") is True
     cleaned["phoneSwap"] = raw.get("phoneSwap", raw.get("homeSwap")) is True
+    cleaned["phoneView"] = "single" if raw.get("phoneView") == "single" else "split"
     # Preferences saved before 11.0.0-alpha.8 have no design; their 40/50/60 split was for the old page.
     if raw.get("design") in _CHOICES["design"]:
         for key in ("homeSplit", "phoneSplit"):

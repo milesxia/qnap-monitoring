@@ -8,6 +8,7 @@ import urllib.request
 from typing import Any
 from urllib.parse import urlsplit
 
+from app.services import host_network
 from app.storage.address_policy_db import AddressPolicyError, AddressPolicyStore
 from app.storage.navigation_db import NavigationError, NavigationStore, validate_http_url
 
@@ -117,7 +118,7 @@ class LuckyClient:
             raise LuckyClientError("lucky_token_invalid", 422)
         self.token = token
         self.timeout = max(1.0, min(float(timeout), 8.0))
-        self._opener = urllib.request.build_opener(_NoRedirect())
+        self._opener = urllib.request.build_opener(_NoRedirect(), *host_network.handlers())
 
     def _get_json(self, path: str) -> Any:
         url = self.base_url + path

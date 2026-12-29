@@ -12,6 +12,8 @@ from contextlib import closing
 from urllib.parse import urlsplit
 from typing import Any
 
+from app.services import host_network
+
 
 BUILTIN_MIRRORS = (
     {"id": "1ms", "name": "毫秒镜像", "url": "https://docker.1ms.run", "kind": "builtin", "scope": "Docker Hub", "note": "公共镜像；可用性随网络变化"},
@@ -153,7 +155,7 @@ class RegistryMirrorCatalog:
             raise RegistryMirrorError("mirror_dns_failed", "镜像域名解析失败", 502) from exc
         request = urllib.request.Request(url, headers={"User-Agent": "QNAP-Monitoring/11 registry-probe"})
         from app.services import outbound_proxy
-        opener = urllib.request.build_opener(outbound_proxy.handler("mirror_probe"), _NoRedirect())
+        opener = urllib.request.build_opener(outbound_proxy.handler("mirror_probe"), _NoRedirect(), *host_network.handlers())
         started = time.monotonic()
         try:
             response = opener.open(request, timeout=5)

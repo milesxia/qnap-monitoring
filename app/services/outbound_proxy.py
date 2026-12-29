@@ -20,6 +20,8 @@ import urllib.request
 from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
 
+from app.services import host_network
+
 SCOPES = ("telegram", "update_check", "mirror_probe")
 MIRROR_MODES = ("native", "fallback", "force")
 SETTING_KEY = "network_settings"
@@ -170,7 +172,7 @@ def test_proxy(url: str | None = None, timeout: float = 8.0) -> dict[str, Any]:
     target = normalize_proxy_url(url) if url else _load()["proxy_url"]
     if not target:
         raise NetworkSettingsError("proxy_not_configured", "还没有填写代理地址")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": target, "https": target}))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": target, "https": target}), *host_network.handlers())
     request = urllib.request.Request(TEST_URL, headers={"User-Agent": "qnap-monitoring-proxy-test"})
     started = time.monotonic()
     try:

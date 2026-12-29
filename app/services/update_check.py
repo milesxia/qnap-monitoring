@@ -16,6 +16,8 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
+from app.services import host_network
+
 REPOSITORY = "milesxia/qnap-monitoring"
 TAGS_URL = f"https://hub.docker.com/v2/repositories/{REPOSITORY}/tags?page_size=100&ordering=last_updated"
 TAGS_PAGE = f"https://hub.docker.com/r/{REPOSITORY}/tags"
@@ -59,7 +61,7 @@ def enabled_from_environment() -> bool:
 def fetch_tags(timeout: float = 5.0) -> list[str]:
     request = urllib.request.Request(TAGS_URL, headers={"Accept": "application/json", "User-Agent": "qnap-monitoring-update-check"})
     from app.services import outbound_proxy
-    opener = urllib.request.build_opener(outbound_proxy.handler("update_check"))
+    opener = urllib.request.build_opener(outbound_proxy.handler("update_check"), *host_network.handlers())
     with opener.open(request, timeout=timeout) as response:  # noqa: S310 - fixed https URL
         body = response.read(MAX_RESPONSE_BYTES + 1)
     if len(body) > MAX_RESPONSE_BYTES:

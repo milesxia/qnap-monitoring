@@ -211,9 +211,15 @@ a.tile:hover { transform: translateY(-3px); }
   .divider i { display: block; width: 56px; height: 5px; border-radius: 3px; background: var(--skin-border); transition: width .2s, background .2s; }
   .divider:focus-visible { outline: none; } .divider:focus-visible i, .dragging .divider i { width: 88px; background: var(--skin-accent); }
   .split.dragging { user-select: none; -webkit-user-select: none; }
+  .divider .view-chip { position: absolute; right: 0; top: 50%; min-height: 30px; margin-top: -15px; padding: 0 11px 0 8px; font-size: 13px; } .divider .view-chip::after { content: ""; position: absolute; inset: -4px -6px; } .divider .view-chip svg { width: 15px; height: 15px; }
+  /* One part at a time: both lie in the same place, the other one waits to the side. */
+  .split[data-view="single"] { grid-template-rows: auto minmax(0, 1fr); } .split[data-view="single"] > .phone-bar { grid-area: 1 / 1; } .split[data-view="single"] > .pane { grid-area: 2 / 1; order: 0; transition: transform .34s cubic-bezier(.2, .8, .2, 1), opacity .24s; }
+  .split[data-view="single"] > .pane[data-off] { visibility: hidden; opacity: 0; transform: translateX(32%); transition: transform .34s cubic-bezier(.2, .8, .2, 1), opacity .2s, visibility 0s .2s; } .split[data-view="single"] > .pane[data-off][data-side="left"] { transform: translateX(-32%); }
+  :root[data-motion="off"] .split[data-view="single"] > .pane { transition: none; }
+  :root[data-design="type"] .split[data-view="single"] > .pane { padding-bottom: 104px; }
 }
 @media (max-width: 760px) and (min-height: 560px) {
-  .split[data-swap="false"] > .pane-services, .split[data-swap="true"] > .pane-system { padding-bottom: 112px; -webkit-mask-image: linear-gradient(transparent, #000 8px); mask-image: linear-gradient(transparent, #000 8px); }
+  .split[data-swap="false"] > .pane-services, .split[data-swap="true"] > .pane-system, .split[data-view="single"] > .pane { padding-bottom: 112px; -webkit-mask-image: linear-gradient(transparent, #000 8px); mask-image: linear-gradient(transparent, #000 8px); }
 }
 
 /* Phones: system on top, services below, three tiles to a row. */
@@ -248,3 +254,6 @@ a.tile:hover { transform: translateY(-3px); }
 }
 /* Initials on designs that show icons as plain line drawings: as large as a drawing, and centred like one. */
 :root:is([data-design="dots"], [data-design="grid"], [data-design="keys"]) .card-icon:not(.picture) > .card-icon-text { width: auto; height: auto; font-size: 19px; line-height: 1; } :root:is([data-design="dots"], [data-design="grid"], [data-design="keys"])  .tile.site .card-icon > .card-icon-text { font-size: 15px; } :root:is([data-design="dots"], [data-design="grid"], [data-design="keys"]) .card-icon > .card-icon-text[data-len="3"] { font-size: 13px; } :root:is([data-design="dots"], [data-design="grid"], [data-design="keys"]) .card-icon > .card-icon-text[data-len="4"] { font-size: 11px; } :root:is([data-design="dots"], [data-design="grid"], [data-design="keys"]) .card-icon > .card-icon-text[data-len="2"] { font-size: 15px; } :root:is([data-design="dots"], [data-design="grid"], [data-design="keys"]) .tile.site .card-icon > .card-icon-text[data-len="2"] { font-size: 11px; }
+/* Phones held sideways are too low for a part that scrolls by itself: the page scrolls, the tabs stay. */
+@media (max-height: 559.98px) { .split[data-view="single"] > .pane[data-off] { display: none; } .split[data-view="single"] > .phone-bar { position: sticky; top: 0; z-index: 5; } }
+.is-display .phone-bar { display: none; }

@@ -89,7 +89,7 @@ onMounted(async () => {
   <div>
     <section class="panel setting-rows">
       <div class="setting-row place-row"><span><strong>电脑上的位置</strong><small>系统数据和容器各在哪一边。中间的线可以拖，调整两边的大小。</small></span><PlacePicker kind="wide" /></div>
-      <div class="setting-row place-row"><span><strong>手机上的位置</strong><small>手机和竖着的平板是上下两半，各自滑动。</small></span><PlacePicker kind="phone" /></div>
+      <div class="setting-row place-row"><span><strong>手机上的显示方式</strong><small>分屏是上下两半，各自滑动。单屏一次看一边，点标签或左右滑切换。首页上的“单屏”“分屏”按钮也能随时换。</small></span><PlacePicker kind="phone" /></div>
       <div class="setting-row"><span><strong>窗口和格子</strong><small>在首页拖动排序，调宽窄，隐藏不看的。电脑和手机分开保存。</small></span><RouterLink class="ghost" to="/?edit=1">去首页调整</RouterLink></div>
       <div class="setting-row"><span><strong>点格子时怎么打开</strong><small>{{ OPEN_MODES.find(([id]) => id === appearance.openMode)[2] }}。按住 Ctrl（Mac 上是 ⌘）点，总是在新标签页打开；右键可以选内网或外网地址。</small></span><div class="segmented" role="group" aria-label="点格子时怎么打开"><button v-for="[id, name] in OPEN_MODES" :key="id" type="button" :aria-pressed="appearance.openMode === id" @click="appearance.openMode = id">{{ name }}</button></div></div>
       <div v-if="carousel.ready" class="setting-row"><span><strong>全屏展示时轮播分组</strong><small>挂墙展示时，每隔一段时间换一个分组。从右上角的头像菜单进入全屏。</small></span><select :value="carousel.seconds" aria-label="轮播间隔" @change="setCarousel(Number($event.target.value))"><option v-for="seconds in CAROUSEL_CHOICES" :key="seconds" :value="seconds">{{ seconds ? `每 ${seconds} 秒` : '不轮播' }}</option></select></div>

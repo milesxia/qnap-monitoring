@@ -28,7 +28,7 @@ KEY = "k" * 32
 class Emby:
     """An Emby server that can be slow, or sit behind something that only knows some of its paths."""
 
-    def __init__(self, *, only: str | None = None, slow: tuple[str, ...] = (), page: bool = False, status: int | None = None, port: int = 0):
+    def __init__(self, *, only: str | None = None, slow: tuple[str, ...] = (), page: bool = False, status: int | None = None, port: int = 0, host: str = "127.0.0.1"):
         outer = self
         self.asked: list[str] = []
 
@@ -65,7 +65,7 @@ class Emby:
                 return
 
         self.gate = threading.Event()
-        self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.server = ThreadingHTTPServer((host, port), Handler)
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}"

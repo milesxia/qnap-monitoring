@@ -5,7 +5,8 @@ import { DEFAULTS, SPLIT_MAX, SPLIT_MIN, clampSplit } from '../design/designs.js
 import { appearance } from '../lib/appearance.js'
 import { loadError, unwatchMetrics, watchMetrics } from '../lib/metrics.js'
 import { useSession } from '../lib/session.js'
-import { homeEditing, screenKind, swapSides, swapped } from '../lib/systemLayout.js'
+import { editActions, homeEditing, phonePart, screenKind, showPart, swapSides, swapped } from '../lib/systemLayout.js'
+import PhoneBar from './PhoneBar.vue'
 import ServicesPane from './ServicesPane.vue'
 import SystemWindows from './system/SystemWindows.vue'
 import './home.css'
@@ -62,9 +63,31 @@ function onKey(event) {
   appearance[key.value] = clampSplit(appearance[key.value] + change)
 }
 
+// Phones can show one part at a time: tabs above it, or a swipe to the side.
+const single = computed(() => !wide.value && appearance.phoneView === 'single' && !user.value.display)
+let touch = null
+const scrollsSideways = (element) => { for (let node = element; node && node !== root.value; node = node.parentElement) if (node.scrollWidth > node.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(node).overflowX)) return true; return false }
+function onTouchStart(event) {
+  const { clientX, clientY } = event.touches[0]
+  // The outer edges belong to the browser's own back and forward gestures.
+  const edge = clientX < 24 || clientX > window.innerWidth - 24
+  touch = !single.value || homeEditing.value || event.touches.length > 1 || edge || scrollsSideways(event.target) ? null : { x: clientX, y: clientY, at: performance.now() }
+}
+function onTouchEnd(event) {
+  if (!touch) return
+  const { clientX, clientY } = event.changedTouches[0]
+  const across = clientX - touch.x
+  if (Math.abs(across) > 60 && Math.abs(across) > 2 * Math.abs(clientY - touch.y) && performance.now() - touch.at < 700) {
+    const order = appearance.phoneSwap ? ['services', 'system'] : ['system', 'services']
+    showPart(order[across < 0 ? 1 : 0])
+  }
+  touch = null
+}
+const off = (part) => (single.value && phonePart.value !== part) || undefined
+
 // On a phone a tap on the figures opens the monitor page.
 function openMonitor(event) {
-  if (!homeEditing.value && !user.value.display && window.matchMedia('(max-width: 760px)').matches && !event.target.closest('a, button')) router.push('/monitor')
+  if (!single.value && !homeEditing.value && !user.value.display && window.matchMedia('(max-width: 760px)').matches && !event.target.closest('a, button')) router.push('/monitor')
 }
 
 onMounted(() => {
@@ -78,13 +101,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="split" :class="{ dragging, arranging: homeEditing }" :data-direction="appearance.homeDirection" :data-swap="swapped" :style="{ '--share': `${share}%` }">
-    <div class="pane pane-system" @click="openMonitor">
+  <div ref="root" class="split" :class="{ dragging, arranging: homeEditing }" :data-direction="appearance.homeDirection" :data-swap="swapped" :data-view="single ? 'single' : 'split'" :style="{ '--share': `${share}%` }" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd" @touchcancel.passive="touch = null">
+    <PhoneBar v-if="single" />
+    <div id="part-system" class="pane pane-system" :data-off="off('system')" :inert="off('system')" :data-side="appearance.phoneSwap ? 'right' : 'left'" @click="openMonitor">
       <p v-if="loadError" class="error-box">读取系统数据失败：{{ loadError }}</p>
       <SystemWindows><component :is="panel" /></SystemWindows>
+      <p v-if="single && !homeEditing" class="arrange-more"><button type="button" class="ghost" @click="editActions.start()">调整窗口</button></p>
     </div>
-    <div v-if="!user.display" class="divider" role="separator" tabindex="0" :aria-orientation="horizontal ? 'vertical' : 'horizontal'" aria-label="拖动调整两边的比例" :aria-valuenow="Math.round(share)" :aria-valuemin="SPLIT_MIN" :aria-valuemax="SPLIT_MAX" title="拖动调整两边的比例，双击恢复默认"
-      @pointerdown="start" @pointermove="move" @pointerup="stop" @pointercancel="stop" @dblclick="appearance[key] = DEFAULTS[key]" @keydown="onKey"><i class="m-frame"><b></b></i><button type="button" class="swap" :aria-label="horizontal ? '对调左右' : '对调上下'" :title="horizontal ? '对调左右' : '对调上下'" @pointerdown.stop @dblclick.stop @keydown.stop @click="swapSides"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h15l-4-4M20 15H5l4 4" /></svg></button></div>
-    <div class="pane pane-services"><ServicesPane :user="user" /></div>
+    <div v-if="!user.display && !single" class="divider" role="separator" tabindex="0" :aria-orientation="horizontal ? 'vertical' : 'horizontal'" aria-label="拖动调整两边的比例" :aria-valuenow="Math.round(share)" :aria-valuemin="SPLIT_MIN" :aria-valuemax="SPLIT_MAX" title="拖动调整两边的比例，双击恢复默认"
+      @pointerdown="start" @pointermove="move" @pointerup="stop" @pointercancel="stop" @dblclick="appearance[key] = DEFAULTS[key]" @keydown="onKey"><i class="m-frame"><b></b></i><button v-if="!wide && !homeEditing" type="button" class="view-chip" title="一次只显示一部分" @pointerdown.stop @dblclick.stop @keydown.stop @click="appearance.phoneView = 'single'"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3" /></svg><span>单屏</span></button><button type="button" class="swap" :aria-label="horizontal ? '对调左右' : '对调上下'" :title="horizontal ? '对调左右' : '对调上下'" @pointerdown.stop @dblclick.stop @keydown.stop @click="swapSides"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h15l-4-4M20 15H5l4 4" /></svg></button></div>
+    <div id="part-services" class="pane pane-services" :data-off="off('services')" :inert="off('services')" :data-side="appearance.phoneSwap ? 'left' : 'right'"><ServicesPane :user="user" /></div>
   </div>
 </template>

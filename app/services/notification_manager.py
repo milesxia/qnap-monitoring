@@ -17,6 +17,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from app.services import host_network
 from app.services.loop_guard import LoopGuard
 from app.storage.notification_store import NotificationStore
 
@@ -407,7 +408,7 @@ def _post_json(kind: str, url: str, body: dict[str, Any]) -> None:
     if kind == "telegram":
         from app.services import outbound_proxy
         handlers.insert(0, outbound_proxy.handler("telegram"))
-    opener = urllib.request.build_opener(*handlers)
+    opener = urllib.request.build_opener(*handlers, *host_network.handlers())
     request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
     try:
         with opener.open(request, timeout=8) as response:

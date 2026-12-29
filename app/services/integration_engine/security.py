@@ -12,6 +12,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from app.services import host_network
+
 
 class IntegrationSecurityError(ValueError):
     pass
@@ -116,24 +118,16 @@ def guarded_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_a
     deadline = time.monotonic() + float(timeout) if isinstance(timeout, (int, float)) else None
     last_error = None
     for family, kind, proto, canonname, sockaddr in resolved:
-        connection = None
         try:
-            connection = socket.socket(family, kind, proto)
+            remaining = None
             if deadline is not None:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("connection deadline exceeded")
-                connection.settimeout(remaining)
-            elif timeout is None:
-                connection.settimeout(None)
-            if source_address:
-                connection.bind(source_address)
-            connection.connect(sockaddr)
-            return connection
+            # Containers of this NAS often answer only to the NAS itself, not to the panel's own network.
+            return host_network.connect(family, kind, proto, sockaddr, remaining, source_address)
         except OSError as exc:
             last_error = exc
-            if connection is not None:
-                connection.close()
     if last_error is not None:
         raise last_error
     raise OSError("no usable addresses")

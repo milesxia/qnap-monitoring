@@ -10,7 +10,7 @@ async function copy() {
   // The address stays private; the port and the code are what tell the reason.
   const { report } = props
   const steps = report.steps.map((step) => `${step.label}: ${MARK[step.state]}${step.key === 'port' ? ` ${step.detail}` : ''}${step.ms === null ? '' : ` ${step.ms} ms`}`)
-  const text = [report.ok ? 'OK' : report.error_code, report.message, report.request, ...steps, report.partial?.length ? `partial: ${report.partial.join(', ')}` : ''].filter(Boolean).join('\n').replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '***')
+  const text = [report.ok ? 'OK' : report.error_code, report.message, report.request, ...steps, report.route ? `route: ${report.route}` : '', report.better ? `better: ${report.better.accepted ? 'yes' : 'key refused'}` : '', report.partial?.length ? `partial: ${report.partial.join(', ')}` : ''].filter(Boolean).join('\n').replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '***')
   try {
     await navigator.clipboard.writeText(text)
     notify('已复制测试结果')

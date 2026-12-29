@@ -6,6 +6,7 @@ import stat
 import time
 from pathlib import Path
 
+from app.services import host_network
 from app.services.snmp_probe import probe
 
 # Host paths the one-click compose file mounts read-only for the V10 collectors.
@@ -52,6 +53,7 @@ def collect() -> dict:
         "snmp": {"host": nas_ip, **snmp},
         "mounts": [{"key": key, "path": path, "ok": _mounted(path)} for key, path in HOST_MOUNTS],
         "privileged": _privileged(),
+        "host_network": host_network.state(),
         "docker_socket": _docker_socket(),
         "checked_at": int(time.time()),
     }

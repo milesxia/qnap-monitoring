@@ -22,7 +22,7 @@ export const SPLIT_MAX = 70
 // The parts of the system side: the main figures of the design, then a window for each kind of reading.
 export const WINDOW_IDS = ['main', 'temps', 'fans', 'cards', 'storage', 'network', 'processes', 'device']
 export const FIGURES = ['time', 'cpu', 'memory', 'heat', 'storage', 'network']
-export const DEFAULTS = { design: 'glass', scheme: 'auto', motion: 'full', tileSize: 'm', homeSplit: 34, phoneSplit: 40, homeDirection: 'row', homeSwap: false, phoneSwap: false, openMode: 'tab', systemLayout: { wide: { order: [...WINDOW_IDS], sizes: {}, hidden: [] }, phone: null } }
+export const DEFAULTS = { design: 'glass', scheme: 'auto', motion: 'full', tileSize: 'm', homeSplit: 34, phoneSplit: 40, homeDirection: 'row', homeSwap: false, phoneSwap: false, phoneView: 'split', openMode: 'tab', systemLayout: { wide: { order: [...WINDOW_IDS], sizes: {}, hidden: [] }, phone: null } }
 
 const has = (list, value) => list.some((item) => (Array.isArray(item) ? item[0] : item.id) === value)
 
@@ -61,6 +61,7 @@ export function normalizeAppearance(raw) {
     homeDirection: source.homeDirection === 'column' ? 'column' : 'row',
     homeSwap: source.homeSwap === true,
     phoneSwap: (source.phoneSwap ?? source.homeSwap) === true,
+    phoneView: source.phoneView === 'single' ? 'single' : 'split',
     openMode: has(OPEN_MODES, source.openMode) ? source.openMode : DEFAULTS.openMode,
     systemLayout: normalizeSystemLayout(source.systemLayout, source.homeWindows),
   }
