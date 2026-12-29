@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { FAN, scallop, turnSeconds } from '../../design/shapes.js'
 import { useFigures } from '../figures.js'
 
-const { s, f, series, state, now } = useFigures()
+const { s, f, series, state, now, show, loose } = useFigures()
 const flower = scallop(200, 200, 176, 14, 12)
 const cookie = scallop(200, 200, 170, 18, 9)
 const wavy = `M0 10${Array.from({ length: 16 }, (_, index) => ` q15 ${index % 2 ? 14 : -14} 30 0`).join('')}`
@@ -22,12 +22,12 @@ const bars = computed(() => {
 </script>
 
 <template>
-  <section class="sys sys-blocks" aria-label="系统运行数据">
-    <header><svg class="bk-turn m-frame" viewBox="0 0 400 400" aria-hidden="true"><path :d="cookie" /></svg><h1><span>{{ hello }}</span><small>{{ state || s.device }}</small></h1></header>
-    <div class="bk cpu"><svg class="bk-flower" viewBox="0 0 400 400" aria-hidden="true" :style="{ animationDuration: `${Math.max(3, 24 - (s.cpu || 0) * 0.22)}s` }"><path :d="flower" /></svg><p><strong class="num">{{ f.cpu }}%</strong><span>CPU</span><small v-if="s.cpuAverage !== null" class="num" title="最近 1 分钟的平均值">1 分钟 {{ Math.round(s.cpuAverage) }}%</small></p></div>
-    <div class="bk mem"><span>内存</span><strong class="num">{{ f.memory }}%</strong><div class="bk-wave" aria-hidden="true"><i :style="{ width: `${s.memory || 0}%` }"><svg viewBox="0 0 480 20" preserveAspectRatio="none"><path :d="wavy" /></svg></i><b></b></div></div>
-    <div class="bk net"><p class="num"><strong>↓ {{ f.down[0] }}<small>{{ f.down[1] }}</small></strong><strong>↑ {{ f.up[0] }}<small>{{ f.up[1] }}</small></strong></p><div class="bk-bars" aria-hidden="true"><i v-for="(bar, index) in bars" :key="index" :class="{ up: bar.up, still: !bar.busy }" :style="{ height: bar.height, animationDelay: bar.delay, animationDuration: bar.time }"></i></div></div>
-    <div class="bk heat"><div><span>{{ f.heat }}</span><strong class="num">{{ f.temp }}°C</strong></div><p class="num"><span v-for="part in f.heatLine" :key="part.label"><span>{{ part.label }}</span> {{ part.value }}°</span></p><svg v-if="f.hasFan" class="sys-fan" viewBox="0 0 24 24" aria-hidden="true" :style="{ animationDuration: `${turnSeconds(s.fan)}s` }"><path :d="FAN" /></svg></div>
+  <section class="sys sys-blocks" :class="{ loose, odd: show('cpu') !== show('memory') }" aria-label="系统运行数据">
+    <header v-if="show('time')"><svg class="bk-turn m-frame" viewBox="0 0 400 400" aria-hidden="true"><path :d="cookie" /></svg><h1><span>{{ hello }}</span><small>{{ state || s.device }}</small></h1></header>
+    <div v-if="show('cpu')" class="bk cpu"><svg class="bk-flower" viewBox="0 0 400 400" aria-hidden="true" :style="{ animationDuration: `${Math.max(3, 24 - (s.cpu || 0) * 0.22)}s` }"><path :d="flower" /></svg><p><strong class="num">{{ f.cpu }}%</strong><span>CPU</span><small v-if="s.cpuAverage !== null" class="num" title="最近 1 分钟的平均值">1 分钟 {{ Math.round(s.cpuAverage) }}%</small></p></div>
+    <div v-if="show('memory')" class="bk mem"><span>内存</span><strong class="num">{{ f.memory }}%</strong><div class="bk-wave" aria-hidden="true"><i :style="{ width: `${s.memory || 0}%` }"><svg viewBox="0 0 480 20" preserveAspectRatio="none"><path :d="wavy" /></svg></i><b></b></div></div>
+    <div v-if="show('network')" class="bk net"><p class="num"><strong>↓ {{ f.down[0] }}<small>{{ f.down[1] }}</small></strong><strong>↑ {{ f.up[0] }}<small>{{ f.up[1] }}</small></strong></p><div class="bk-bars" aria-hidden="true"><i v-for="(bar, index) in bars" :key="index" :class="{ up: bar.up, still: !bar.busy }" :style="{ height: bar.height, animationDelay: bar.delay, animationDuration: bar.time }"></i></div></div>
+    <div v-if="show('heat')" class="bk heat"><div><span>{{ f.heat }}</span><strong class="num">{{ f.temp }}°C</strong></div><p class="num"><span v-for="part in f.heatLine" :key="part.label"><span>{{ part.label }}</span> {{ part.value }}°</span></p><svg v-if="f.hasFan" class="sys-fan" viewBox="0 0 24 24" aria-hidden="true" :style="{ animationDuration: `${turnSeconds(s.fan)}s` }"><path :d="FAN" /></svg></div>
   </section>
 </template>
 
@@ -39,7 +39,7 @@ const bars = computed(() => {
 .sys-blocks h1 small { margin-top: 4px; font-size: .62em; font-weight: 600; }
 .bk-turn { position: absolute; right: -46px; top: -30px; width: 210px; height: 210px; fill: color-mix(in srgb, var(--on-accent) 14%, var(--skin-accent)); animation: turn 44s linear infinite; }
 @container (max-width: 330px) { .sys-blocks { grid-template-columns: minmax(0, 1fr); } .sys-blocks > .bk, .sys-blocks > header { grid-column: auto; } }
-.bk { min-width: 0; font-size: 16px; font-weight: 500; }
+.sys-blocks.odd > :is(.cpu, .mem) { grid-column: 1 / -1; min-height: 176px; } .bk { min-width: 0; font-size: 16px; font-weight: 500; }
 .bk strong { font-weight: 700; line-height: 1; }
 .bk.cpu { position: relative; min-height: 196px; display: grid; place-items: center; border-radius: 40px; background: var(--t1); }
 .bk-flower { position: absolute; inset: 0; margin: auto; width: min(176px, 92%); height: min(176px, 92%); fill: var(--d1); animation: turn 18s linear infinite; }

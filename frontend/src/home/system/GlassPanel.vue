@@ -4,7 +4,7 @@ import { FAN, turnSeconds } from '../../design/shapes.js'
 import ContainerCount from '../ContainerCount.vue'
 import { useFigures } from '../figures.js'
 
-const { s, f, series, time, date, state, tick } = useFigures()
+const { s, f, series, time, date, state, tick, show, loose } = useFigures()
 // Two waves that repeat every 240 units, so sliding by half loops without a seam.
 const wave = (seed, depth) => {
   let path = ''
@@ -17,14 +17,14 @@ const wave = (seed, depth) => {
 </script>
 
 <template>
-  <section class="sys sys-glass" aria-label="系统运行数据">
-    <header v-if="time || date || state"><h1 v-if="time" class="num" translate="no">{{ time }}</h1><p><span v-if="date">{{ date }}</span><ContainerCount v-if="state" :text="state" /></p></header>
-    <div class="gl-card gl-chart"><div class="gl-row"><span>CPU<small v-if="f.average" class="gl-note num">{{ f.average }}</small></span><strong class="num">{{ f.cpu }}<small>%</small></strong></div><FlowChart :values="series.cpu" :max="100" :floor="20" :height="86" :width="2.5" fill="var(--area)" :tick="tick" /></div>
-    <div class="gl-pair">
-      <div class="gl-card gl-water"><div class="gl-level" aria-hidden="true" :style="{ height: `${s.memory ?? 0}%` }"><svg class="slow" viewBox="0 0 480 60" preserveAspectRatio="none"><path :d="wave(0, 9)" /></svg><svg viewBox="0 0 480 60" preserveAspectRatio="none"><path :d="wave(3, 7)" /></svg></div><span>内存</span><strong class="num">{{ f.memory }}<small>%</small></strong><span class="gl-note num">{{ f.memoryText }}</span></div>
-      <div class="gl-card gl-heat"><div><span>{{ f.heat }}</span><strong class="num">{{ f.temp }}<small>°C</small></strong><span class="gl-note num"><span v-for="part in f.heatLine" :key="part.label"><span>{{ part.label }}</span> {{ part.value }}°</span></span></div><svg v-if="f.hasFan" class="sys-fan" viewBox="0 0 24 24" aria-hidden="true" :style="{ animationDuration: `${turnSeconds(s.fan)}s` }"><path :d="FAN" /></svg></div>
+  <section class="sys sys-glass" :class="{ loose }" aria-label="系统运行数据">
+    <header v-if="show('time') && (time || date || state)"><h1 v-if="time" class="num" translate="no">{{ time }}</h1><p><span v-if="date">{{ date }}</span><ContainerCount v-if="state" :text="state" /></p></header>
+    <div v-if="show('cpu')" class="gl-card gl-chart"><div class="gl-row"><span>CPU<small v-if="f.average" class="gl-note num">{{ f.average }}</small></span><strong class="num">{{ f.cpu }}<small>%</small></strong></div><FlowChart :values="series.cpu" :max="100" :floor="20" :height="86" :width="2.5" fill="var(--area)" :tick="tick" /></div>
+    <div v-if="show('memory') || show('heat')" class="gl-pair" :class="{ single: !show('memory') || !show('heat') }">
+      <div v-if="show('memory')" class="gl-card gl-water"><div class="gl-level" aria-hidden="true" :style="{ height: `${s.memory ?? 0}%` }"><svg class="slow" viewBox="0 0 480 60" preserveAspectRatio="none"><path :d="wave(0, 9)" /></svg><svg viewBox="0 0 480 60" preserveAspectRatio="none"><path :d="wave(3, 7)" /></svg></div><span>内存</span><strong class="num">{{ f.memory }}<small>%</small></strong><span class="gl-note num">{{ f.memoryText }}</span></div>
+      <div v-if="show('heat')" class="gl-card gl-heat"><div><span>{{ f.heat }}</span><strong class="num">{{ f.temp }}<small>°C</small></strong><span class="gl-note num"><span v-for="part in f.heatLine" :key="part.label"><span>{{ part.label }}</span> {{ part.value }}°</span></span></div><svg v-if="f.hasFan" class="sys-fan" viewBox="0 0 24 24" aria-hidden="true" :style="{ animationDuration: `${turnSeconds(s.fan)}s` }"><path :d="FAN" /></svg></div>
     </div>
-    <div class="gl-card gl-chart"><div class="gl-row"><span>网络</span><span class="gl-net num"><b class="down">↓ {{ f.down[0] }}<small>{{ f.down[1] }}</small></b><b class="up">↑ {{ f.up[0] }}<small>{{ f.up[1] }}</small></b></span></div>
+    <div v-if="show('network')" class="gl-card gl-chart"><div class="gl-row"><span>网络</span><span class="gl-net num"><b class="down">↓ {{ f.down[0] }}<small>{{ f.down[1] }}</small></b><b class="up">↑ {{ f.up[0] }}<small>{{ f.up[1] }}</small></b></span></div>
       <div class="gl-lines"><FlowChart :values="series.rx" :floor="200000" :height="62" :width="2.5" fill="var(--area)" :tick="tick" /><FlowChart :values="series.tx" :floor="200000" :height="62" :width="2.5" stroke="var(--line-2)" :tick="tick" /></div></div>
   </section>
 </template>
@@ -48,7 +48,7 @@ const wave = (seed, depth) => {
 .gl-lines { position: relative; margin-top: 8px; }
 .gl-lines > :last-child { position: absolute; inset: 0; }
 .gl-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-@container (max-width: 300px) { .gl-pair { grid-template-columns: minmax(0, 1fr); } }
+.gl-pair.single { grid-template-columns: minmax(0, 1fr); } @container (max-width: 300px) { .gl-pair { grid-template-columns: minmax(0, 1fr); } }
 .gl-water, .gl-heat { container-type: inline-size; } .gl-water strong, .gl-heat strong { white-space: nowrap; }
 .gl-water strong.num, .gl-heat strong.num { font-size: min(32px, 29cqi); } @container (max-width: 118px) { .gl-water strong small { margin-left: 2px; font-size: 12px; } }
 .gl-water, .gl-heat { min-height: 140px; padding: 18px 20px; overflow: hidden; }

@@ -4,7 +4,7 @@ import ContainerCount from '../ContainerCount.vue'
 import { useFigures } from '../figures.js'
 import { DIGITS, ringDots } from './dots.js'
 
-const { s, f, series, time, date, state } = useFigures()
+const { s, f, series, time, date, state, show, loose } = useFigures()
 const clock = computed(() => {
   const dots = []
   let left = 5
@@ -37,17 +37,17 @@ const rings = computed(() => [
   { key: 'memory', label: '内存 %', value: f.value.memory, dots: ringDots(s.value.memory) },
   { key: 'temp', label: `${f.value.heat} °C`, value: f.value.temp, dots: ringDots(s.value.temp) },
   { key: 'storage', label: '存储 %', value: f.value.storage, dots: ringDots(s.value.storage) },
-])
+].filter((ring) => show(ring.key === 'temp' ? 'heat' : ring.key)))
 // Faster traffic, faster dots; none, no movement.
 const pace = (value) => (value > 1000 ? `${Math.max(0.5, 4 - Math.log10(value / 1000)).toFixed(2)}s` : '0s')
 </script>
 
 <template>
-  <section class="sys sys-dots" aria-label="系统运行数据">
-    <header class="dt"><h1 v-if="clock.dots.length"><svg role="img" :aria-label="time" :viewBox="`0 0 ${clock.width} 70`"><circle v-for="(dot, index) in clock.dots" :key="index" :cx="dot.x" :cy="dot.y" r="4" :class="{ on: dot.on, blink: dot.blink }" /></svg></h1><p><span v-if="date">{{ date }}</span><ContainerCount v-if="state" :text="state" /></p></header>
-    <div class="dt"><p class="dt-row"><span>CPU<small v-if="f.average" class="num">{{ f.average }}</small></span><strong class="num">{{ f.cpu }}<small>%</small></strong></p><svg class="dt-cols" viewBox="0 0 320 70" aria-hidden="true"><path class="off" :d="columns.off" /><path class="on" :d="columns.on" /></svg></div>
-    <div class="dt-rings"><div v-for="ring in rings" :key="ring.key" class="dt"><div><svg viewBox="0 0 116 116" aria-hidden="true"><circle v-for="(dot, index) in ring.dots" :key="index" :cx="dot.x" :cy="dot.y" r="3.4" :class="{ on: dot.on }" /></svg><strong class="num">{{ ring.value }}</strong></div><span>{{ ring.label }}</span></div></div>
-    <div class="dt"><p class="dt-row"><span>网络</span><span class="dt-net num"><b>↓ {{ f.down[0] }} <small>{{ f.down[1] }}</small></b><b class="up">↑ {{ f.up[0] }} <small>{{ f.up[1] }}</small></b></span></p><svg class="dt-lines" viewBox="0 0 400 54" aria-hidden="true"><path d="M0 26C50 -6 80 50 130 24S210 -4 260 22S340 46 400 12" :style="{ animationDuration: pace(s.rx) }" /><path class="up" d="M0 46C60 36 110 52 170 44S290 36 400 46" :style="{ animationDuration: pace(s.tx) }" /></svg></div>
+  <section class="sys sys-dots" :class="{ loose }" aria-label="系统运行数据">
+    <header v-if="show('time')" class="dt"><h1 v-if="clock.dots.length"><svg role="img" :aria-label="time" :viewBox="`0 0 ${clock.width} 70`"><circle v-for="(dot, index) in clock.dots" :key="index" :cx="dot.x" :cy="dot.y" r="4" :class="{ on: dot.on, blink: dot.blink }" /></svg></h1><p><span v-if="date">{{ date }}</span><ContainerCount v-if="state" :text="state" /></p></header>
+    <div v-if="show('cpu')" class="dt"><p class="dt-row"><span>CPU<small v-if="f.average" class="num">{{ f.average }}</small></span><strong class="num">{{ f.cpu }}<small>%</small></strong></p><svg class="dt-cols" viewBox="0 0 320 70" aria-hidden="true"><path class="off" :d="columns.off" /><path class="on" :d="columns.on" /></svg></div>
+    <div v-if="rings.length" class="dt-rings" :style="{ '--rings': rings.length }"><div v-for="ring in rings" :key="ring.key" class="dt"><div><svg viewBox="0 0 116 116" aria-hidden="true"><circle v-for="(dot, index) in ring.dots" :key="index" :cx="dot.x" :cy="dot.y" r="3.4" :class="{ on: dot.on }" /></svg><strong class="num">{{ ring.value }}</strong></div><span>{{ ring.label }}</span></div></div>
+    <div v-if="show('network')" class="dt"><p class="dt-row"><span>网络</span><span class="dt-net num"><b>↓ {{ f.down[0] }} <small>{{ f.down[1] }}</small></b><b class="up">↑ {{ f.up[0] }} <small>{{ f.up[1] }}</small></b></span></p><svg class="dt-lines" viewBox="0 0 400 54" aria-hidden="true"><path d="M0 26C50 -6 80 50 130 24S210 -4 260 22S340 46 400 12" :style="{ animationDuration: pace(s.rx) }" /><path class="up" d="M0 46C60 36 110 52 170 44S290 36 400 46" :style="{ animationDuration: pace(s.tx) }" /></svg></div>
   </section>
 </template>
 
@@ -58,7 +58,7 @@ const pace = (value) => (value > 1000 ? `${Math.max(0.5, 4 - Math.log10(value / 
 .sys-dots header h1 { line-height: 0; margin-bottom: 16px; } .sys-dots header svg { width: 100%; max-height: 110px; } .sys-dots header p { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--skin-muted); }
 .dt-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--skin-muted); } .dt-row strong { color: var(--skin-text); font-size: 32px; line-height: 1; font-weight: 500; } .dt-row span small { margin-left: 12px; } .dt-row small { margin-left: 4px; font-size: 14px; font-weight: 400; }
 .dt-cols { width: 100%; margin-top: 14px; } .dt-cols path { fill: none; stroke-width: 6.4; stroke-linecap: round; } .dt-cols .on { stroke: var(--skin-text); } .dt-cols .off { stroke: var(--dot-off); }
-.dt-rings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .dt-rings .dt { display: grid; justify-items: center; gap: 8px; padding: 16px 8px 14px; font-size: 14px; color: var(--skin-muted); } .dt-rings .dt > div { position: relative; width: min(108px, 100%); } .dt-rings strong { position: absolute; inset: 0; display: grid; place-items: center; color: var(--skin-text); font-size: 23px; font-weight: 500; } .dt-rings circle { fill: var(--ring-off); }
+.dt-rings { display: grid; grid-template-columns: repeat(var(--rings, 3), minmax(0, 1fr)); gap: 12px; } .dt-rings .dt { display: grid; justify-items: center; gap: 8px; padding: 16px 8px 14px; font-size: 14px; color: var(--skin-muted); } .dt-rings .dt > div { position: relative; width: min(108px, 100%); } .dt-rings strong { position: absolute; inset: 0; display: grid; place-items: center; color: var(--skin-text); font-size: 23px; font-weight: 500; } .dt-rings circle { fill: var(--ring-off); }
 .dt-row:has(.dt-net) { flex-wrap: wrap; gap: 2px 12px; }
 .dt-net { display: flex; gap: 18px; } .dt-net b { color: var(--skin-text); font-size: 18px; font-weight: 500; white-space: nowrap; } .dt-net .up { color: var(--line-2); }
 .dt-lines { width: 100%; margin-top: 10px; overflow: visible; } .dt-lines path { fill: none; stroke: var(--skin-text); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 0 10; animation: dt-run 2s linear infinite; } .dt-lines .up { stroke: var(--line-2); } @keyframes dt-run { from { stroke-dashoffset: 40; } }

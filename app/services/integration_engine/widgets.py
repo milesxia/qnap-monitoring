@@ -82,7 +82,11 @@ class Pictures:
         credentials = instance.get("credentials") if isinstance(instance.get("credentials"), dict) else {}
         headers = {"Accept": "image/avif,image/webp,image/jpeg,image/png"}
         if reference.startswith("item:"):
-            url = join_url(str(instance.get("base_url") or "").rstrip("/"),
+            from app.services.integration_engine.adapters import ADAPTERS
+            from app.services.integration_engine.catalog import get_provider
+            base = str(instance.get("base_url") or "").rstrip("/")
+            prefix = getattr(ADAPTERS.get(get_provider(str(instance.get("provider_id") or "emby")).adapter), "_prefix", {}).get(base, "")
+            url = join_url(base + prefix,
                            f"/Items/{urllib.parse.quote(reference[5:], safe='')}/Images/Primary") + "?maxHeight=330&quality=85"
             headers["X-Emby-Token"] = str(credentials.get("api_key") or credentials.get("token") or "")
             verify = bool(settings.get("verify_tls", True))

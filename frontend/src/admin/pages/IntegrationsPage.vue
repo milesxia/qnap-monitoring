@@ -22,7 +22,11 @@ const CREDENTIALS = {
 }
 const ERRORS = {
   authentication_failed: '认证失败，请检查 API Key、令牌或用户名密码。', qnap_authentication_failed: 'QNAP 登录失败，请检查账号密码。',
-  upstream_unreachable: '无法连接到服务，请检查地址和端口，以及面板能否访问它。', upstream_timeout: '连接超时，服务没有及时响应。',
+  upstream_unreachable: '无法连接到服务，请检查地址和端口，以及面板能否访问它。', upstream_timeout: '等了很久没有回应。请检查 IP，以及 QTS 的 QuFirewall 有没有拦住容器。',
+  connection_refused: '这个端口上没有服务在回应，请检查端口，以及服务是否在运行。', connection_reset: '服务一收到请求就断开了连接，请检查该用 http 还是 https。',
+  no_route: '面板到不了这个地址所在的网络，请填局域网 IP。', dns_failed: '找不到这个域名对应的地址，请改填局域网 IP。', not_http: '这个端口有回应，但不是网页服务。',
+  web_page_answer: '这个地址返回的是网页，不是数据接口，端口或路径可能不对。', upstream_not_found: '这个地址上没有找到服务的接口，请检查端口。',
+  unexpected_answer: '服务的回答和预期不一样，可能是它的版本太旧或太新。', tls_untrusted: '服务的证书不受信任。', tls_failed: '加密连接失败，请检查该用 http 还是 https。',
   upstream_http_error: '服务返回了 HTTP 错误，请确认地址指向的是这个服务。', upstream_redirect_rejected: '服务返回了跳转，为安全起见没有跟随。请直接填写最终地址，注意 http 与 https。',
   upstream_request_failed: '请求失败。', upstream_response_too_large: '服务返回的数据过大。', invalid_upstream_json: '服务返回的数据无法识别，请确认地址和服务类型。',
   invalid_upstream_xml: '服务返回的数据无法识别。', base_url_required: '请填写服务地址。', credentials_required: '请填写认证信息。',
@@ -92,6 +96,8 @@ function explain(code, fallback = '') {
   if (!code) return fallback
   return ERRORS[code] || fallback || code
 }
+// The code goes along: it says exactly what happened to whoever is asked for help.
+const coded = (failure) => `${explain(failure.code, failure.message)}${failure.detail?.error_code ? `（错误码 ${failure.detail.error_code}）` : ''}`
 
 function formatValue(field, value) {
   if (value === null || value === undefined || value === '') return '—'
@@ -200,7 +206,7 @@ function testInstance(item) {
       if (result.ok) notify(`${item.name} 连接正常${result.latency_ms ? `，响应 ${result.latency_ms} 毫秒` : ''}`, 'ok')
       else notify(`${item.name} 连接失败：${explain(result.error_code, result.state)}`, 'error')
     } catch (failure) {
-      notify(`${item.name} 连接失败：${explain(failure.code, failure.message)}`, 'error')
+      notify(`${item.name} 连接失败：${coded(failure)}`, 'error')
     }
     await load()
     if (current.value?.instance_id === item.instance_id) openInstance(current.value)
@@ -212,7 +218,7 @@ function refreshInstance(item) {
     try {
       await apiPost(`/api/integrations/instances/${item.instance_id}/refresh`)
     } catch (failure) {
-      notify(`刷新失败：${explain(failure.code, failure.message)}`, 'error')
+      notify(`刷新失败：${coded(failure)}`, 'error')
     }
     await load()
     if (current.value?.instance_id === item.instance_id) openInstance(current.value)
@@ -281,7 +287,7 @@ async function submitForm() {
     else notify(`已保存 ${body.name}，建议测试一次连接`, 'ok')
     if (tab.value === 'discover') loadDiscovery()
   } catch (failure) {
-    form.error = explain(failure.code, failure.message)
+    form.error = coded(failure)
   } finally {
     form.busy = false
   }

@@ -19,13 +19,31 @@ export const OPEN_MODES = [
 ]
 export const SPLIT_MIN = 22
 export const SPLIT_MAX = 70
-export const DEFAULTS = { design: 'glass', scheme: 'auto', motion: 'full', tileSize: 'm', homeSplit: 34, phoneSplit: 40, homeDirection: 'row', homeSwap: false, openMode: 'tab', homeWindows: ['temps', 'fans', 'cards', 'storage', 'network', 'processes', 'device'] }
+// The parts of the system side: the main figures of the design, then a window for each kind of reading.
+export const WINDOW_IDS = ['main', 'temps', 'fans', 'cards', 'storage', 'network', 'processes', 'device']
+export const FIGURES = ['time', 'cpu', 'memory', 'heat', 'storage', 'network']
+export const DEFAULTS = { design: 'glass', scheme: 'auto', motion: 'full', tileSize: 'm', homeSplit: 34, phoneSplit: 40, homeDirection: 'row', homeSwap: false, phoneSwap: false, openMode: 'tab', systemLayout: { wide: { order: [...WINDOW_IDS], sizes: {}, hidden: [] }, phone: null } }
 
 const has = (list, value) => list.some((item) => (Array.isArray(item) ? item[0] : item.id) === value)
 
 export function clampSplit(value, fallback = DEFAULTS.homeSplit) {
   const number = Math.round(Number(value))
   return Number.isFinite(number) ? Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, number)) : fallback
+}
+
+function arrangement(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.order)) return null
+  const sizes = raw.sizes && typeof raw.sizes === 'object' ? raw.sizes : {}
+  return {
+    order: [...new Set(raw.order)].filter((id) => WINDOW_IDS.includes(id)),
+    sizes: Object.fromEntries(WINDOW_IDS.filter((id) => ['narrow', 'wide'].includes(sizes[id])).map((id) => [id, sizes[id]])),
+    hidden: FIGURES.filter((id) => Array.isArray(raw.hidden) && raw.hidden.includes(id)),
+  }
+}
+export function normalizeSystemLayout(raw, windows) {
+  // 11.0.0-alpha.9 kept only the order of the windows; the main figures always came first.
+  const before = Array.isArray(windows) ? arrangement({ order: ['main', ...windows] }) : null
+  return { wide: arrangement(raw?.wide) || before || arrangement({ order: WINDOW_IDS }), phone: arrangement(raw?.phone) }
 }
 
 // `homeSplit` is the system side's share next to or above the services on a wide
@@ -42,7 +60,8 @@ export function normalizeAppearance(raw) {
     phoneSplit: clampSplit(source.phoneSplit ?? DEFAULTS.phoneSplit, DEFAULTS.phoneSplit),
     homeDirection: source.homeDirection === 'column' ? 'column' : 'row',
     homeSwap: source.homeSwap === true,
+    phoneSwap: (source.phoneSwap ?? source.homeSwap) === true,
     openMode: has(OPEN_MODES, source.openMode) ? source.openMode : DEFAULTS.openMode,
-    homeWindows: Array.isArray(source.homeWindows) ? [...new Set(source.homeWindows)].filter((id) => DEFAULTS.homeWindows.includes(id)) : [...DEFAULTS.homeWindows],
+    systemLayout: normalizeSystemLayout(source.systemLayout, source.homeWindows),
   }
 }

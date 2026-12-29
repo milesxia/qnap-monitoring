@@ -11,6 +11,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from app.services.app_catalog import provider_of
 from app.services.integration_engine.adapters import ADAPTERS, IntegrationError, QnapLocalAdapter
+from app.services.integration_engine.addresses import tidy_address
+from app.services.integration_engine.diagnosis import KEY_CODES, better_address, diagnose
 from app.services.integration_engine.http import safe_json
 from app.services.integration_engine.catalog import PROVIDER_BY_ID, catalog_public, get_provider
 from app.services.integration_engine.panels import PANELS, ready as panel_ready
@@ -109,7 +111,7 @@ class IntegrationManager:
             clean_url = urlunsplit(("snmp", f"{netloc_host}:{port}", "", "", ""))
         else:
             try:
-                clean_url = validate_base_url(base_url)
+                clean_url = validate_base_url(tidy_address(provider_id, base_url))
             except IntegrationSecurityError as exc:
                 raise IntegrationError(str(exc), "设置的服务地址不正确。", 422) from exc
         clean_credentials = credentials if isinstance(credentials, dict) else {}
@@ -251,9 +253,9 @@ class IntegrationManager:
             if not strict and exc.code in NO_KEY and instance["provider_id"] in ADDRESS_ONLY:
                 return ADAPTERS["health"].collect(instance)
             if exc.code == "upstream_http_error" and exc.upstream_status in {401, 403}:
-                raise IntegrationError("authentication_failed", "服务拒绝了这个密钥或账号。", 502, exc.upstream_status) from exc
+                raise IntegrationError("authentication_failed", "服务拒绝了这个密钥或账号。", 502, exc.upstream_status, exc.request) from exc
             if exc.code == "upstream_http_error" and exc.upstream_status == 404:
-                raise IntegrationError("upstream_not_found", "这个地址上没有找到服务的接口，请检查端口。", 502, 404) from exc
+                raise IntegrationError("upstream_not_found", "这个地址上没有找到服务的接口，请检查端口。", 502, 404, exc.request) from exc
             raise
 
     @staticmethod
@@ -265,9 +267,8 @@ class IntegrationManager:
             "capability_level": get_provider(instance["provider_id"]).capability_level, "data": data,
         })
 
-    async def connect(self, body: dict[str, Any], instance_id: str | None = None) -> dict[str, Any]:
-        """Tries an address and key first and stores them only when the service answers, then shows its panel.
-        Fields left empty keep what was stored before."""
+    def _trial(self, body: dict[str, Any], instance_id: str | None) -> tuple[dict[str, Any], dict[str, Any] | None, bool]:
+        """What the form says, on top of what is stored. Fields left empty keep what was stored before."""
         stored = self.store.get_runtime_instance(instance_id) if instance_id else None
         if instance_id and not stored:
             raise IntegrationError("instance_not_found", "没有找到这个集成实例。", 404)
@@ -279,11 +280,40 @@ class IntegrationManager:
         settings = {**((stored or {}).get("settings") or {}), **(body.get("settings") or {})}
         name = str(body.get("name") or (stored or {}).get("name") or get_provider(provider_id).name).strip()
         address = str(body.get("base_url") or (stored or {}).get("base_url") or "")
-        interval = int((stored or {}).get("poll_interval") or 60)
-        if not panel_ready(provider_id, credentials):
+        clean_url, settings, interval = self._validate_instance(provider_id, name, address, credentials, settings, int((stored or {}).get("poll_interval") or 60))
+        trial = {"instance_id": instance_id, "provider_id": provider_id, "name": name, "base_url": clean_url, "credentials": credentials, "settings": settings, "enabled": True, "poll_interval": interval}
+        return trial, stored, panel_ready(provider_id, credentials)
+
+    async def test(self, body: dict[str, Any], instance_id: str | None = None, candidates: Callable[[], list[str]] | None = None,
+                   failure: IntegrationError | None = None) -> dict[str, Any]:
+        """Tries what the form says without storing anything. When the address is the trouble, other likely addresses
+        of the same service are tried too."""
+        try:
+            trial, _, ready = self._trial(body, instance_id)
+        except IntegrationError as exc:
+            if exc.status_code == 404 or exc.code == "unsupported_provider":
+                raise
+            return {"ok": False, "url": "", "steps": [{"key": "address", "label": "地址", "state": "bad", "detail": "", "ms": None}], "code": exc.code, "error_code": "ADDRESS",
+                    "message": str(exc), "request": "", "hint": "写成 http://NAS的IP:端口，例如 http://192.168.1.10:8096。", "version": "", "partial": [], "better": None}
+
+        def work() -> dict[str, Any]:
+            found = diagnose(trial["base_url"], lambda: self.read(trial, strict=True), ready=ready, failure=failure)
+            found["better"] = None
+            if not found["ok"] and found["code"] not in KEY_CODES and candidates is not None:
+                others = [url for url in dict.fromkeys(tidy_address(trial["provider_id"], url) for url in candidates()) if url and url != trial["base_url"]][:10]
+                quick = {**trial["settings"], "timeout_seconds": 4, "verify_tls": False}
+                # Without a key the most a service can do is ask for one, which is answer enough.
+                found["better"] = better_address(others, lambda url: self.read({**trial, "base_url": url, "settings": quick}, strict=True))
+            return found
+
+        return await asyncio.to_thread(work)
+
+    async def connect(self, body: dict[str, Any], instance_id: str | None = None) -> dict[str, Any]:
+        """Tries an address and key first and stores them only when the service answers, then shows its panel."""
+        trial, stored, ready = self._trial(body, instance_id)
+        if not ready:
             raise IntegrationError("credentials_required", "请先填写密钥或账号。", 422)
-        clean_url, settings, interval = self._validate_instance(provider_id, name, address, credentials, settings, interval)
-        trial = {"instance_id": instance_id, "provider_id": provider_id, "name": name, "base_url": clean_url, "credentials": credentials, "settings": settings, "enabled": True}
+        provider_id, name, clean_url, credentials, settings, interval = (trial[key] for key in ("provider_id", "name", "base_url", "credentials", "settings", "poll_interval"))
         started = time.monotonic()
         data = await asyncio.to_thread(lambda: self.read(trial, strict=True))
         latency = int((time.monotonic() - started) * 1000)
@@ -330,7 +360,7 @@ class IntegrationManager:
                     "instance_id": instance_id, "provider_id": instance["provider_id"], "name": instance["name"],
                     "state": "offline", "observed_at": int(time.time()), "latency_ms": latency,
                     "capability_level": get_provider(instance["provider_id"]).capability_level,
-                    "error": {"code": exc.code, "message": str(exc)},
+                    "error": {"code": exc.code, "message": str(exc), "error_code": exc.shown},
                 }
                 self.store.save_snapshot(instance_id, "offline", error_snapshot, latency, exc.code)
                 if previous_state != "offline":
@@ -342,7 +372,7 @@ class IntegrationManager:
                     "instance_id": instance_id, "provider_id": instance["provider_id"], "name": instance["name"],
                     "state": "offline", "observed_at": int(time.time()), "latency_ms": latency,
                     "capability_level": get_provider(instance["provider_id"]).capability_level,
-                    "error": {"code": "adapter_internal_error", "message": "集成适配程序出错。"},
+                    "error": {"code": "adapter_internal_error", "message": "集成适配程序出错。", "error_code": "INTERNAL_ERROR"},
                 }
                 self.store.save_snapshot(instance_id, "offline", error_snapshot, latency, "adapter_internal_error")
                 if previous_state != "offline":

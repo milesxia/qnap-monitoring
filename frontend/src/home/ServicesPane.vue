@@ -4,11 +4,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, apiGet, apiRequest } from '../lib/api.js'
 import { appearance } from '../lib/appearance.js'
+import { homeEditing, keepArrangement, resetSystem, restoreArrangement, screenKind } from '../lib/systemLayout.js'
 import { TEXT_ICON_COLORS, copyText, runState } from '../lib/cardExtras.js'
 import { confirmAction } from '../lib/confirm.js'
 import { ACTING, confirmContainerAction, isRunning, runContainerAction } from '../lib/containerActions.js'
 import { display as displayRequest, home, services } from '../lib/home.js'
 import CardIcon from './CardIcon.vue'
+import PlacePicker from './PlacePicker.vue'
 import ServicePanel from './ServicePanel.vue'
 import ServiceTile from './ServiceTile.vue'
 import { UNGROUPED, buildView, cardColumns, columnsFor, emptyLayout, freeLines, mergeLayout, moveItem, packSections, pickUrl, shiftItem, shiftSection, toggleSection, updateItem } from './layout.js'
@@ -62,7 +64,9 @@ const savedAt = ref(null)
 const loaded = ref(false)
 const error = ref('')
 const message = ref('')
-const editing = ref(false)
+const editing = homeEditing // the system side is arranged in the same go
+editing.value = false
+let kept = null
 const snapshot = ref(null)
 const selectedId = ref(null)
 const saving = ref(false)
@@ -270,6 +274,7 @@ function autosave() {
 
 function startEditing() {
   snapshot.value = JSON.parse(JSON.stringify(layout.value))
+  kept = keepArrangement()
   editing.value = true
   selectedId.value = null
   message.value = ''
@@ -285,14 +290,16 @@ async function finishEditing() {
 
 function cancelEditing() {
   if (snapshot.value) layout.value = snapshot.value
+  if (kept) restoreArrangement(kept)
   editing.value = false
   selectedId.value = null
 }
 
 async function resetLayout() {
-  if (!(await confirmAction({ title: '恢复默认布局？', message: '你在这类设备上的排序、大小、分组和隐藏设置都会清除。', confirmLabel: '恢复默认' }))) return
+  if (!(await confirmAction({ title: '恢复默认布局？', message: '你在这类设备上的排序、大小、分组和隐藏设置都会清除，系统窗口也一样。两边的位置不变。', confirmLabel: '恢复默认' }))) return
   try {
     await apiRequest(`/api/layouts/desktop?device=${device.value}`, { method: 'DELETE' })
+    resetSystem()
     editing.value = false
     selectedId.value = null
     await load()
@@ -675,6 +682,10 @@ watch(() => displayRequest.request, () => enterDisplay())
 
 onMounted(async () => {
   await load()
+  if (new URLSearchParams(window.location.search).has('edit') && !readOnly.value) {
+    window.history.replaceState(window.history.state, '', window.location.pathname)
+    startEditing()
+  }
   refreshTimer = window.setInterval(() => {
     if (document.visibilityState === 'visible' && !drag.id) load({ withLayout: false })
   }, REFRESH_MS)
@@ -691,6 +702,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  editing.value = false
   exitDisplay()
   onHoldEnd()
   endDrag()
@@ -725,14 +737,15 @@ const faceProps = ({ item, w }, section) => ({ card: cardById.value[item.id], co
 
 <template>
   <section class="services" :class="{ editing, displaying: display.on, dragging: Boolean(drag.id) }" aria-label="网址与 Docker 项目" @pointermove="display.on && showChrome()">
-    <div v-if="!display.on && !readOnly && (editing || cards.length)" class="svc-bar">
+    <div v-if="!display.on && !readOnly && loaded" class="svc-bar">
       <template v-if="editing">
-        <p>按住 ⠿ 拖动，可以拖到别的分组；点一下格子可以改大小、分组或隐藏。</p>
+        <p>按住 ⠿ 拖动。点一下容器格子可以改大小、分组或隐藏；系统窗口的宽窄和隐藏就在它上面。</p>
         <button type="button" class="ghost small" @click="resetLayout">恢复默认</button>
         <button type="button" class="ghost small" @click="cancelEditing">取消</button>
         <button type="button" class="primary small" :disabled="saving" @click="finishEditing">{{ saving ? '正在保存' : '完成' }}</button>
+        <PlacePicker :kind="screenKind" />
       </template>
-      <button v-else type="button" class="svc-edit" :class="{ 'icon-only': packed[0]?.span !== columns }" aria-label="编辑" title="调整顺序、大小和分组" @click="startEditing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg><span>编辑</span></button>
+      <button v-else type="button" class="svc-edit" :class="{ 'icon-only': packed[0]?.span !== columns }" aria-label="编辑" title="调整位置、顺序和大小" @click="startEditing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg><span>编辑</span></button>
     </div>
     <p v-if="message && !display.on" class="svc-message" role="status">{{ message }}</p>
     <p v-if="error" class="error-box">{{ error }}</p>

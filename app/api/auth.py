@@ -34,12 +34,15 @@ DEFAULT_APPEARANCE: dict[str, Any] = {
     # Share of the home page given to the system data, side by side or stacked,
     # and whether the two sides trade places.
     # "phoneSplit" is the upper part's share on phones, which are always stacked.
-    "homeSplit": 34, "phoneSplit": 40, "homeDirection": "row", "homeSwap": False,
+    "homeSplit": 34, "phoneSplit": 40, "homeDirection": "row", "homeSwap": False, "phoneSwap": False,
     # How cards open: new tab, same tab, a small window, or the built-in viewer.
     "openMode": "tab",
-    # The monitoring windows under the main figures, in order; an empty list shows none.
-    "homeWindows": ["temps", "fans", "cards", "storage", "network", "processes", "device"],
+    # The system side: which windows in which order, how wide, and which main figures are left out.
+    # Phones follow the wide arrangement until they have their own.
+    "systemLayout": {"wide": {"order": ["main", "temps", "fans", "cards", "storage", "network", "processes", "device"], "sizes": {}, "hidden": []}, "phone": None},
 }
+SYSTEM_WINDOWS = tuple(DEFAULT_APPEARANCE["systemLayout"]["wide"]["order"])
+MAIN_FIGURES = ("time", "cpu", "memory", "heat", "storage", "network")
 _CHOICES = {
     "design": set(DESIGNS), "scheme": {"auto", "light", "dark"}, "motion": {"off", "soft", "full"},
     "tileSize": {"s", "m", "l"}, "homeDirection": {"row", "column"}, "openMode": {"tab", "same", "window", "viewer"},
@@ -47,16 +50,31 @@ _CHOICES = {
 SPLIT_MIN, SPLIT_MAX = 22, 70
 
 
+def _arrangement(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict) or not isinstance(raw.get("order"), list):
+        return None
+    sizes = raw.get("sizes") if isinstance(raw.get("sizes"), dict) else {}
+    hidden = raw.get("hidden") if isinstance(raw.get("hidden"), list) else []
+    return {"order": [item for item in dict.fromkeys(value for value in raw["order"][:20] if isinstance(value, str)) if item in SYSTEM_WINDOWS],
+            "sizes": {key: sizes[key] for key in SYSTEM_WINDOWS if sizes.get(key) in ("narrow", "wide")},
+            "hidden": [key for key in MAIN_FIGURES if key in hidden]}
+
+
+def _system_layout(raw: Any, windows: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    # 11.0.0-alpha.9 kept only the order of the windows; the main figures always came first.
+    before = _arrangement({"order": ["main", *windows]}) if isinstance(windows, list) else None
+    return {"wide": _arrangement(raw.get("wide")) or before or _arrangement({"order": list(SYSTEM_WINDOWS)}), "phone": _arrangement(raw.get("phone"))}
+
+
 def normalize_appearance_preferences(raw: dict[str, Any]) -> dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
-    cleaned = {**DEFAULT_APPEARANCE, "homeWindows": list(DEFAULT_APPEARANCE["homeWindows"])}
+    cleaned = {**DEFAULT_APPEARANCE, "systemLayout": _system_layout(raw.get("systemLayout"), raw.get("homeWindows"))}
     for key, allowed in _CHOICES.items():
         if raw.get(key) in allowed:
             cleaned[key] = raw[key]
     cleaned["homeSwap"] = raw.get("homeSwap") is True
-    if isinstance(raw.get("homeWindows"), list):
-        cleaned["homeWindows"] = [item for item in dict.fromkeys(value for value in raw["homeWindows"][:20] if isinstance(value, str))
-                                  if item in DEFAULT_APPEARANCE["homeWindows"]]
+    cleaned["phoneSwap"] = raw.get("phoneSwap", raw.get("homeSwap")) is True
     # Preferences saved before 11.0.0-alpha.8 have no design; their 40/50/60 split was for the old page.
     if raw.get("design") in _CHOICES["design"]:
         for key in ("homeSplit", "phoneSplit"):

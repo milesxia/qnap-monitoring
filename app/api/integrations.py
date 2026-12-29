@@ -23,8 +23,8 @@ def manager(request: Request):
     return value
 
 
-def translate_error(exc: IntegrationError):
-    raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)})
+def translate_error(exc: IntegrationError, **more):
+    raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc), "error_code": exc.shown, **more})
 
 
 class InstanceCreate(BaseModel):
@@ -100,14 +100,44 @@ def list_panels(request: Request, user=Depends(require_role("operator"))):
     return service_panels.rows(manager(request), getattr(request.app.state, "docker_engine", None), _nas_address(request))
 
 
+def _attempt(body: PanelInput) -> dict:
+    return {**body.model_dump(exclude={"container", "verify_tls", "entities"}), "settings": body.options()}
+
+
+async def _test(body: PanelInput, request: Request, instance_id: str | None, failure: IntegrationError | None = None) -> dict:
+    engine = manager(request)
+    stored = engine.store.get_runtime_instance(instance_id) if instance_id else None
+    provider_id = (stored or {}).get("provider_id") or body.provider_id
+    name = body.container or ((stored or {}).get("settings") or {}).get("container")
+
+    def others() -> list[str]:
+        return service_panels.other_addresses(getattr(request.app.state, "docker_engine", None), navigation_store(request).list_cards(True), provider_id, name, _nas_address(request))
+
+    return await engine.test(_attempt(body), instance_id, others, failure)
+
+
 async def _connect(body: PanelInput, request: Request, user: dict, instance_id: str | None):
     try:
-        instance = await manager(request).connect({**body.model_dump(exclude={"container", "verify_tls", "entities"}), "settings": body.options()}, instance_id)
+        instance = await manager(request).connect(_attempt(body), instance_id)
     except IntegrationError as exc:
-        translate_error(exc)
+        # The form shows where it stopped, without another click.
+        try:
+            report = await _test(body, request, instance_id, exc) if exc.code not in {"credentials_required", "instance_not_found", "unsupported_provider"} else None
+        except IntegrationError:
+            report = None
+        translate_error(exc, report=report)
     service_panels.show_tile(navigation_store(request), manager(request), instance)
     request.app.state.app_db.audit(user, "integration.panel", {"provider_id": instance["provider_id"], "enabled": True})
     return {"instance_id": instance["instance_id"], "state": (instance.get("snapshot_state") or {}).get("state"), "latency_ms": (instance.get("snapshot_state") or {}).get("latency_ms")}
+
+
+@router.post("/panels/test")
+async def test_panel(body: PanelInput, request: Request, instance_id: str | None = None, user=Depends(require_role("admin"))):
+    """Tries the address and key of the form step by step; nothing is stored."""
+    try:
+        return await _test(body, request, instance_id)
+    except IntegrationError as exc:
+        translate_error(exc)
 
 
 @router.post("/panels")
@@ -137,7 +167,7 @@ async def switch_panel(instance_id: str, body: SwitchInput, request: Request, us
         try:
             await engine.refresh(instance_id, reason="manual")
         except IntegrationError as exc:
-            problem = {"code": exc.code, "message": str(exc)}  # it stays on: the service may only be restarting
+            problem = {"code": exc.code, "message": str(exc), "error_code": exc.shown}  # it stays on: the service may only be restarting
     else:
         service_panels.hide_tile(navigation, instance_id)
     request.app.state.app_db.audit(user, "integration.panel", {"provider_id": stored["provider_id"], "enabled": body.enabled})

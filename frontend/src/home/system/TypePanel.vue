@@ -4,7 +4,7 @@ import FlowChart from '../../components/FlowChart.vue'
 import { home, services } from '../../lib/home.js'
 import { useFigures } from '../figures.js'
 
-const { s, f, series, time, date, tick } = useFigures()
+const { s, f, series, time, date, tick, show, loose } = useFigures()
 // Rates have no natural maximum; the bar shows them against the recent peak.
 const share = (value, list) => `${Math.min(100, Math.max(0, ((value || 0) / Math.max(200000, ...list.filter(Boolean))) * 100))}%`
 const rows = computed(() => [
@@ -13,18 +13,18 @@ const rows = computed(() => [
   { key: 'storage', label: '存储', value: f.value.storage, unit: '%', width: `${s.value.storage || 0}%`, tone: 'line' },
   { key: 'rx', label: '下载', value: f.value.down[0], unit: f.value.down[1], width: share(s.value.rx, series.rx), tone: 'ok' },
   { key: 'tx', label: '上传', value: f.value.up[0], unit: f.value.up[1], width: share(s.value.tx, series.tx), tone: 'ok' },
-])
+].filter((row) => show({ temp: 'heat', rx: 'network', tx: 'network' }[row.key] || row.key)))
 </script>
 
 <template>
-  <section class="sys sys-type" aria-label="系统运行数据">
-    <header>
+  <section class="sys sys-type" :class="{ loose }" aria-label="系统运行数据">
+    <header v-if="show('time')">
       <p><span translate="no">{{ home.page_title || s.device }}</span><span v-if="date || time" class="num">{{ date }} {{ time }}</span></p>
       <h1 v-if="services.known"><span><b class="num">{{ services.running }}</b> 个</span><span>在运行</span></h1><h1 v-else class="num">{{ time || s.device }}</h1>
       <p v-if="services.stopped" class="ty-stopped"><span v-if="services.stopped === 1">{{ services.stoppedNames[0] }} 已停止</span><span v-else>{{ services.stopped }} 个已停止</span><RouterLink :to="{ path: '/containers', query: { state: 'stopped' } }">去查看</RouterLink></p>
     </header>
-    <div class="ty-card ty-cpu"><p><span>CPU<small v-if="f.average" class="num">{{ f.average }}</small></span><strong class="num">{{ f.cpu }}<small>%</small></strong></p><FlowChart :values="series.cpu" :max="100" :height="80" :width="5" stroke="var(--line)" fill="var(--area)" :tick="tick" /></div>
-    <dl class="ty-card ty-rows">
+    <div v-if="show('cpu')" class="ty-card ty-cpu"><p><span>CPU<small v-if="f.average" class="num">{{ f.average }}</small></span><strong class="num">{{ f.cpu }}<small>%</small></strong></p><FlowChart :values="series.cpu" :max="100" :height="80" :width="5" stroke="var(--line)" fill="var(--area)" :tick="tick" /></div>
+    <dl v-if="rows.length" class="ty-card ty-rows">
       <div v-for="row in rows" :key="row.key"><dt>{{ row.label }}</dt><i aria-hidden="true"><b :style="{ width: row.width, background: `var(--${row.tone})` }"><u></u></b></i><dd class="num">{{ row.value }} <small v-if="row.value !== '—'">{{ row.unit }}</small></dd></div>
     </dl>
   </section>

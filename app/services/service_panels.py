@@ -9,8 +9,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from app.services import app_catalog
+from app.services.container_addresses import gateway, reach_of
 from app.services.auto_container_cards import HTTPS_PORTS, _make_url, pick_port
 from app.services.integration_engine.catalog import get_provider
+from app.services.integration_engine.http import shown_code
 from app.services.integration_engine.panels import GROUPS, PANELS, ready
 
 SECRET_FIELDS = {"api_key", "token", "password", "client_secret"}
@@ -89,32 +91,70 @@ def _containers(engine: Any) -> list[dict[str, Any]]:
         if provider and name:
             # The engine names ports the way Docker does.
             ports = [{"private_port": port.get("PrivatePort"), "public_port": port.get("PublicPort"), "type": port.get("Type") or "tcp"} for port in item.get("ports") or [] if isinstance(port, dict)]
-            found.append({"name": name, "provider_id": provider, "ports": ports, "state": str(item.get("state") or "")})
+            found.append({"id": str(item.get("id") or ""), "name": name, "provider_id": provider, "ports": ports, "state": str(item.get("state") or "")})
     return found
 
 
-def suggested_url(container: dict[str, Any], host: str) -> str:
-    """Where the service most likely answers: the port it is known for, then the port of its web page."""
-    if not host:
-        return ""
+def _published(container: dict[str, Any]) -> list[tuple[int, int]]:
+    """(port on the NAS, port inside) of a container, the one its service is known for first."""
     default = get_provider(container["provider_id"]).default_port
-    published = []
+    found: list[tuple[int, int]] = []
     for port in container["ports"]:
         try:
             if str(port.get("type", "tcp")).lower() == "tcp" and port.get("public_port"):
-                published.append((int(port["public_port"]), int(port.get("private_port") or port["public_port"])))
+                pair = (int(port["public_port"]), int(port.get("private_port") or port["public_port"]))
+                if pair not in found:
+                    found.append(pair)
         except (TypeError, ValueError):
             continue
-    known = next((pair for pair in published if pair[1] == default), None) or pick_port(container["ports"])
-    if known:
-        return _make_url(host, known[0], known[1], "http" if known[1] == default and default not in HTTPS_PORTS else None)
-    return _make_url(host, default, default) if default else ""
+    web = pick_port(container["ports"])
+    return sorted(found, key=lambda pair: (pair[1] != default, pair != web))
 
 
-def _row(provider_id: str, instance: dict[str, Any] | None, container: dict[str, Any] | None, host: str) -> dict[str, Any]:
+def _url(container: dict[str, Any], host: str, port: int, private: int) -> str:
+    default = get_provider(container["provider_id"]).default_port
+    return _make_url(host, port, private, "http" if private == default and default not in HTTPS_PORTS else None)
+
+
+def suggested_url(container: dict[str, Any], host: str, engine: Any = None) -> str:
+    """Where the service most likely answers: the port it is known for, then the port of its web page."""
+    default = get_provider(container["provider_id"]).default_port
+    published = _published(container)
+    if published:
+        return _url(container, host, *published[0]) if host else ""
+    found = reach_of(engine, container) if engine is not None and container.get("id") else {"host": True, "ports": [], "addresses": []}
+    if not found["host"] and found["addresses"]:
+        host = found["addresses"][0]  # it has an address of its own, on a QNAP virtual switch for example
+    if not host:
+        return ""
+    port = default if default and (default in found["ports"] or not found["ports"]) else next(iter(found["ports"]), None)
+    return _url(container, host, port, port) if port else ""
+
+
+def other_addresses(engine: Any, cards: list[dict[str, Any]], provider_id: str, name: str | None, host: str) -> list[str]:
+    """Every other address the service may answer at, the likely ones first. Used when the one in the form does not work."""
+    containers = [item for item in _containers(engine) if item["provider_id"] == provider_id and (not name or item["name"] == name)] or [item for item in _containers(engine) if item["provider_id"] == provider_id]
+    names = {item["name"] for item in containers}
+    # Addresses people entered themselves on the home page, or imported from another dashboard.
+    known = [card["internal_url"] for card in cards if card.get("internal_url") and (container_name(card) in names or card_provider(card) == provider_id or app_catalog.provider_of(str(card.get("title") or ""), "") == provider_id)]
+    found = list(known)
+    way_out = gateway()
+    for container in containers:
+        published = _published(container)
+        reach = reach_of(engine, container) if container.get("id") else {"host": False, "ports": [], "addresses": []}
+        pairs = published or ([(port, port) for port in reach["ports"]] if reach["host"] else [])
+        for target in (host, way_out):
+            found += [_url(container, target, *pair) for pair in pairs if target]
+        if not reach["host"]:
+            inner = reach["ports"] or [pair[1] for pair in published]
+            found += [_url(container, address, port, port) for address in reach["addresses"] for port in inner[:4]]
+    return list(dict.fromkeys(found))
+
+
+def _row(provider_id: str, instance: dict[str, Any] | None, container: dict[str, Any] | None, host: str, engine: Any = None) -> dict[str, Any]:
     provider, spec = get_provider(provider_id), PANELS[provider_id]
     state = (instance or {}).get("snapshot_state") or {}
-    error = ((state.get("snapshot") or {}).get("error") or {}).get("message")
+    problem = (state.get("snapshot") or {}).get("error") or {}
     known = app_catalog.match(spec.app) or {}
     needed = set(spec.required) | {name for names in spec.any_of for name in names}
     return {
@@ -124,9 +164,10 @@ def _row(provider_id: str, instance: dict[str, Any] | None, container: dict[str,
         "fields": [{"key": name, "secret": name in SECRET_FIELDS, "required": name in needed} for name in provider.auth_fields],
         "look": app_catalog.look({"icon_ref": known.get("icon_ref"), "card_type": "container", "title": spec.app}),
         "instance_id": (instance or {}).get("instance_id"), "enabled": bool((instance or {}).get("enabled")), "known_fields": (instance or {}).get("credential_fields") or [],
-        "url": (instance or {}).get("base_url") or (suggested_url(container, host) if container else ""), "verify_tls": ((instance or {}).get("settings") or {}).get("verify_tls", True),
+        "url": (instance or {}).get("base_url") or (suggested_url(container, host, engine) if container else ""), "verify_tls": ((instance or {}).get("settings") or {}).get("verify_tls", True),
         "entities": ((instance or {}).get("settings") or {}).get("entities", ""),
-        "state": state.get("state") or "unknown", "error": error if state.get("state") == "offline" else None, "seen": state.get("last_success_at") or None,
+        "state": state.get("state") or "unknown", "error": problem.get("message") if state.get("state") == "offline" else None,
+        "error_code": (problem.get("error_code") or shown_code(problem.get("code"))) if state.get("state") == "offline" else None, "seen": state.get("last_success_at") or None,
         "container": (container or {}).get("name"), "running": container["state"] == "running" if container else None,
     }
 
@@ -148,8 +189,8 @@ def rows(manager: Any, engine: Any, host: str) -> dict[str, Any]:
     claim(lambda instance, item: _address(instance.get("base_url"))[1] in {port.get("public_port") for port in item["ports"]})
     claim(lambda instance, item: True)
     order = {provider: index for index, provider in enumerate(PANELS)}
-    found = [_row(item["provider_id"], item, taken.get(item["instance_id"]), host) for item in instances]
-    found += [_row(item["provider_id"], None, item, host) for item in containers if item not in taken.values()]
+    found = [_row(item["provider_id"], item, taken.get(item["instance_id"]), host, engine) for item in instances]
+    found += [_row(item["provider_id"], None, item, host, engine) for item in containers if item not in taken.values()]
     found.sort(key=lambda row: (order[row["provider_id"]], row["instance_id"] is None, row["name"]))
     present = {row["provider_id"] for row in found}
     return {"items": found, "others": [_row(provider, None, None, host) for provider in PANELS if provider not in present],
@@ -182,4 +223,4 @@ def hide_tile(navigation: Any, instance_id: str, *, remove: bool = False) -> Non
             navigation.delete_card(card["card_id"]) if remove else navigation.update_card(card["card_id"], {"hidden": True})
 
 
-__all__ = ["card_provider", "hide_tile", "links", "ready", "rows", "show_tile", "suggested_url"]
+__all__ = ["card_provider", "hide_tile", "links", "other_addresses", "ready", "rows", "show_tile", "suggested_url"]

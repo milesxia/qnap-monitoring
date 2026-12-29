@@ -1,4 +1,5 @@
 // Everything the six system panels print, so they differ only in how they draw it.
+import { figureShown, someHidden } from '../lib/systemLayout.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { uiLocale } from '../i18n/index.js'
 import { home, services } from '../lib/home.js'
@@ -78,5 +79,5 @@ export function useFigures() {
     return `${services.running} 个在运行，${services.stopped} 个已停止`
   })
   const tick = computed(() => Number(summary.value?.server_time || 0))
-  return { s: system, f: figures, series, time, date, state, tick, now }
+  return { s: system, f: figures, series, time, date, state, tick, now, show: figureShown, loose: someHidden }
 }

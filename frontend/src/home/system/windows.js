@@ -2,14 +2,15 @@
 // what it belongs to: a temperature without a name helps nobody.
 import { computed } from 'vue'
 import { turnSeconds } from '../../design/shapes.js'
-import { appearance } from '../../lib/appearance.js'
 import { formatUptime } from '../../lib/format.js'
 import { diskHealth, fanName, summary } from '../../lib/metrics.js'
 import { linkLabel, linkSpeed, networkSummary, portName } from '../../monitor/network.js'
+import { shownWindows } from '../../lib/systemLayout.js'
 import { cardCategory, cardFigures, pcieDeviceInterfaces, pcieDeviceStats, pcieNoMetricMessage } from '../../monitor/pcie.js'
 import { rateParts, usedOfTotal } from '../figures.js'
 
 export const WINDOWS = [
+  ['main', '主要数据', '时间、CPU、内存、温度和网络'],
   ['temps', '温度', 'CPU、系统、显卡和每块硬盘'], ['fans', '风扇', '每一个风扇的转速'], ['cards', '显卡与扩展卡', '负载、显存、温度和功耗'], ['storage', '存储', '每个数据卷和共享文件夹的实际用量'],
   ['network', '网络接口', '每个网口的状态和速度'], ['processes', '占用最高的进程', '按 CPU 排序'], ['device', '设备', '型号、运行时间、负载和采集状态'],
 ]
@@ -79,6 +80,6 @@ export function useWindows() {
       { key: 'collectors', label: '数据采集', value: bad ? `${bad} 项异常` : '正常', tone: bad ? 'bad' : 'ok' },
     ]
   })
-  const list = computed(() => appearance.homeWindows.map((id) => WINDOWS.find((item) => item[0] === id)).filter(Boolean).map(([id, title]) => ({ id, title })))
+  const list = computed(() => shownWindows.value.map((id) => WINDOWS.find((item) => item[0] === id)).filter(Boolean).map(([id, title]) => ({ id, title })))
   return { data, list, temps, fans, cards, volumes, shares, moreShares, network, processes, device }
 }

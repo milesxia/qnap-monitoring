@@ -344,22 +344,39 @@ def media_sessions(value: Any) -> list[dict[str, Any]]:
 
 _EXTRAS: dict[str, tuple[float, dict[str, Any]]] = {}
 EXTRAS_SECONDS = 300
+MEDIA_BYTES = 8_000_000  # a server with many devices describes each of them at length
 
 
-def media_extras(base: str, headers: dict[str, str], timeout: float, tls: bool) -> dict[str, Any]:
-    """Users, libraries and the newest titles, asked for every five minutes: they change slowly and cost
-    the server more than the sessions do. Each is optional: a restricted key still gets the rest."""
-    cached = _EXTRAS.get(base)
+def media_extras(root: str, headers: dict[str, str], timeout: float, tls: bool) -> dict[str, Any]:
+    """Numbers, users, libraries and the newest titles, asked for every five minutes: they change slowly and cost
+    the server more than the sessions do. Each is optional: a slow library or a restricted key still gets the rest."""
+    cached = _EXTRAS.get(root)
     if cached and time.monotonic() - cached[0] < EXTRAS_SECONDS:
         return cached[1]
     result: dict[str, Any] = {}
+    missing: dict[str, str] = {}
+    end = time.monotonic() + 2 * timeout  # a server that is slow at everything must not hold up the panel
 
     def ask(path: str, query: dict[str, Any] | None = None) -> Any:
+        left = end - time.monotonic()
         try:
-            return request_json(base, path, headers=headers, timeout=timeout, verify_tls=tls, query=query, max_bytes=4_000_000)
-        except IntegrationError:
+            if left < 1:
+                raise IntegrationError("upstream_timeout", "等了很久没有回应。")
+            return request_json(root, path, headers=headers, timeout=min(timeout, left), verify_tls=tls, query=query, max_bytes=MEDIA_BYTES)
+        except IntegrationError as exc:
+            missing[path] = exc.shown
             return None
 
+    counts = ask("/Items/Counts")
+    if isinstance(counts, dict):
+        result["media_total_items"] = sum(value for value in counts.values() if isinstance(value, (int, float)))
+        result["media_counts"] = safe_json(counts)
+    latest = ask("/Items", {"Recursive": "true", "IncludeItemTypes": "Movie,Series", "SortBy": "DateCreated", "SortOrder": "Descending", "Limit": 12,
+                            "Fields": "DateCreated,ProductionYear", "ImageTypeLimit": 1, "EnableImageTypes": "Primary"})
+    rows = latest.get("Items") if isinstance(latest, dict) else None
+    if isinstance(rows, list):
+        result["latest"] = [{"id": item.get("Id"), "name": item.get("Name"), "year": item.get("ProductionYear"), "type": item.get("Type"),
+                             "has_image": bool((item.get("ImageTags") or {}).get("Primary"))} for item in rows[:12] if isinstance(item, dict)]
     users = ask("/Users")
     if isinstance(users, list):
         result["user_count"] = len(users)
@@ -369,36 +386,74 @@ def media_extras(base: str, headers: dict[str, str], timeout: float, tls: bool) 
     if isinstance(libraries, list):
         result["library_count"] = len(libraries)
         result["libraries"] = [{"name": item.get("Name"), "type": item.get("CollectionType")} for item in libraries[:50] if isinstance(item, dict)]
-    latest = ask("/Items", {"Recursive": "true", "IncludeItemTypes": "Movie,Series", "SortBy": "DateCreated", "SortOrder": "Descending", "Limit": 12,
-                            "Fields": "DateCreated,ProductionYear", "ImageTypeLimit": 1, "EnableImageTypes": "Primary"})
-    rows = latest.get("Items") if isinstance(latest, dict) else None
-    if isinstance(rows, list):
-        result["latest"] = [{"id": item.get("Id"), "name": item.get("Name"), "year": item.get("ProductionYear"), "type": item.get("Type"),
-                             "has_image": bool((item.get("ImageTags") or {}).get("Primary"))} for item in rows[:12] if isinstance(item, dict)]
+    if missing and cached:
+        result = {**cached[1], **result}  # figures from before are better than none
+    if missing:
+        result["partial_errors"] = missing
+    else:
+        result.pop("partial_errors", None)
     if result:
-        _EXTRAS[base] = (time.monotonic(), result)
+        # What did not answer is asked for again sooner.
+        _EXTRAS[root] = (time.monotonic() - (EXTRAS_SECONDS - 60 if missing else 0), result)
     return result
 
 
 class EmbyAdapter(Adapter):
+    """Only the first question decides whether the connection works. Emby documents its interface below /emby;
+    Jellyfin, and proxies in front of either, may only know the short addresses."""
     adapter_id = "emby"
     info_path = "/System/Info"
+    prefixes = ("/emby", "")
+
+    def __init__(self) -> None:
+        self._prefix: dict[str, str] = {}
+
+    def _info(self, base: str, headers: dict[str, str], timeout: float, tls: bool) -> tuple[str, dict[str, Any]]:
+        known = self._prefix.get(base)
+        order = [known] if known is not None else []
+        order += [prefix for prefix in self.prefixes if prefix != known]
+        first: IntegrationError | None = None
+        for prefix in order:
+            try:
+                info = request_json(base + prefix, self.info_path, headers=headers, timeout=timeout, verify_tls=tls)
+                if not isinstance(info, dict) or not (info.get("Version") or info.get("ServerName") or info.get("Id")):
+                    raise IntegrationError("unexpected_answer", "这个地址有回应，但不是要连接的服务。", request=f"GET {prefix}{self.info_path}")
+            except IntegrationError as exc:
+                if exc.upstream_status not in {404, 405} and exc.code not in {"web_page_answer", "invalid_upstream_json", "upstream_redirect_rejected", "unexpected_answer"}:
+                    raise
+                first = first or exc
+                continue
+            if len(self._prefix) > 200:
+                self._prefix.clear()
+            self._prefix[base] = prefix
+            return prefix, info
+        raise first or IntegrationError("upstream_not_found", "这个地址上没有找到服务的接口，请检查端口。")
 
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        key = str(self.creds(instance).get("api_key", ""))
+        key = self._key(instance)
         if not key:
             raise IntegrationError("api_key_required", self._key_message(), 422)
         headers = {"X-Emby-Token": key}
         base, timeout, tls = self.base(instance), self.timeout(instance), self.tls(instance)
-        info = request_json(base, self.info_path, headers=headers, timeout=timeout, verify_tls=tls)
-        sessions = request_json(base, "/Sessions", headers=headers, timeout=timeout, verify_tls=tls)
-        counts = request_json(base, "/Items/Counts", headers=headers, timeout=timeout, verify_tls=tls)
-        playing = media_sessions(sessions)
-        media_total = sum(value for value in (counts or {}).values() if isinstance(value, (int, float)))
-        return {"health": "ok", "version": info.get("Version"), "server_name": info.get("ServerName"),
-                "media_total_items": media_total, "media_counts": safe_json(counts), "active_sessions": len(playing),
-                "transcoding_sessions": sum(1 for item in playing if item["transcoding"]), "playing": playing,
-                **media_extras(base, headers, timeout, tls)}
+        prefix, info = self._info(base, headers, timeout, tls)
+        return {"health": "ok", "version": info.get("Version"), "server_name": info.get("ServerName"), "api_prefix": prefix,
+                **self._figures(base + prefix, headers, timeout, tls)}
+
+    @staticmethod
+    def _figures(root: str, headers: dict[str, str], timeout: float, tls: bool) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        errors: dict[str, str] = {}
+        try:
+            playing = media_sessions(request_json(root, "/Sessions", headers=headers, timeout=timeout, verify_tls=tls, max_bytes=MEDIA_BYTES))
+            result.update(active_sessions=len(playing), transcoding_sessions=sum(1 for item in playing if item["transcoding"]), playing=playing)
+        except IntegrationError as exc:
+            errors["/Sessions"] = exc.shown
+        extras = dict(media_extras(root, headers, timeout, tls))
+        errors.update(extras.pop("partial_errors", None) or {})
+        return {**result, **extras, **({"partial_errors": errors} if errors else {})}
+
+    def _key(self, instance: dict[str, Any]) -> str:
+        return str(self.creds(instance).get("api_key", "") or "").strip()
 
     def _key_message(self) -> str:
         return "需要 Emby API 密钥。"
@@ -406,7 +461,7 @@ class EmbyAdapter(Adapter):
 
 class JellyfinAdapter(EmbyAdapter):
     adapter_id = "jellyfin"
-    info_path = "/System/Info/Public"
+    prefixes = ("", "/emby")
 
     def _key_message(self) -> str:
         return "需要 Jellyfin API 密钥。"
@@ -635,43 +690,29 @@ class MinioAdapter(Adapter):
         return {"health": "ok", "metrics": parse_prometheus_metrics(raw, 500)}
 
 
-class EmbyCompatibleAdapter(Adapter):
+class EmbyCompatibleAdapter(EmbyAdapter):
     """Servers that speak Emby's API (NextEmby, NovaEmby): what that API offers,
     without each product's own figures, which have no public interface."""
     adapter_id = "emby_compatible"
 
     def collect(self, instance: dict[str, Any]) -> dict[str, Any]:
-        key = str(self.creds(instance).get("api_key", "") or self.creds(instance).get("token", ""))
+        key = self._key(instance) or str(self.creds(instance).get("token", "") or "").strip()
         headers = {"X-Emby-Token": key} if key else {}
         base, timeout, tls = self.base(instance), self.timeout(instance), self.tls(instance)
-        try:
-            info = request_json(base, "/System/Info", headers=headers, timeout=timeout, verify_tls=tls) if key else None
-        except IntegrationError as exc:
-            if exc.code != "upstream_http_error":
-                raise
-            info = None
-        authorised = info is not None
-        if info is None:
-            info = request_json(base, "/System/Info/Public", timeout=timeout, verify_tls=tls)
-        result = {"health": "ok", "version": info.get("Version") if isinstance(info, dict) else None,
-                  "server_name": info.get("ServerName") if isinstance(info, dict) else None, "api_key_accepted": authorised}
-        if not authorised:
-            return result
-        for path, name in (("/Sessions", "sessions"), ("/Items/Counts", "counts")):
+        found = None
+        if key:
             try:
-                value = request_json(base, path, headers=headers, timeout=timeout, verify_tls=tls)
+                found = self._info(base, headers, timeout, tls)
             except IntegrationError as exc:
-                if exc.code != "upstream_http_error":
+                if not exc.upstream_status:
                     raise
-                continue
-            if name == "sessions":
-                sessions = [item for item in bounded_list(value, 100) if isinstance(item, dict)]
-                playing = media_sessions(sessions)
-                result.update(active_sessions=len(playing), playing=playing, session_count=len(sessions))
-            elif isinstance(value, dict):
-                result["media_total_items"] = sum(item for item in value.values() if isinstance(item, (int, float)))
-                result["media_counts"] = safe_json(value)
-        return {**result, **media_extras(base, headers, timeout, tls)}
+        if found is None:
+            info = request_json(base, "/System/Info/Public", timeout=timeout, verify_tls=tls)
+            info = info if isinstance(info, dict) else {}
+            return {"health": "ok", "version": info.get("Version"), "server_name": info.get("ServerName"), "api_key_accepted": False}
+        prefix, info = found
+        return {"health": "ok", "version": info.get("Version"), "server_name": info.get("ServerName"), "api_key_accepted": True, "api_prefix": prefix,
+                **self._figures(base + prefix, headers, timeout, tls)}
 
 
 def grpc_web_frame(message: bytes = b"") -> bytes:

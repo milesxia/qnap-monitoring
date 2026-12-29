@@ -1015,7 +1015,9 @@ class LuckyAdapter(Service):
             code = str(exc)
             if code in {"lucky_auth_failed", "lucky_token_invalid"}:
                 raise IntegrationError("authentication_failed", "Lucky 不接受这个 OpenToken。", 401) from exc
-            if code in {"lucky_timeout", "lucky_unreachable"}:
+            if code == "lucky_timeout":
+                raise IntegrationError("upstream_timeout", "等了很久没有回应。") from exc
+            if code == "lucky_unreachable":
                 raise IntegrationError("upstream_unreachable", "连不上设置的服务。") from exc
             raise IntegrationError("upstream_api_error", "Lucky 返回了错误。") from exc
         on = [item for item in rules if item["enabled"]]

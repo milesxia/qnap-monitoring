@@ -150,7 +150,7 @@ class AppearanceTests(unittest.TestCase):
     def test_old_preferences_become_the_defaults(self):
         old = {"skin": "tech", "density": "compact", "homeSplit": "60", "dashboardTemplate": "p01", "homeDirection": "column", "homeSwap": True, "openMode": "viewer"}
         cleaned = normalize_appearance_preferences(old)
-        self.assertEqual(cleaned, {**DEFAULT_APPEARANCE, "homeDirection": "column", "homeSwap": True, "openMode": "viewer"})
+        self.assertEqual(cleaned, {**DEFAULT_APPEARANCE, "homeDirection": "column", "homeSwap": True, "phoneSwap": True, "openMode": "viewer"})
 
     def test_new_preferences_are_kept_and_bounded(self):
         cleaned = normalize_appearance_preferences({"design": "keys", "scheme": "dark", "motion": "off", "tileSize": "l", "homeSplit": 95.2, "phoneSplit": 5, "extra": 1})
