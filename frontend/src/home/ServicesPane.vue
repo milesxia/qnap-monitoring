@@ -11,7 +11,7 @@ import { display as displayRequest, home, services } from '../lib/home.js'
 import CardIcon from './CardIcon.vue'
 import ServicePanel from './ServicePanel.vue'
 import ServiceTile from './ServiceTile.vue'
-import { UNGROUPED, buildView, columnsFor, emptyLayout, mergeLayout, moveItem, packSections, pickUrl, shiftItem, shiftSection, toggleSection, updateItem } from './layout.js'
+import { UNGROUPED, buildView, cardColumns, columnsFor, emptyLayout, freeLines, mergeLayout, moveItem, packSections, pickUrl, shiftItem, shiftSection, toggleSection, updateItem } from './layout.js'
 import { describeTile, tileWidth } from './tile.js'
 
 const props = defineProps({ user: { type: Object, required: true } })
@@ -91,7 +91,48 @@ const shownSections = computed(() => {
 // A connected service with something to tell gets a large card, unless its tile was made small.
 const hasPanel = (item) => Boolean(live.value[item.id]?.widget) && !nodes.value[item.id]
 const isPanel = (item) => !editing.value && item.size !== 's' && hasPanel(item) && !isStopped(item)
-const packed = computed(() => packSections(shownSections.value.map((section) => ({ ...section, panels: section.items.filter(isPanel) })), columns.value, (item) => tileWidth(item, { live: live.value[item.id], node: nodes.value[item.id], card: cardById.value[item.id] })))
+// How many lines of tiles fit beside the large cards of each group. Cards grow and shrink all the time (a download
+// more, a viewer less), so tiles only move when the group itself changes or the new height has lasted a while.
+const cardRows = reactive({})
+const free = ref({})
+const lineHeight = ref(128)
+const cardColumnsOf = (section, panels) => cardColumns(gridWidth.value, gap.value, panels.length, section.items.length - panels.length, columns.value)
+const settling = {}
+let fitTimer = null
+let fitFrame = 0
+function fitTiles() {
+  fitFrame = 0
+  const tile = grid.value?.querySelector('.svc-tiles .tile:not(.site)')
+  const line = (tile?.offsetHeight || 116) + gap.value
+  lineHeight.value = line
+  const next = {}
+  let waiting = false
+  for (const section of shownSections.value) {
+    const panels = section.items.filter(isPanel)
+    if (!panels.length || section.collapsed || panels.some((item) => !cardRows[item.id])) continue
+    const count = cardColumnsOf(section, panels)
+    const lines = count > 1 ? freeLines(panels.map((item) => cardRows[item.id]), count, line) : [0]
+    const key = [panels.map((item) => item.id).join(), count, columns.value, section.items.length, line].join('|')
+    const known = settling[section.id]?.key === key ? settling[section.id] : (settling[section.id] = { key, since: Date.now(), changed: 0 })
+    const shown = free.value[section.id]
+    if (!shown || shown.length !== lines.length || Date.now() - known.since < 5000 || String(shown) === String(lines)) {
+      known.changed = 0
+      next[section.id] = lines
+    } else {
+      known.changed ||= Date.now()
+      const lasted = Date.now() - known.changed >= 20000
+      next[section.id] = lasted ? lines : shown
+      if (lasted) known.changed = 0
+      else waiting = true
+    }
+  }
+  if (JSON.stringify(next) !== JSON.stringify(free.value)) free.value = next
+  window.clearTimeout(fitTimer)
+  if (waiting) fitTimer = window.setTimeout(fitTiles, 20500)
+}
+const scheduleFit = () => { if (!fitFrame) fitFrame = window.requestAnimationFrame(fitTiles) }
+const packed = computed(() => packSections(shownSections.value.map((section) => { const panels = section.items.filter(isPanel); const count = panels.length ? cardColumnsOf(section, panels) : 1; const lines = panels.length ? free.value[section.id] : null; return { ...section, panels, cards: count, free: lines?.length === count ? lines : [] } }), columns.value, (item) => tileWidth(item, { live: live.value[item.id], node: nodes.value[item.id], card: cardById.value[item.id] })))
+watch([packed, () => appearance.design, () => appearance.tileSize], scheduleFit, { flush: 'post' })
 const groupOptions = computed(() => [
   ...[...groups.value].sort((a, b) => a.sort_order - b.sort_order).map((group) => ({ id: group.group_id, name: group.name })),
   { id: UNGROUPED, name: '未分组' },
@@ -657,6 +698,8 @@ onBeforeUnmount(() => {
   window.clearTimeout(autosaveTimer)
   window.clearTimeout(chromeTimer)
   window.clearTimeout(pendingTimer)
+  window.clearTimeout(fitTimer)
+  window.cancelAnimationFrame(fitFrame)
   resizer?.disconnect()
   document.removeEventListener('pointerdown', onOutsidePointer)
   document.removeEventListener('keydown', onGlobalKey)
@@ -665,6 +708,19 @@ onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   mobileQuery.removeEventListener('change', onDeviceChange)
 })
+const setRows = (id, rows) => { if (cardRows[id] !== rows) { cardRows[id] = rows; scheduleFit() } }
+
+function tileProps(cell, section) {
+  const { item } = cell
+  const href = editing.value ? '' : hrefOf(item)
+  return {
+    class: ['tile', { site: section.sites, wide: cell.w > 1, selected: selectedId.value === item.id, ghosted: drag.id === item.id, stopped: isStopped(item), active: isActive(item) }], style: { '--w': cell.w },
+    href: href || undefined, target: href ? (appearance.openMode === 'same' ? '_self' : '_blank') : undefined, rel: href ? 'noopener noreferrer' : undefined, draggable: 'false',
+    tabindex: href ? undefined : 0, role: href ? undefined : 'button', 'aria-pressed': editing.value ? selectedId.value === item.id : undefined,
+    'data-tile': '', 'data-id': item.id, onClick: (event) => onTileClick(event, item), onKeydown: (event) => onTileKey(event, item),
+  }
+}
+const faceProps = ({ item, w }, section) => ({ card: cardById.value[item.id], container: containerOf(item.id), live: live.value[item.id], node: nodes.value[item.id], site: section.sites, wide: w > 1, chart: appearance.design === 'grid', history: history[item.id], tick: tick.value, iconSize: ICON_SIZES[appearance.tileSize] })
 </script>
 
 <template>
@@ -695,14 +751,12 @@ onBeforeUnmount(() => {
             <button type="button" class="ghost small" aria-label="分组下移" @click="moveSection(section.id, 1)">↓</button>
           </span>
         </header>
-        <div v-if="section.panels.length" v-show="!section.collapsed || display.on" class="svc-panels"><ServicePanel v-for="item in section.panels" :key="item.id" data-tile :data-id="item.id" :card="cardById[item.id]" :live="live[item.id]" :acting="containerOf(item.id)?.acting" :url="urlFor(cardById[item.id])" :target="appearance.openMode === 'same' ? '_self' : '_blank'" @open="openCard($event, item)" @changed="load({ withLayout: false })" /></div>
+        <div v-if="section.panels.length" v-show="!section.collapsed || display.on" class="svc-panels" :style="{ '--cards': section.cards }"><ServicePanel v-for="item in section.panels" :key="item.id" data-tile :data-id="item.id" :card="cardById[item.id]" :live="live[item.id]" :acting="containerOf(item.id)?.acting" :url="urlFor(cardById[item.id])" :target="appearance.openMode === 'same' ? '_self' : '_blank'" @open="openCard($event, item)" @changed="load({ withLayout: false })" @sized="setRows(item.id, $event)" />
+          <div v-for="fill in section.fills" :key="`fill-${fill.column}`" class="svc-tiles beside" :style="{ '--span': fill.span, '--rows': fill.lines * lineHeight, gridColumn: fill.column + 1 }"><component :is="hrefOf(cell.item) ? 'a' : 'div'" v-for="cell in fill.cells" :key="cell.item.id" v-bind="tileProps(cell, section)"><ServiceTile v-bind="faceProps(cell, section)" /></component></div>
+        </div>
         <div v-show="!section.collapsed || display.on" class="svc-tiles">
-          <component :is="!editing && hrefOf(cell.item) ? 'a' : 'div'" v-for="cell in section.cells" :key="cell.item.id"
-            class="tile" :class="{ site: section.sites, wide: cell.w > 1, selected: selectedId === cell.item.id, ghosted: drag.id === cell.item.id, stopped: isStopped(cell.item), active: isActive(cell.item) }" :style="{ '--w': cell.w }"
-            :href="!editing ? hrefOf(cell.item) || undefined : undefined" :target="appearance.openMode === 'same' ? '_self' : '_blank'" rel="noopener noreferrer" :draggable="false"
-            :tabindex="editing || !hrefOf(cell.item) ? 0 : undefined" :role="editing || !hrefOf(cell.item) ? 'button' : undefined" :aria-pressed="editing ? selectedId === cell.item.id : undefined"
-            data-tile :data-id="cell.item.id" @click="onTileClick($event, cell.item)" @keydown="onTileKey($event, cell.item)">
-            <ServiceTile :card="cardById[cell.item.id]" :container="containerOf(cell.item.id)" :live="live[cell.item.id]" :node="nodes[cell.item.id]" :site="section.sites" :wide="cell.w > 1" :chart="appearance.design === 'grid'" :history="history[cell.item.id]" :tick="tick" :icon-size="ICON_SIZES[appearance.tileSize]" />
+          <component :is="!editing && hrefOf(cell.item) ? 'a' : 'div'" v-for="cell in section.cells" :key="cell.item.id" v-bind="tileProps(cell, section)">
+            <ServiceTile v-bind="faceProps(cell, section)" />
             <button v-if="editing" type="button" class="tile-grip" :aria-label="`拖动 ${cardById[cell.item.id]?.title}`" @pointerdown.stop.prevent="startDrag($event, cell.item)" @click.stop.prevent>⠿</button>
           </component>
           <p v-if="editing && !section.items.length" class="tile-placeholder">把格子拖到这里</p>

@@ -10,14 +10,16 @@ import CardIcon from './CardIcon.vue'
 import { usedOfTotal } from './figures.js'
 
 const props = defineProps({ card: { type: Object, required: true }, live: { type: Object, required: true }, url: { type: String, default: '' }, acting: { type: String, default: '' }, target: { type: String, default: '_blank' } })
-const emit = defineEmits(['changed', 'open'])
+const emit = defineEmits(['changed', 'open', 'sized'])
 const box = ref(null)
 let watcher = null
 onMounted(() => {
   const measure = () => {
     if (!box.value) return
     const gap = parseFloat(getComputedStyle(box.value.parentElement).columnGap) || 12
-    box.value.style.setProperty('--rows', Math.ceil(box.value.offsetHeight + gap))
+    const rows = Math.ceil(box.value.offsetHeight + gap)
+    box.value.style.setProperty('--rows', rows)
+    if (box.value.offsetHeight) emit('sized', rows)
   }
   measure()
   watcher = new ResizeObserver(measure)
@@ -91,7 +93,7 @@ async function toggle(row) {
 
 <style>
 /* Rows of one pixel: every card takes as many as it is high, so that a short one leaves no hole beside a tall one. */
-.svc-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); grid-auto-rows: 1px; grid-auto-flow: dense; align-items: start; column-gap: var(--tile-gap); } .svc-panels > * { grid-row-end: span var(--rows, 300); }
+.svc-panels { display: grid; grid-template-columns: repeat(var(--cards, 1), minmax(0, 1fr)); grid-auto-rows: 1px; grid-auto-flow: dense; align-items: start; column-gap: var(--tile-gap); } .svc-panels > * { grid-row-end: span var(--rows, 300); } .svc-panels > .beside { align-content: start; }
 .sp { container-type: inline-size; position: relative; min-width: 0; padding: 16px 18px 18px; border-radius: var(--tile-radius); background: var(--skin-surface); color: var(--skin-text); font-size: 14px; }
 .sp-head { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; } .sp-head .tile-name { flex: 1; font-size: 16px; } .sp-state { flex: none; font-size: 13px; color: var(--skin-muted); } .sp-state[data-tone="ok"] { color: var(--ok); } .sp-state[data-tone="warn"], .sp-state[data-tone="bad"], .sp-error { color: var(--bad); }
 .sp-error { margin-top: 10px; }

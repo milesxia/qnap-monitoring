@@ -1,8 +1,8 @@
 <script setup>
 // A card's icon: the user's text or picture, a built-in app shape on its brand
-// colour, or a drawing for what the container is for.
+// colour, or its initials on the colour of what it is for.
 import { computed, ref, watch } from 'vue'
-import { textIcon } from '../lib/cardExtras.js'
+import { initials, textIcon } from '../lib/cardExtras.js'
 import { iconUrl } from '../lib/icons.js'
 import { GLYPHS, readableOn } from './glyphs.js'
 
@@ -11,6 +11,7 @@ const failed = ref(false)
 watch(() => props.card?.icon_ref, () => { failed.value = false })
 const text = computed(() => textIcon(props.card))
 const look = computed(() => props.card?.look || {})
+const letters = computed(() => initials(props.card?.title || props.card?.name))
 const own = computed(() => Boolean(props.card?.icon_ref) && !String(props.card.icon_ref).startsWith('builtin:') && !failed.value)
 const color = computed(() => text.value?.color || look.value.color || '#5b6b78')
 </script>
@@ -20,6 +21,7 @@ const color = computed(() => text.value?.color || look.value.color || '#5b6b78')
     <span v-if="text" class="card-icon-text" translate="no" :data-len="Array.from(text.text).length">{{ text.text }}</span>
     <img v-else-if="own" :src="iconUrl(card.icon_ref)" alt="" loading="lazy" draggable="false" @error="failed = true" />
     <i v-else-if="look.shape" class="card-icon-shape" :style="{ '--shape': `url(/api/navigation/icons/assets/builtin/${encodeURIComponent(look.shape)})` }"></i>
+    <span v-else-if="letters" class="card-icon-text" translate="no" :data-len="letters.length">{{ letters }}</span>
     <svg v-else viewBox="0 0 24 24"><path :d="GLYPHS[look.glyph] || GLYPHS.container" /></svg>
   </span>
 </template>

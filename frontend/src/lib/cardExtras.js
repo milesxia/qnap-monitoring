@@ -12,6 +12,18 @@ export function textIcon(card) {
   return { text, color: COLOR.test(value.color || '') ? value.color : TEXT_ICON_COLORS[0] }
 }
 
+// One or two letters for something without a picture, so that neighbours can be told apart:
+// MoviePilot → MP, QM-Music → QM, 道理鱼音乐 → 道. Empty when the name starts with neither letter nor digit.
+export function initials(name) {
+  const title = String(name || '').trim()
+  const first = Array.from(title)[0] || ''
+  if (/\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u.test(first)) return first
+  const parts = title.normalize('NFKC').match(/[A-Z]{2,}(?![a-z])|[A-Z]?[a-z]+|[A-Z]|\d+/g) || []
+  if (!parts.length || !/[\p{L}\p{N}]/u.test(first)) return ''
+  if (/^[A-Z]{2,}$/.test(parts[0])) return parts[0].slice(0, 2)
+  return parts.slice(0, 2).map((part) => part[0]).join('').toUpperCase()
+}
+
 const RUN_STATES = {
   running: ['ok', '运行中'],
   paused: ['warn', '已暂停'],

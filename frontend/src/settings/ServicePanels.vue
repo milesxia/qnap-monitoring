@@ -148,7 +148,7 @@ defineExpose({ load })
       <h3 v-if="block.id !== 'here'" class="pn-group">{{ block.name }}</h3>
       <ul v-if="block.rows.length" class="pn-list">
         <li v-for="row in block.rows" :key="row.key" class="pn-row" :class="{ open: form.key === row.key }">
-          <div class="pn-line"><CardIcon :card="{ look: row.look }" :size="42" />
+          <div class="pn-line"><CardIcon :card="{ look: row.look, title: row.name }" :size="42" />
             <div class="pn-text"><p class="pn-name"><strong translate="no">{{ row.instance_id || row.container ? row.name : row.provider_name }}</strong><small v-if="(row.instance_id || row.container) && row.name.toLowerCase() !== row.provider_name.toLowerCase()">{{ row.provider_name }}</small></p>
               <p class="pn-note">{{ row.description }}</p>
               <p v-if="status(row)" class="pn-state" :data-tone="status(row)[0]"><i class="pn-dot" aria-hidden="true"></i><span>{{ status(row)[1] }}</span><span v-if="row.enabled && row.seen" class="num">{{ formatRelative(row.seen) }}</span></p></div>

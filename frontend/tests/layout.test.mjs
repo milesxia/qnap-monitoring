@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { UNGROUPED, buildView, columnsFor, isSite, mergeLayout, moveItem, packSections, pickUrl, shiftItem, shiftSection, updateItem } from '../src/home/layout.js'
+import { UNGROUPED, buildView, cardColumns, columnsFor, freeLines, isSite, mergeLayout, moveItem, packSections, pickUrl, shiftItem, shiftSection, updateItem } from '../src/home/layout.js'
 
 const groups = [{ group_id: 'g-media', name: '影音', sort_order: 0 }, { group_id: 'g-dl', name: '下载', sort_order: 10 }]
 const cards = [
@@ -128,4 +128,22 @@ test('a later group fills the end of a row; websites and folded groups take a wh
   assert.equal(packSections([section('a', 2, { collapsed: true })], 6, () => 1)[0].span, 6)
   const wide = packSections([section('one', 1)], 6, () => 1)[0]
   assert.equal(wide.cells[0].w, 3, 'a lone tile grows, but not across the whole page')
+})
+
+test('the first small tiles stand beside and under the large cards', () => {
+  assert.equal(cardColumns(900, 12, 2, 10, 6), 2)
+  assert.equal(cardColumns(900, 12, 1, 10, 6), 2, 'a single card leaves half the width to tiles')
+  assert.equal(cardColumns(900, 12, 1, 3, 6), 1, 'three tiles are too few for that')
+  assert.equal(cardColumns(380, 12, 3, 10, 3), 1, 'phones: one below the other')
+  assert.deepEqual(freeLines([357, 631], 2, 128), [2, 0])
+  assert.deepEqual(freeLines([300], 2, 128), [0, 2])
+  assert.deepEqual(freeLines([300, 200, 90], 2, 128), [0, 0], 'the third card goes under the shorter one')
+
+  const items = Array.from({ length: 12 }, (_, index) => ({ id: `t${index}` }))
+  const [group] = packSections([{ id: 'media', items, panels: items.slice(0, 2), free: [2, 0] }], 6, () => 1)
+  assert.equal(group.fills.length, 1)
+  assert.equal(group.fills[0].column, 0)
+  assert.deepEqual(group.fills[0].cells.map((cell) => cell.item.id), ['t2', 't3', 't4', 't5', 't6', 't7'])
+  assert.deepEqual(group.cells.map((cell) => cell.item.id), ['t8', 't9', 't10', 't11'])
+  assert.equal(group.cells.reduce((sum, cell) => sum + cell.w, 0), 6, 'the last line is still filled')
 })

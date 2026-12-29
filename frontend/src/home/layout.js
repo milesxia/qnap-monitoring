@@ -138,6 +138,41 @@ export function columnsFor(width, tileSize, gap = 12) {
 // in the order, except that a later one may fill the end of a row it fits into.
 // Space left at the end of a row goes to the tiles, so a row has no hole unless
 // its tiles would become wider than three columns.
+// Large cards of a group stand side by side, each under the shortest column so far. What stays free
+// beside or under them is filled with the first small tiles of the group.
+export const CARD_MIN = 330
+
+export function cardColumns(width, gap, cards, tiles, cols) {
+  const room = Math.max(1, Math.floor((width + gap) / (CARD_MIN + gap)))
+  if (room <= cards) return room
+  // One more column for tiles alone, if there are enough of them for two lines.
+  return cards + (tiles >= 2 * Math.max(1, Math.floor(cols / (cards + 1))) ? 1 : 0)
+}
+
+export function freeLines(heights, columns, line) {
+  const bottoms = Array(columns).fill(0)
+  for (const height of heights) bottoms[bottoms.indexOf(Math.min(...bottoms))] += height
+  const end = Math.max(...bottoms)
+  return bottoms.map((bottom) => Math.max(0, Math.floor((end - bottom) / line + 0.2)))
+}
+
+function takeLines(cells, lines, span) {
+  let used = 0
+  let done = 0
+  let count = 0
+  for (const cell of cells) {
+    const w = Math.min(cell.w, span)
+    if (used + w > span) {
+      done += 1
+      used = 0
+    }
+    if (done >= lines) break
+    used += w
+    count += 1
+  }
+  return cells.splice(0, count)
+}
+
 export function packSections(sections, cols, widthOf) {
   const rest = sections.map((section) => {
     // Services shown as large cards stand above the tiles of their group, across the whole width.
@@ -163,7 +198,12 @@ export function packSections(sections, cols, widthOf) {
     }
     placed.push(...row)
   }
-  return placed.map((entry) => ({ ...entry.section, panels: entry.section.panels || [], span: Math.max(1, entry.span), cells: entry.section.sites ? entry.cells : fillLines(entry.cells, entry.span, cols) }))
+  return placed.map((entry) => {
+    const { free = [], ...section } = entry.section
+    const span = Math.max(1, Math.floor(cols / Math.max(1, free.length)))
+    const fills = free.map((lines, column) => ({ column, lines, span, cells: lines ? fillLines(takeLines(entry.cells, lines, span), span, cols) : [] })).filter((fill) => fill.cells.length)
+    return { ...section, panels: section.panels || [], fills, span: Math.max(1, entry.span), cells: section.sites ? entry.cells : fillLines(entry.cells, entry.span, cols) }
+  })
 }
 
 const maxWidth = (cols) => Math.min(cols, cols >= 5 ? 3 : 2)
