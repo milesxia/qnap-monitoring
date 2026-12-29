@@ -9,7 +9,8 @@ import { formatBytes } from '../../lib/format.js'
 import { system } from '../../lib/metrics.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { appearance } from '../../lib/appearance.js'
-import { FIGURE_NAMES, SIZES, figureShown, figuresOf, hiddenWindows, hideWindow, homeEditing, moveWindow, packParts, resizeWindow, screenKind, showWindow, shownWindows, toggleFigure, windowSize } from '../../lib/systemLayout.js'
+import { FIGURE_NAMES, SIZES, figureShown, figuresOf, hiddenWindows, hideWindow, homeEditing, moveWindow, resizeWindow, screenKind, showWindow, shownWindows, toggleFigure, windowSize } from '../../lib/systemLayout.js'
+import { packParts } from '../layout.js'
 import { WINDOWS, useWindows } from './windows.js'
 
 const { data, list, temps, fans, cards, volumes, shares, moreShares, network, processes, device } = useWindows()

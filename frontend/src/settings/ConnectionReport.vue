@@ -21,7 +21,7 @@ async function copy() {
 </script>
 
 <template>
-  <div class="cr" :data-tone="report.ok ? 'ok' : 'bad'" role="status">
+  <div class="cr" :data-tone="report.ok ? 'ok' : 'bad'" :role="report.ok ? 'status' : 'alert'">
     <p class="cr-head"><strong>{{ report.ok ? '连接正常' : report.message }}</strong><span v-if="report.ok && report.version" class="num" translate="no">{{ report.version }}</span><span v-if="!report.ok" class="cr-code"><span>错误码</span> <code translate="no">{{ report.error_code }}</code></span></p>
     <ol class="cr-steps"><li v-for="step in report.steps" :key="step.key" :data-state="step.state"><i aria-hidden="true"></i><span>{{ step.label }}</span><b v-if="step.detail" class="num" translate="no">{{ step.detail }}</b><em>{{ MARK[step.state] }}</em><small v-if="step.ms !== null" class="num">{{ step.ms }} ms</small></li></ol>
     <p v-if="report.request && !report.ok" class="cr-asked"><span>请求</span> <code translate="no">{{ report.request }}</code></p>

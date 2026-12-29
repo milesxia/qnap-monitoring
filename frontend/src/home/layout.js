@@ -248,3 +248,33 @@ export function pickUrl(card, hostname) {
   const first = onLan ? card.internal_url : card.external_url
   return first || card.external_url || card.internal_url || ''
 }
+
+// Puts parts of different heights into columns without holes: each goes to the highest free place, in order. A column
+// has two halves; a narrow part takes one, and the next narrow one goes beside it. One that
+// stays alone gets the whole column with `fill`. `parts` are { span, height }.
+export function packParts(parts, columns, gap, fill = false) {
+  const ends = Array(columns * 2).fill(0)
+  let open = -1 // the free half beside a narrow part
+  const places = parts.map(({ span, height }) => {
+    const width = Math.min(span, ends.length)
+    let at = 0
+    let top = Infinity
+    if (width === 1 && open >= 0) {
+      at = open
+      top = ends[at]
+    } else {
+      for (let start = 0; start + width <= ends.length; start += 2) {
+        const need = Math.max(...ends.slice(start, start + Math.max(width, 2)))
+        if (need < top) [at, top] = [start, need]
+      }
+    }
+    for (let unit = at; unit < at + width; unit += 1) ends[unit] = top + height + gap
+    if (width === 1 && open !== at) {
+      open = at + 1
+      ends[open] = top // its partner starts level with it
+    } else open = -1
+    return { unit: at, width, top }
+  })
+  if (fill) places.forEach((place) => { if (place.width === 1 && !places.some((other) => other !== place && other.width === 1 && other.top === place.top && other.unit === (place.unit ^ 1))) place.width = 2 })
+  return { places, height: Math.max(0, ...ends) - (parts.length ? gap : 0) }
+}

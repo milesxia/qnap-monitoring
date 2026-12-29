@@ -6,18 +6,18 @@ A self-hosted dashboard for QNAP NAS in one container: live hardware monitoring,
 
 > This is a community project and is not affiliated with or endorsed by QNAP Systems, Inc. QNAP, QTS and QuTS hero are trademarks of QNAP Systems, Inc.
 
-Current version: **11.0.0-alpha.9** (pre-release). Image: `milesxia/qnap-monitoring:11.0.0-alpha.9` (also `latest`), for linux/amd64 and linux/arm64.
+Current version: **11.0.0-alpha.10** (pre-release). Image: `milesxia/qnap-monitoring:11.0.0-alpha.10` (also `latest`), for linux/amd64 and linux/arm64.
 
 ## What it does
 
-- **Home page in two parts.** System data on one side, your websites and Docker projects on the other, each scrolling on its own on computers and phones. Drag the divider to resize them; put the system data left, right, on top or at the bottom.
+- **Home page in two parts.** System data on one side, your websites and Docker projects on the other, each scrolling on its own on computers and phones. Drag the divider to resize them; put the system data left, right, on top or at the bottom, phones separately. Drag, resize and hide the system windows and the tiles in one edit mode.
 - **One tile per container, sorted by itself.** Containers with a web port get a tile with their name, icon and internal address, in groups by purpose (media, downloads, network, smart home and so on); apps the panel does not know go to a group named after their Compose project. Works for this NAS and for SSH and Agent nodes. Move, resize or hide tiles; what you change is not touched again. Tiles show state, CPU and memory; right-click (long-press) one to start, stop or restart it or read its logs. Stopped containers stay visible.
 - **Panels for 45 services**, one switch each: who is watching what, new posters, download progress, subscriptions, photos, smart home, ad blocking, reverse proxies, AI and more (Emby, Jellyfin, Plex, MoviePilot, *arr apps, Navidrome, qBittorrent, Transmission, Immich, Home Assistant and others).
 - **Six design languages**, each in light and dark and drawn for phones too: Clear glass (moving landscapes or your own wallpaper), Blocks, Big type, Dot matrix, Grid and Keys. Frames, curves and backgrounds move; only services that are at work do. Motion can be soft or off, follows the system's reduced-motion setting and stops in background tabs.
 - **Monitor.** CPU, memory, temperatures, fans, disks, volumes and shared folders, network (including link aggregation), graphics cards and other PCIe devices and the busiest processes: live, or the last hour up to 30 days, with CSV export. Saving history is a switch.
 - **Containers.** Containers, images, networks and volumes (start, stop, restart, update, edit, delete; non-Compose containers can be taken over with a generated Compose file); Compose projects (edit YAML and `.env`, save and rebuild, pull and update, new projects); scheduled restarts.
 - **Nodes.** Remote hosts over SSH or a small agent, with a web terminal, file browser and charts.
-- **Settings**, all in one place: appearance, home page, history, image updates, proxy and mirrors, mount check, integrations, a self-check with a report to copy, notifications (Telegram with buttons and commands, WeCom, DingTalk, Feishu, email), users and roles, tamper-evident audit log, encrypted backups, run log.
+- **Settings**, all in one place: appearance, home page, history, image updates, proxy and mirrors, mount check, integrations, connection tests with error codes, a self-check with a report to copy, notifications (Telegram with buttons and commands, WeCom, DingTalk, Feishu, email), users and roles, tamper-evident audit log, encrypted backups, run log.
 - **Wall display.** Full screen, keeps the screen on, rotates through the groups; display links for tablets and TVs.
 - **Imports** from Sun-Panel, Docker-Panel, Homepage, Dashy, Homarr (legacy JSON), Heimdall and Flame. By default only names, addresses, descriptions and icons are imported. A Docker-Panel backup's integration accounts and keys are imported only when you tick the box, and are stored encrypted.
 - **Chinese and English interface**, installable as an app (PWA) when opened over HTTPS.

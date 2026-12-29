@@ -1,5 +1,15 @@
 # Changelog / 版本记录
 
+## 11.0.0-alpha.10
+
+- Test a connection: every service has a "Test connection" button. It shows each step (address, port, answer, key, data), an error code such as CONN_REFUSED, TIMEOUT, HTTP_401 or NOT_API, and what to do. Nothing is stored. When the address is the trouble, the other addresses of the same container are tried, and one that works can be taken over with a click. The result can be copied without addresses. / 每个服务都有“测试连接”：逐步显示结果、错误码和处理办法；地址不对时自动找同一个容器能连上的地址，一键改用。
+- Emby: asked at the documented /emby address first, then at the short one. Only the first question decides whether it connects; a library that is slow to count no longer fails the whole connection. / Emby 先用官方文档的 /emby 地址；媒体库统计慢不再导致整个连接失败。
+- Addresses can be pasted as they are in the browser: a missing http://, /web/index.html#!/home and the like are sorted out. For containers on the host network the port they really listen on is suggested, and for containers with an address of their own, that address. / 地址可以从浏览器整段粘贴；host 网络的容器会按实际监听的端口填，有独立 IP 的容器填它自己的 IP。
+- System side of the home page: every window is as high as its content and the next one moves up, so there are no more holes. "Edit" now covers this side too: drag windows, make them narrow, normal or full width, hide windows or single main figures. Computers and phones are saved separately. / 首页系统一侧按内容高度紧密排列，不再为对齐留空；点“编辑”可以拖动、选宽窄、隐藏，电脑和手机分开保存。
+- Containers left and system right (or top and bottom) can be chosen in edit mode, with the button on the line between the two halves, or under Settings → Home page, separately for phones. / 系统和容器的位置可以在编辑时、用分隔线上的按钮、或在“设置 → 首页”里选，手机单独一项。
+- Fixes: an unconnected network port showed its name and state the wrong way round; initials were off-centre in three designs. / 修复：未连接的网口名称和状态位置颠倒；三款设计里文字图标没有居中。
+- API: new `POST /api/integrations/panels/test`; errors of integrations carry `error_code`.
+
 ## 11.0.0-alpha.9
 
 - Home page: right-click (long-press on phones) a container to start, stop or restart it, open its logs or its details. Stopping and restarting ask first, and the tile says so while it happens. Operators and administrators only; the server checks it too. / 首页右键（手机长按）容器可以启动、停止、重启、看日志、看详情；停止和重启会先问一次。

@@ -6,7 +6,8 @@
 
 | 标签 | 说明 |
 |---|---|
-| `11.0.0-alpha.9` | V11 第九个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.10` | V11 第十个预发布版，linux/amd64 + linux/arm64 |
+| `11.0.0-alpha.9` | V11 第九个预发布版 |
 | `11.0.0-alpha.8` | V11 第八个预发布版 |
 | `11.0.0-alpha.7` | V11 第七个预发布版 |
 | `11.0.0-alpha.6` | V11 第六个预发布版 |
@@ -20,7 +21,14 @@
 
 源码、英文说明和完整版本记录：<https://github.com/milesxia/qnap-monitoring>
 
-## 11.0.0-alpha.9 新内容
+## 11.0.0-alpha.10 新内容
+
+- **测试连接**：每个服务都有“测试连接”按钮，逐步显示地址、端口、服务应答、密钥哪一步没通过，给出错误码（例如 `CONN_REFUSED`、`TIMEOUT`、`HTTP_401`）和处理办法。地址不对时，会自动找同一个容器能连上的地址，点一下就能改用。
+- **Emby 更容易连上**：先用官方文档的地址；媒体库很大、统计很慢时不再整个判为连不上。地址可以从浏览器整段粘贴。
+- **系统一侧不再留空**：每个窗口按内容高度紧密排列。点“编辑”可以拖动排序，选窄、标准或整宽，隐藏不看的窗口和数据。电脑和手机分开保存。
+- **系统和容器的位置自己选**：编辑时、分隔线上的对调按钮，或“设置 → 首页”，都可以把容器放到左边。手机单独选谁在上面。
+
+## 11.0.0-alpha.9 内容
 
 - **首页直接操作容器**：右键（手机长按）容器，可以启动、停止、重启、看日志、看详情。停止和重启会先问一次，只有运维和管理员能操作。
 - **看得到已停止的容器**：之前已停止的容器和 host 网络的容器不会出现在首页，已修复。没有网页的已停止容器列在首页最后，也能直接启动。
@@ -117,7 +125,7 @@
 ```yaml
 services:
   qnap-monitoring:
-    image: milesxia/qnap-monitoring:11.0.0-alpha.9
+    image: milesxia/qnap-monitoring:11.0.0-alpha.10
     container_name: qnap-monitoring
     restart: unless-stopped
     # 读取硬盘、风扇、温度、PCIe 等硬件信息需要 privileged
@@ -176,13 +184,17 @@ services:
 
 带完整中英双语注释的版本见 GitHub 仓库里的 [`docker-compose.yml`](https://github.com/milesxia/qnap-monitoring/blob/main/docker-compose.yml)。
 
+## 从 11.0.0-alpha.9 升级
+
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.10`，重新创建容器即可，不用改挂载和环境变量。你在 alpha.9 里选的监控窗口和顺序会保留。
+
 ## 从 11.0.0-alpha.8 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.9`，重新创建容器即可，不用改挂载和环境变量。升级后几分钟内，已停止的容器和 host 网络的容器会补上格子；你改过名称、分组或隐藏过的卡片不变。CPU 和内存的数字会和以前不同，因为改成了 QTS 的算法。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.10`，重新创建容器即可，不用改挂载和环境变量。升级后几分钟内，已停止的容器和 host 网络的容器会补上格子；你改过名称、分组或隐藏过的卡片不变。CPU 和内存的数字会和以前不同，因为改成了 QTS 的算法。
 
 ## 从 11.0.0-alpha.7 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.9`，重新创建容器即可，不用改挂载和环境变量。`QNAP_DEFAULT_MODE` 已不再使用，留着也没有影响。升级后会有这些变化：
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.10`，重新创建容器即可，不用改挂载和环境变量。`QNAP_DEFAULT_MODE` 已不再使用，留着也没有影响。升级后会有这些变化：
 
 - 界面换成新的，默认是“清玻”，在“设置 → 外观”里换。原来选的皮肤和模板不再使用；卡片的顺序、分组和隐藏会保留。
 - 历史数据默认保存，原来用 Lite 的也一样；不需要就在“设置 → 监控与历史”里关掉。
@@ -190,19 +202,19 @@ services:
 
 ## 从 11.0.0-alpha.5 或 alpha.6 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.9`，重新创建容器即可，不用改挂载和环境变量。采集端口 9273–9278 现在只在容器内部监听；如果你用 host 网络并从外部读取这些端口，加上 `QNAP_EXPORTER_BIND: 0.0.0.0`。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.10`，重新创建容器即可，不用改挂载和环境变量。采集端口 9273–9278 现在只在容器内部监听；如果你用 host 网络并从外部读取这些端口，加上 `QNAP_EXPORTER_BIND: 0.0.0.0`。
 
 ## 从 11.0.0-alpha.4 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.9`，重新创建容器即可，不用改挂载和环境变量。远程节点想看 CPU 使用率和容器的 CPU/内存，把 Agent 更新到 1.1.0（旧版 Agent 仍能用，只是少这两项）。同一个 Telegram 机器人如果还被 Docker-Panel 用来收消息，面板里会显示“另一个程序正在用这个机器人接收消息”，二选一即可。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.10`，重新创建容器即可，不用改挂载和环境变量。远程节点想看 CPU 使用率和容器的 CPU/内存，把 Agent 更新到 1.1.0（旧版 Agent 仍能用，只是少这两项）。同一个 Telegram 机器人如果还被 Docker-Panel 用来收消息，面板里会显示“另一个程序正在用这个机器人接收消息”，二选一即可。
 
 ## 从 11.0.0-alpha.3 升级
 
-在 Container Station 里把镜像版本改为 `11.0.0-alpha.9`，重新创建容器即可，不用改挂载和环境变量。
+在 Container Station 里把镜像版本改为 `11.0.0-alpha.10`，重新创建容器即可，不用改挂载和环境变量。
 
 ## 从 11.0.0-alpha.1 或 alpha.2 升级
 
-1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.9`。
+1. 在 Container Station 里编辑应用程序，把镜像版本改为 `11.0.0-alpha.10`。
 2. 要在面板里编辑 Compose 项目，在 `volumes` 里加上这两行（必须按原路径挂载）：
    ```yaml
    - /share/Container:/share/Container
@@ -215,7 +227,7 @@ services:
 
 1. 先在旧版里备份 `/share/Container/qnap-monitoring` 文件夹。
 2. 在 Container Station 里编辑应用程序：
-   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.9`；
+   - 镜像改为 `milesxia/qnap-monitoring:11.0.0-alpha.10`；
    - `volumes` 里加上 `- /var/run/docker.sock:/var/run/docker.sock`；
    - `volumes` 里加上上面示例中的两行 Compose 目录挂载；
    - `environment` 里加上 `QNAP_DOCKER_ENABLED`、`QNAP_DOCKER_MUTATIONS_ENABLED`、`QNAP_REMOTE_MUTATIONS_ENABLED`、`QNAP_COMPOSE_ROOTS`、`QNAP_UPDATE_CHECK` 五项（值见上面）。

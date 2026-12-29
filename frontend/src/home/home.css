@@ -207,7 +207,7 @@ a.tile:hover { transform: translateY(-3px); }
   .pane::-webkit-scrollbar { display: none; }
   .pane { -webkit-mask-image: linear-gradient(transparent, #000 8px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(transparent, #000 8px, #000 calc(100% - 14px), transparent); }
   :root[data-design="type"] .split[data-swap="false"] > .pane-services, :root[data-design="type"] .split[data-swap="true"] > .pane-system { padding-bottom: 104px; }
-  .divider { position: relative; display: grid; place-items: center; cursor: row-resize; touch-action: none; } .divider .swap { left: auto; right: 0; width: 44px; height: 44px; margin: -22px 0 0; display: none; } .divider .swap svg { transform: rotate(90deg); } .arranging .divider .swap { display: grid; }
+  .divider { display: grid; position: relative; place-items: center; cursor: row-resize; touch-action: none; } .divider .swap { left: auto; right: 0; width: 44px; height: 44px; margin: -22px 0 0; display: none; } .divider .swap svg { transform: rotate(90deg); } .arranging .divider .swap { display: grid; }
   .divider i { display: block; width: 56px; height: 5px; border-radius: 3px; background: var(--skin-border); transition: width .2s, background .2s; }
   .divider:focus-visible { outline: none; } .divider:focus-visible i, .dragging .divider i { width: 88px; background: var(--skin-accent); }
   .split.dragging { user-select: none; -webkit-user-select: none; }
