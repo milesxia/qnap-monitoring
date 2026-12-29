@@ -21,7 +21,7 @@ const rows = computed(() => [
     <header>
       <p><span translate="no">{{ home.page_title || s.device }}</span><span v-if="date || time" class="num">{{ date }} {{ time }}</span></p>
       <h1 v-if="services.known"><span><b class="num">{{ services.running }}</b> 个</span><span>在运行</span></h1><h1 v-else class="num">{{ time || s.device }}</h1>
-      <p v-if="services.stopped" class="ty-stopped"><span v-if="services.stopped === 1">{{ services.stoppedNames[0] }} 已停止</span><span v-else>{{ services.stopped }} 个已停止</span><RouterLink to="/containers">去查看</RouterLink></p>
+      <p v-if="services.stopped" class="ty-stopped"><span v-if="services.stopped === 1">{{ services.stoppedNames[0] }} 已停止</span><span v-else>{{ services.stopped }} 个已停止</span><RouterLink :to="{ path: '/containers', query: { state: 'stopped' } }">去查看</RouterLink></p>
     </header>
     <div class="ty-card ty-cpu"><p><span>CPU<small v-if="f.average" class="num">{{ f.average }}</small></span><strong class="num">{{ f.cpu }}<small>%</small></strong></p><FlowChart :values="series.cpu" :max="100" :height="80" :width="5" stroke="var(--line)" fill="var(--area)" :tick="tick" /></div>
     <dl class="ty-card ty-rows">

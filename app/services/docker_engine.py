@@ -504,6 +504,28 @@ class DockerEngineClient:
             raise DockerEngineError("invalid_daemon_response", "Docker 引擎返回的容器详情不正确。")
         return item
 
+    def declared_ports(self, container_id: str) -> list[dict[str, Any]]:
+        """Ports from a container's settings. The container list only names the ports of running containers on a
+        bridge network: a stopped one, and one on the host's network, has none there."""
+        item = self.inspect_container_raw(container_id)
+        host = item.get("HostConfig") if isinstance(item.get("HostConfig"), dict) else {}
+        config = item.get("Config") if isinstance(item.get("Config"), dict) else {}
+        found: list[dict[str, Any]] = []
+
+        def add(key: Any, public: Any) -> None:
+            private, _, kind = str(key).partition("/")
+            if private.isdigit() and str(public).isdigit() and 1 <= int(public) <= 65535 and len(found) < 40:
+                found.append({"private_port": int(private), "public_port": int(public), "type": kind or "tcp"})
+
+        if host.get("NetworkMode") == "host":
+            for key in config.get("ExposedPorts") or {}:
+                add(key, str(key).partition("/")[0])
+            return found
+        for key, bindings in (host.get("PortBindings") or {}).items():
+            for binding in bindings if isinstance(bindings, list) else []:
+                add(key, binding.get("HostPort") if isinstance(binding, dict) else None)
+        return found
+
     def inspect_image_raw(self, reference: str) -> dict[str, Any]:
         safe_reference = self.validate_image_reference(reference) if not _IMAGE_ID_RE.fullmatch(str(reference)) else str(reference)
         encoded = quote(safe_reference, safe="/:@._-")

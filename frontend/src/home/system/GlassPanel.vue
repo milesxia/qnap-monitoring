@@ -1,6 +1,7 @@
 <script setup>
 import FlowChart from '../../components/FlowChart.vue'
 import { FAN, turnSeconds } from '../../design/shapes.js'
+import ContainerCount from '../ContainerCount.vue'
 import { useFigures } from '../figures.js'
 
 const { s, f, series, time, date, state, tick } = useFigures()
@@ -17,7 +18,7 @@ const wave = (seed, depth) => {
 
 <template>
   <section class="sys sys-glass" aria-label="系统运行数据">
-    <header v-if="time || date || state"><h1 v-if="time" class="num" translate="no">{{ time }}</h1><p><span v-if="date">{{ date }}</span><span v-if="state">{{ state }}</span></p></header>
+    <header v-if="time || date || state"><h1 v-if="time" class="num" translate="no">{{ time }}</h1><p><span v-if="date">{{ date }}</span><ContainerCount v-if="state" :text="state" /></p></header>
     <div class="gl-card gl-chart"><div class="gl-row"><span>CPU<small v-if="f.average" class="gl-note num">{{ f.average }}</small></span><strong class="num">{{ f.cpu }}<small>%</small></strong></div><FlowChart :values="series.cpu" :max="100" :floor="20" :height="86" :width="2.5" fill="var(--area)" :tick="tick" /></div>
     <div class="gl-pair">
       <div class="gl-card gl-water"><div class="gl-level" aria-hidden="true" :style="{ height: `${s.memory ?? 0}%` }"><svg class="slow" viewBox="0 0 480 60" preserveAspectRatio="none"><path :d="wave(0, 9)" /></svg><svg viewBox="0 0 480 60" preserveAspectRatio="none"><path :d="wave(3, 7)" /></svg></div><span>内存</span><strong class="num">{{ f.memory }}<small>%</small></strong><span class="gl-note num">{{ f.memoryText }}</span></div>

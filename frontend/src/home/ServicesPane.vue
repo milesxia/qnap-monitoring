@@ -4,8 +4,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, apiGet, apiRequest } from '../lib/api.js'
 import { appearance } from '../lib/appearance.js'
-import { TEXT_ICON_COLORS, copyText } from '../lib/cardExtras.js'
+import { TEXT_ICON_COLORS, copyText, runState } from '../lib/cardExtras.js'
 import { confirmAction } from '../lib/confirm.js'
+import { ACTING, confirmContainerAction, isRunning, runContainerAction } from '../lib/containerActions.js'
 import { display as displayRequest, home, services } from '../lib/home.js'
 import CardIcon from './CardIcon.vue'
 import ServicePanel from './ServicePanel.vue'
@@ -27,6 +28,24 @@ const cards = ref([])
 const live = ref({})
 const containers = ref({})
 const nodes = ref({})
+const others = ref([]) // containers without a tile of their own
+const operations = ref({ allowed: false, nodes: [] })
+const acting = reactive({}) // container id -> what is being done to it
+const OTHERS_OPEN = 'qm.others.running'
+const othersOpen = ref(window.localStorage.getItem(OTHERS_OPEN) === '1')
+const otherById = computed(() => Object.fromEntries(others.value.map((item) => [`other:${item.node_id}:${item.id}`, item])))
+const otherTiles = computed(() => Object.entries(otherById.value).map(([key, item]) => ({ key, item, card: { title: item.title, look: item.look }, stopped: !isRunning(item.state) })))
+const stoppedTiles = computed(() => otherTiles.value.filter((tile) => tile.stopped))
+const stoppedAbove = computed(() => services.stopped - stoppedTiles.value.length)
+const quietTiles = computed(() => otherTiles.value.filter((tile) => !tile.stopped))
+// What a tile knows about its container, with the action that runs on it right now.
+const withActing = (entry) => (entry?.id && acting[entry.id] ? { ...entry, acting: acting[entry.id] } : entry)
+const containerOf = (id) => withActing(containers.value[id] || otherById.value[id])
+const canAct = (entry) => Boolean(entry?.id && operations.value.nodes.includes(entry.node_id || 'local'))
+function toggleOthers() {
+  othersOpen.value = !othersOpen.value
+  window.localStorage.setItem(OTHERS_OPEN, othersOpen.value ? '1' : '0')
+}
 const unconnected = ref([]) // known services without an account
 const HUSH = 'qm.connect.hidden'
 const hushed = ref(readHushed())
@@ -71,7 +90,7 @@ const shownSections = computed(() => {
 })
 // A connected service with something to tell gets a large card, unless its tile was made small.
 const hasPanel = (item) => Boolean(live.value[item.id]?.widget) && !nodes.value[item.id]
-const isPanel = (item) => !editing.value && item.size !== 's' && hasPanel(item)
+const isPanel = (item) => !editing.value && item.size !== 's' && hasPanel(item) && !isStopped(item)
 const packed = computed(() => packSections(shownSections.value.map((section) => ({ ...section, panels: section.items.filter(isPanel) })), columns.value, (item) => tileWidth(item, { live: live.value[item.id], node: nodes.value[item.id], card: cardById.value[item.id] })))
 const groupOptions = computed(() => [
   ...[...groups.value].sort((a, b) => a.sort_order - b.sort_order).map((group) => ({ id: group.group_id, name: group.name })),
@@ -114,9 +133,14 @@ function jumpTo(id) {
 }
 
 function infoOf(item) {
-  return describeTile({ container: containers.value[item.id], live: live.value[item.id], node: nodes.value[item.id] })
+  return describeTile({ container: containerOf(item.id), live: live.value[item.id], node: nodes.value[item.id] })
 }
 const isStopped = (item) => infoOf(item).stopped
+// A stopped container has no page to open; its tile offers to start it instead.
+const hrefOf = (item) => (isStopped(item) && canAct(containerOf(item.id)) ? '' : urlFor(cardById.value[item.id]))
+function onOtherClick(event, tile) {
+  openMenu(event.currentTarget, tile.key, event.clientX, event.clientY)
+}
 const isActive = (item) => infoOf(item).active
 
 function handleFailure(failure) {
@@ -126,9 +150,9 @@ function handleFailure(failure) {
   return false
 }
 
-async function load({ withLayout = true } = {}) {
+async function load({ withLayout = true, fresh = false } = {}) {
   try {
-    const requests = [apiGet('/api/desktop')]
+    const requests = [apiGet(fresh ? '/api/desktop?fresh=true' : '/api/desktop')]
     if (withLayout) requests.push(apiGet(`/api/layouts/desktop?device=${device.value}`))
     const [data, saved] = await Promise.all(requests)
     groups.value = data.groups || []
@@ -136,6 +160,8 @@ async function load({ withLayout = true } = {}) {
     live.value = data.live || {}
     containers.value = data.containers || {}
     nodes.value = data.nodes || {}
+    others.value = data.others || []
+    operations.value = data.operations || { allowed: false, nodes: [] }
     unconnected.value = data.unconnected || []
     remember()
     scheduleFollowUp()
@@ -165,6 +191,10 @@ function remember() {
     const values = history[card.card_id] || []
     values.push(typeof entry.cpu_percent === 'number' ? entry.cpu_percent : entry.state === 'running' && values.length ? values[values.length - 1] : null)
     history[card.card_id] = values.slice(-24)
+  }
+  for (const item of others.value) {
+    if (item.state === 'running') running += 1
+    else if (['exited', 'dead'].includes(item.state)) stopped.push(item.title)
   }
   Object.assign(services, { cards: cards.value, running, stopped: stopped.length, stoppedNames: stopped, known: running + stopped.length > 0 })
 }
@@ -257,6 +287,12 @@ function closeViewer() {
 
 function onTileClick(event, item) {
   if (!editing.value) {
+    // Nothing answers at the address of a stopped container; starting it is what helps.
+    if (isStopped(item) && canAct(containerOf(item.id))) {
+      event.preventDefault()
+      openMenu(event.currentTarget, item.id, event.clientX, event.clientY)
+      return
+    }
     openCard(event, item)
     return
   }
@@ -294,27 +330,90 @@ function collapse(id) {
   if (!editing.value) autosave()
 }
 
-const menuCard = computed(() => (menu.itemId ? cardById.value[menu.itemId] || null : null))
+const menuCard = computed(() => (menu.itemId ? cardById.value[menu.itemId] || (otherById.value[menu.itemId] ? { title: otherById.value[menu.itemId].title } : null) : null))
+const menuBox = computed(() => (menu.itemId ? containerOf(menu.itemId) : null))
+const menuIsCard = computed(() => Boolean(cardById.value[menu.itemId]))
 
 // Right-click (or long-press) on a card: open or copy its addresses. On empty
 // space administrators can add a card; everyone else keeps the browser menu.
 function onContextMenu(event) {
   if (editing.value || display.on || drag.id) return
-  const tile = event.target.closest?.('[data-tile]')
+  const tile = event.target.closest?.('[data-tile][data-id]')
   if (!tile && !isAdmin.value) return
   event.preventDefault()
-  const width = 230
-  const height = tile ? 260 : 64
-  menu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8))
-  menu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8))
-  menu.itemId = tile?.dataset.id || null
-  menu.section = event.target.closest?.('[data-section]')?.dataset.section || null
-  menu.open = true
-  nextTick(() => document.querySelector('.tile-menu button, .tile-menu a')?.focus())
+  if (menu.open && held) return // a long press that this page already answered
+  openMenu(event.target, tile?.dataset.id || null, event.clientX, event.clientY)
+}
+
+function openMenu(target, itemId, x, y) {
+  const box = target.getBoundingClientRect()
+  // The keyboard has no pointer position: use the tile itself.
+  const left = x || box.left + 24
+  const top = y || box.top + 24
+  menuSince = performance.now()
+  Object.assign(menu, { itemId, section: target.closest?.('[data-section]')?.dataset.section || null, x: left, y: top, open: true })
+  nextTick(() => {
+    const element = document.querySelector('.tile-menu')
+    if (!element) return
+    menu.x = Math.max(8, Math.min(left, window.innerWidth - element.offsetWidth - 8))
+    menu.y = Math.max(8, Math.min(top, window.innerHeight - element.offsetHeight - 8))
+    element.querySelector('button:not(:disabled), a')?.focus({ preventScroll: true })
+  })
+}
+
+// Phones: iPhones have no context menu event, so a long press is timed here.
+let held = false
+let holdTimer = null
+let holdFrom = null
+function onHoldStart(event) {
+  held = false
+  window.clearTimeout(holdTimer)
+  if (event.pointerType !== 'touch' || editing.value || display.on) return
+  const tile = event.target.closest?.('[data-tile][data-id]')
+  if (!tile) return
+  holdFrom = [event.clientX, event.clientY]
+  holdTimer = window.setTimeout(() => {
+    held = true
+    openMenu(tile, tile.dataset.id, ...holdFrom)
+  }, 520)
+}
+function onHoldMove(event) {
+  if (holdFrom && Math.hypot(event.clientX - holdFrom[0], event.clientY - holdFrom[1]) > 10) onHoldEnd()
+}
+// The finger that opened the menu is lifted: that is not a tap.
+function swallowHeld(event) {
+  if (!held) return
+  held = false
+  event.preventDefault()
+  event.stopPropagation()
+}
+function onHoldEnd() {
+  window.clearTimeout(holdTimer)
+  holdFrom = null
+}
+
+async function actOnContainer(action) {
+  const box = menuBox.value
+  const title = menuCard.value?.title || box.name
+  closeMenu()
+  if (!(await confirmContainerAction(title, action))) return
+  acting[box.id] = ACTING[action]
+  try {
+    await runContainerAction({ ...box, name: title }, action)
+    await load({ withLayout: false, fresh: true })
+  } finally {
+    delete acting[box.id]
+  }
 }
 
 function closeMenu() {
   menu.open = false
+}
+
+// The page moving away under the menu closes it; not the menu's own list, nor the last bit of a scroll before it.
+let menuSince = 0
+function onScroll(event) {
+  if (menu.open && !event.target.closest?.('.tile-menu') && performance.now() - menuSince > 300) closeMenu()
 }
 
 function onOutsidePointer(event) {
@@ -442,6 +541,11 @@ function endDrag() {
 }
 
 function onTileKey(event, item) {
+  if (!editing.value && ['Enter', ' '].includes(event.key) && !hrefOf(item) && containerOf(item.id)?.id) {
+    event.preventDefault()
+    openMenu(event.currentTarget, item.id)
+    return
+  }
   if (!editing.value) return
   const moves = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }
   if (moves[event.key] && event.altKey) {
@@ -537,7 +641,7 @@ onMounted(async () => {
   document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('pointerdown', onOutsidePointer)
   document.addEventListener('keydown', onGlobalKey)
-  window.addEventListener('scroll', closeMenu, true)
+  window.addEventListener('scroll', onScroll, true)
   mobileQuery.addEventListener('change', onDeviceChange)
   resizer = new ResizeObserver(([entry]) => { gridWidth.value = entry.contentRect.width })
   if (grid.value) resizer.observe(grid.value)
@@ -547,6 +651,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   exitDisplay()
+  onHoldEnd()
   endDrag()
   window.clearInterval(refreshTimer)
   window.clearTimeout(autosaveTimer)
@@ -555,7 +660,7 @@ onBeforeUnmount(() => {
   resizer?.disconnect()
   document.removeEventListener('pointerdown', onOutsidePointer)
   document.removeEventListener('keydown', onGlobalKey)
-  window.removeEventListener('scroll', closeMenu, true)
+  window.removeEventListener('scroll', onScroll, true)
   document.removeEventListener('visibilitychange', onVisibility)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   mobileQuery.removeEventListener('change', onDeviceChange)
@@ -581,7 +686,7 @@ onBeforeUnmount(() => {
       <RouterLink v-if="isAdmin" class="button" to="/settings/cards">添加网址</RouterLink>
     </div>
 
-    <div ref="grid" class="svc-grid" :style="{ '--cols': columns }" @contextmenu="onContextMenu">
+    <div ref="grid" class="svc-grid" :style="{ '--cols': columns }" @contextmenu="onContextMenu" @click.capture="swallowHeld" @pointerdown="onHoldStart" @pointermove="onHoldMove" @pointerup="onHoldEnd" @pointercancel="onHoldEnd">
       <section v-for="(section, index) in packed" :key="section.id" class="svc-group" :class="{ sites: section.sites }" :data-section="section.id" :data-tint="section.sites ? 7 : (index % 6) + 1" :style="{ '--span': section.span }">
         <header class="svc-head">
           <button type="button" class="svc-title" :aria-expanded="!section.collapsed" @click="collapse(section.id)"><h2>{{ section.name }}</h2><small class="num">{{ section.items.length }}</small><svg v-if="section.collapsed" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
@@ -592,15 +697,24 @@ onBeforeUnmount(() => {
         </header>
         <div v-if="section.panels.length" v-show="!section.collapsed || display.on" class="svc-panels"><ServicePanel v-for="item in section.panels" :key="item.id" data-tile :data-id="item.id" :card="cardById[item.id]" :live="live[item.id]" :url="urlFor(cardById[item.id])" :target="appearance.openMode === 'same' ? '_self' : '_blank'" @open="openCard($event, item)" @changed="load({ withLayout: false })" /></div>
         <div v-show="!section.collapsed || display.on" class="svc-tiles">
-          <component :is="!editing && urlFor(cardById[cell.item.id]) ? 'a' : 'div'" v-for="cell in section.cells" :key="cell.item.id"
+          <component :is="!editing && hrefOf(cell.item) ? 'a' : 'div'" v-for="cell in section.cells" :key="cell.item.id"
             class="tile" :class="{ site: section.sites, wide: cell.w > 1, selected: selectedId === cell.item.id, ghosted: drag.id === cell.item.id, stopped: isStopped(cell.item), active: isActive(cell.item) }" :style="{ '--w': cell.w }"
-            :href="!editing ? urlFor(cardById[cell.item.id]) || undefined : undefined" :target="appearance.openMode === 'same' ? '_self' : '_blank'" rel="noopener noreferrer" :draggable="false"
-            :tabindex="editing ? 0 : undefined" :role="editing ? 'button' : undefined" :aria-pressed="editing ? selectedId === cell.item.id : undefined"
+            :href="!editing ? hrefOf(cell.item) || undefined : undefined" :target="appearance.openMode === 'same' ? '_self' : '_blank'" rel="noopener noreferrer" :draggable="false"
+            :tabindex="editing || !hrefOf(cell.item) ? 0 : undefined" :role="editing || !hrefOf(cell.item) ? 'button' : undefined" :aria-pressed="editing ? selectedId === cell.item.id : undefined"
             data-tile :data-id="cell.item.id" @click="onTileClick($event, cell.item)" @keydown="onTileKey($event, cell.item)">
-            <ServiceTile :card="cardById[cell.item.id]" :container="containers[cell.item.id]" :live="live[cell.item.id]" :node="nodes[cell.item.id]" :site="section.sites" :wide="cell.w > 1" :chart="appearance.design === 'grid'" :history="history[cell.item.id]" :tick="tick" :icon-size="ICON_SIZES[appearance.tileSize]" />
+            <ServiceTile :card="cardById[cell.item.id]" :container="containerOf(cell.item.id)" :live="live[cell.item.id]" :node="nodes[cell.item.id]" :site="section.sites" :wide="cell.w > 1" :chart="appearance.design === 'grid'" :history="history[cell.item.id]" :tick="tick" :icon-size="ICON_SIZES[appearance.tileSize]" />
             <button v-if="editing" type="button" class="tile-grip" :aria-label="`拖动 ${cardById[cell.item.id]?.title}`" @pointerdown.stop.prevent="startDrag($event, cell.item)" @click.stop.prevent>⠿</button>
           </component>
           <p v-if="editing && !section.items.length" class="tile-placeholder">把格子拖到这里</p>
+        </div>
+      </section>
+      <section v-if="otherTiles.length && !editing && !display.on" class="svc-group svc-others" data-section="others" data-tint="7" :style="{ '--span': columns }">
+        <header class="svc-head"><div class="svc-title"><h2>{{ !stoppedTiles.length ? '其他容器' : stoppedAbove > 0 ? '其他已停止的容器' : '已停止的容器' }}</h2></div>
+          <button v-if="quietTiles.length" type="button" class="ghost small" :aria-expanded="othersOpen" @click="toggleOthers">{{ othersOpen ? '收起没有网页的容器' : `另有 ${quietTiles.length} 个没有网页的容器在运行` }}</button></header>
+        <div v-if="stoppedTiles.length || othersOpen" class="svc-tiles">
+          <div v-for="tile in othersOpen ? otherTiles : stoppedTiles" :key="tile.key" class="tile" :class="{ stopped: tile.stopped }" :style="{ '--w': 1 }" data-tile :data-id="tile.key" tabindex="0" role="button" @click="onOtherClick($event, tile)" @keydown.enter="onOtherClick($event, tile)">
+            <ServiceTile :card="tile.card" :container="containerOf(tile.key)" :icon-size="ICON_SIZES[appearance.tileSize]" />
+          </div>
         </div>
       </section>
     </div>
@@ -631,18 +745,35 @@ onBeforeUnmount(() => {
       </div>
     </aside>
 
-    <div v-if="menu.open" class="tile-menu" role="menu" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
+    <Teleport to="body">
+    <div v-if="menu.open" class="tile-menu" role="menu" @click.capture="swallowHeld" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
       <template v-if="menuCard">
         <strong translate="no">{{ menuCard.title }}</strong>
+        <template v-if="menuBox?.id && operations.allowed">
+          <p class="tile-menu-state" :data-tone="runState(menuBox)?.tone">{{ runState(menuBox)?.label }}</p>
+          <div v-if="canAct(menuBox)" class="tile-menu-acts">
+            <button v-if="!isRunning(menuBox.state)" type="button" role="menuitem" :disabled="Boolean(menuBox.acting)" @click="actOnContainer('start')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" /></svg><span>启动</span></button>
+            <button v-else type="button" role="menuitem" class="danger" :disabled="Boolean(menuBox.acting)" @click="actOnContainer('stop')"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5" /></svg><span>停止</span></button>
+            <button type="button" role="menuitem" :disabled="Boolean(menuBox.acting) || !isRunning(menuBox.state)" @click="actOnContainer('restart')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 4v4.4h-4.4" /></svg><span>重启</span></button>
+          </div>
+          <p v-else class="tile-menu-note">这个节点没有开启容器操作。</p>
+          <template v-if="(menuBox.node_id || 'local') === 'local'">
+            <RouterLink role="menuitem" :to="{ path: '/containers', query: { open: menuBox.id, view: 'logs' } }">查看日志</RouterLink>
+            <RouterLink role="menuitem" :to="{ path: '/containers', query: { open: menuBox.id } }">容器详情、更新和编辑</RouterLink>
+          </template>
+          <RouterLink v-else role="menuitem" to="/nodes">在节点页查看</RouterLink>
+          <hr v-if="menuIsCard" />
+        </template>
         <button v-if="menuCard.internal_url" type="button" role="menuitem" @click="openAddress(menuCard.internal_url)">打开内网地址</button>
         <button v-if="menuCard.external_url" type="button" role="menuitem" @click="openAddress(menuCard.external_url)">打开外网地址</button>
         <button v-if="menuCard.internal_url" type="button" role="menuitem" @click="copyAddress(menuCard.internal_url)">复制内网地址</button>
         <button v-if="menuCard.external_url" type="button" role="menuitem" @click="copyAddress(menuCard.external_url)">复制外网地址</button>
-        <button v-if="!readOnly" type="button" role="menuitem" @click="hideFromMenu">从我的首页隐藏</button>
-        <RouterLink v-if="isAdmin" role="menuitem" to="/settings/cards">修改名称、图标和地址</RouterLink>
+        <button v-if="!readOnly && menuIsCard" type="button" role="menuitem" @click="hideFromMenu">从我的首页隐藏</button>
+        <RouterLink v-if="isAdmin && menuIsCard" role="menuitem" to="/settings/cards">修改名称、图标和地址</RouterLink>
       </template>
-      <button v-if="isAdmin" type="button" role="menuitem" @click="startQuickAdd">添加网址</button>
+      <button v-if="isAdmin && !menu.itemId" type="button" role="menuitem" @click="startQuickAdd">添加网址</button>
     </div>
+    </Teleport>
 
     <div v-if="quickAdd.open" class="overlay" @pointerdown.self="quickAdd.open = false">
       <form class="quick-add" aria-label="添加网址" @submit.prevent="submitQuickAdd">

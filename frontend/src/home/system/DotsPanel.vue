@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import ContainerCount from '../ContainerCount.vue'
 import { useFigures } from '../figures.js'
 import { DIGITS, ringDots } from './dots.js'
 
@@ -43,7 +44,7 @@ const pace = (value) => (value > 1000 ? `${Math.max(0.5, 4 - Math.log10(value / 
 
 <template>
   <section class="sys sys-dots" aria-label="系统运行数据">
-    <header class="dt"><h1 v-if="clock.dots.length"><svg role="img" :aria-label="time" :viewBox="`0 0 ${clock.width} 70`"><circle v-for="(dot, index) in clock.dots" :key="index" :cx="dot.x" :cy="dot.y" r="4" :class="{ on: dot.on, blink: dot.blink }" /></svg></h1><p><span v-if="date">{{ date }}</span><span v-if="state">{{ state }}</span></p></header>
+    <header class="dt"><h1 v-if="clock.dots.length"><svg role="img" :aria-label="time" :viewBox="`0 0 ${clock.width} 70`"><circle v-for="(dot, index) in clock.dots" :key="index" :cx="dot.x" :cy="dot.y" r="4" :class="{ on: dot.on, blink: dot.blink }" /></svg></h1><p><span v-if="date">{{ date }}</span><ContainerCount v-if="state" :text="state" /></p></header>
     <div class="dt"><p class="dt-row"><span>CPU<small v-if="f.average" class="num">{{ f.average }}</small></span><strong class="num">{{ f.cpu }}<small>%</small></strong></p><svg class="dt-cols" viewBox="0 0 320 70" aria-hidden="true"><path class="off" :d="columns.off" /><path class="on" :d="columns.on" /></svg></div>
     <div class="dt-rings"><div v-for="ring in rings" :key="ring.key" class="dt"><div><svg viewBox="0 0 116 116" aria-hidden="true"><circle v-for="(dot, index) in ring.dots" :key="index" :cx="dot.x" :cy="dot.y" r="3.4" :class="{ on: dot.on }" /></svg><strong class="num">{{ ring.value }}</strong></div><span>{{ ring.label }}</span></div></div>
     <div class="dt"><p class="dt-row"><span>网络</span><span class="dt-net num"><b>↓ {{ f.down[0] }} <small>{{ f.down[1] }}</small></b><b class="up">↑ {{ f.up[0] }} <small>{{ f.up[1] }}</small></b></span></p><svg class="dt-lines" viewBox="0 0 400 54" aria-hidden="true"><path d="M0 26C50 -6 80 50 130 24S210 -4 260 22S340 46 400 12" :style="{ animationDuration: pace(s.rx) }" /><path class="up" d="M0 46C60 36 110 52 170 44S290 36 400 46" :style="{ animationDuration: pace(s.tx) }" /></svg></div>

@@ -119,6 +119,7 @@ class AutoContainerCards:
         self.protected_names_getter = protected_names_getter
         self._lock = threading.Lock()
         self._agent_jobs: dict[str, str] = {}
+        self._declared: dict[str, list[dict[str, Any]]] = {}
         self._task: asyncio.Task | None = None
         self.last_result: dict[str, Any] | None = None
         self._initialize()
@@ -355,7 +356,7 @@ class AutoContainerCards:
             if is_management_container(candidate["container_id"], candidate.get("name", "")):
                 continue
             metadata = candidate.get("metadata") if isinstance(candidate.get("metadata"), dict) else {}
-            port = pick_port(metadata.get("ports") or [])
+            port = pick_port(metadata.get("ports") or []) or self._declared_port(engine, candidate)
             if port is None and not candidate.get("suggested_internal_url"):
                 continue
             if not settings["enabled"]:
@@ -401,6 +402,19 @@ class AutoContainerCards:
                 pass
             result["created"].append({"node_id": "local", "name": candidate["name"], "card_id": card["card_id"]})
         self._drop_empty_groups()
+
+    def _declared_port(self, engine: Any, candidate: dict[str, Any]) -> tuple[int, int] | None:
+        """The web port of a container that is stopped or uses the host's network."""
+        container_id = candidate["container_id"]
+        if container_id not in self._declared:
+            try:
+                ports = engine.declared_ports(container_id)
+            except Exception:  # it may be gone again; the next scan asks once more
+                return None
+            if len(self._declared) > 500:
+                self._declared.clear()
+            self._declared[container_id] = ports
+        return pick_port(self._declared[container_id])
 
     def _link(self, card: dict[str, Any], node_id: str, container_id: str, name: str) -> None:
         settings = dict(card.get("settings") or {})

@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import ContainerCount from '../ContainerCount.vue'
 import { useFigures } from '../figures.js'
 import Dial from './Dial.vue'
 
@@ -15,7 +16,7 @@ const reel = computed(() => { const total = (s.value.rx || 0) + (s.value.tx || 0
 
 <template>
   <section class="sys sys-keys" aria-label="系统运行数据">
-    <header><h1 class="num">{{ time || f.cpu }}</h1><p><span v-if="date">{{ date }}</span><span v-if="state">{{ state }}</span></p></header>
+    <header><h1 class="num">{{ time || f.cpu }}</h1><p><span v-if="date">{{ date }}</span><ContainerCount v-if="state" :text="state" /></p></header>
     <div class="ks-dials"><Dial label="CPU" unit="%" :value="s.cpu" :text="f.cpu" /><Dial :label="f.heat" unit="°C" :value="s.temp" :text="f.temp" /></div>
     <div class="ks-scales"><div v-for="row in scales" :key="row.key"><span>{{ row.label }}</span><div aria-hidden="true"><svg viewBox="0 0 202 26" preserveAspectRatio="none"><path :d="TICKS" vector-effect="non-scaling-stroke" /></svg><i v-if="row.at !== null" :style="{ left: `${row.at}%` }"></i></div><strong class="num">{{ row.value }} <small v-if="row.value !== '—'">{{ row.unit }}</small></strong></div></div>
     <div class="ks-tape"><svg class="ks-reel" viewBox="0 0 100 100" aria-hidden="true" :style="{ animationDuration: reel }"><circle cx="50" cy="50" r="48" /><circle class="rim" cx="50" cy="50" r="40" /><circle class="hole" cx="70.8" cy="62" r="8" /><circle class="hole" cx="29.2" cy="62" r="8" /><circle class="hole" cx="50" cy="26" r="8" /><circle class="hub" cx="50" cy="50" r="7" /></svg><p class="num"><span>网络</span><strong>↓ {{ f.down[0] }} <small>{{ f.down[1] }}</small></strong><strong>↑ {{ f.up[0] }} <small>{{ f.up[1] }}</small></strong></p><svg class="ks-reel" viewBox="0 0 100 100" aria-hidden="true" :style="{ animationDuration: reel }"><circle cx="50" cy="50" r="48" /><circle class="rim" cx="50" cy="50" r="40" /><circle class="hole" cx="70.8" cy="62" r="8" /><circle class="hole" cx="29.2" cy="62" r="8" /><circle class="hole" cx="50" cy="26" r="8" /><circle class="hub" cx="50" cy="50" r="7" /></svg></div>

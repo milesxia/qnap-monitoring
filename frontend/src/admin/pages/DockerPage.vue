@@ -1,8 +1,9 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { apiGet, apiPost, apiRequest } from '../../lib/api.js'
 import { confirmAction } from '../../lib/confirm.js'
+import { ACTIONS, confirmContainerAction } from '../../lib/containerActions.js'
 import { formatBytes, formatDateTime, formatRelative, shortId } from '../../lib/format.js'
 import { waitForDockerTask } from '../../lib/jobs.js'
 import { usePref } from '../../lib/prefs.js'
@@ -16,8 +17,6 @@ import '../workbench.css'
 const props = defineProps({ section: { type: String, default: 'containers' } })
 
 const STATES = { running: ['ok', '运行中'], restarting: ['warn', '重启中'], paused: ['warn', '已暂停'], exited: ['muted', '已停止'], created: ['muted', '已创建'], dead: ['error', '异常'], removing: ['muted', '删除中'] }
-const ACTIONS = { start: '启动', stop: '停止', restart: '重启' }
-const ACTION_NOTES = { stop: '容器停止后，它提供的服务将无法访问。', restart: '容器会先停止再启动，期间服务短暂中断。' }
 const TASK_NAMES = {
   'container.start': '启动容器', 'container.stop': '停止容器', 'container.restart': '重启容器', 'container.remove': '删除容器',
   'image.pull': '拉取镜像', 'image.remove': '删除镜像', 'image.prune': '清理镜像', 'compose.up': '部署 Compose 项目',
@@ -27,6 +26,7 @@ const TASK_NAMES = {
 const TASK_STATES = { queued: ['muted', '排队中'], running: ['warn', '进行中'], succeeded: ['ok', '完成'], failed: ['error', '失败'], cancelled: ['muted', '已取消'] }
 const REFRESH_MS = 15000
 
+const route = useRoute()
 const router = useRouter()
 const { hasRole } = useSession()
 const canOperate = computed(() => hasRole('operator'))
@@ -39,7 +39,7 @@ const errors = ref({})
 const loaded = ref({})
 const refreshing = ref(false)
 const query = ref('')
-const stateFilter = ref('all')
+const stateFilter = ref(['running', 'stopped'].includes(route.query.state) ? route.query.state : 'all')
 const imageFilter = ref('all')
 const busy = ref({})
 const tasks = ref([])
@@ -243,10 +243,7 @@ function canAct(item, action) {
 
 async function runAction(item, action) {
   const name = containerName(item)
-  if (action !== 'start') {
-    const ok = await confirmAction({ title: `${ACTIONS[action]}容器 ${name}？`, message: ACTION_NOTES[action], confirmLabel: ACTIONS[action], danger: action === 'stop' })
-    if (!ok) return
-  }
+  if (!(await confirmContainerAction(name, action))) return
   await runTask(item.id, `${ACTIONS[action]} ${name}`, () => apiPost(`/api/docker/containers/${item.id}/${action}`), [loadList('containers')])
   if (selected.value === item.id) openDetail(item)
 }
@@ -450,8 +447,19 @@ watch(() => props.section, () => {
   refresh()
 })
 
+// The home page sends people here for one container, and for its log.
+async function openFromAddress() {
+  const { open, view: part } = route.query
+  if (!open) return
+  const item = lists.value.containers.find((entry) => entry.id === open)
+  router.replace({ query: {} })
+  if (!item) return
+  await openDetail(item)
+  if (part === 'logs') nextTick(() => document.querySelector('.log-view')?.scrollIntoView({ block: 'center' }))
+}
+
 onMounted(() => {
-  refresh()
+  refresh().then(openFromAddress)
   loadProtected()
   timer = window.setInterval(() => {
     if (document.visibilityState !== 'visible') return

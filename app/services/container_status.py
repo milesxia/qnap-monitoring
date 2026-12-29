@@ -159,6 +159,35 @@ class ContainerStatus:
             result[card_id] = {"node_id": node, **entry}
         return result
 
+    def without_card(self, cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Containers no card stands for: stopped ones and those without a web page. Other nodes are
+        included as far as they are being read."""
+        linked = [target for target in map(self.target, cards) if target]
+        self._refresh_local_list(self._clock())
+        with self._lock:
+            lists = {"local": dict(self._local["by_id"]), **{node: dict(data.get("by_id") or {}) for node, data in self._nodes.items() if node in self._wanted_nodes}}
+            stats = dict(self._local_stats)
+        found = []
+        for node, entries in lists.items():
+            ids = [container_id for where, container_id, _ in linked if where == node and container_id]
+            names = {name for where, _, name in linked if where == node and name}
+            for container_id, entry in entries.items():
+                if entry["name"] in names or any(container_id.startswith(item) or item.startswith(container_id) for item in ids):
+                    continue
+                figures = stats.get(container_id) if node == "local" and entry["state"] == "running" else None
+                found.append({"node_id": node, **{key: entry.get(key) for key in ("id", "name", "state", "health", "image")}, **(figures or {})})
+        return sorted(found, key=lambda item: (item["state"] == "running", item["node_id"] != "local", str(item["name"]).casefold()))
+
+    def forget_lists(self) -> None:
+        """Something was just started or stopped: the next answer must not come from the short cache."""
+        with self._lock:
+            self._local["at"] = 0.0
+            for node in self._requested:
+                self._requested[node] = 0.0
+            for data in self._nodes.values():
+                data["at"] = 0.0
+        self._wake.set()
+
     def want_node(self, node_id: str) -> None:
         """Keep sampling an SSH node (its host figures come with the container list)."""
         now = self._clock()
@@ -179,7 +208,7 @@ class ContainerStatus:
                 found = self._local["by_name"].get(name)
             if found is None:
                 return None
-            entry = {key: found[key] for key in ("state", "health")}
+            entry = {key: found[key] for key in ("state", "health", "id", "name")}
             stats = self._local_stats.get(found["id"])
             if stats and found["state"] == "running":
                 entry.update(stats)
@@ -197,7 +226,7 @@ class ContainerStatus:
                               if full.startswith(container_id) or container_id.startswith(full)), None)
             if found is None:
                 return None
-            entry = {key: found[key] for key in ("state", "health")}
+            entry = {key: found[key] for key in ("state", "health", "id", "name")}
             stats = data["stats"].get(found["name"]) or data["stats"].get(found["id"][:12])
             if stats and found["state"] == "running":
                 entry.update(stats)
@@ -225,7 +254,7 @@ class ContainerStatus:
                     continue
                 names = _names(item.get("names"))
                 entry = {"id": container_id, "name": names[0] if names else "",
-                         "state": str(item.get("state") or "unknown"), "health": health_of(item.get("status", ""))}
+                         "state": str(item.get("state") or "unknown"), "health": health_of(item.get("status", "")), "image": str(item.get("image") or "")[:256]}
                 by_id[container_id] = entry
                 for name in names:
                     by_name[name] = entry

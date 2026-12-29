@@ -1,6 +1,7 @@
 """The service desktop: visible cards with live integration data, and per-user layouts."""
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -112,7 +113,7 @@ def _live(request: Request, cards: list[dict[str, Any]], user: dict[str, Any]) -
 
 
 @router.get("/api/desktop")
-def desktop(request: Request, user=Depends(current_user)):
+def desktop(request: Request, fresh: bool = Query(False), user=Depends(current_user)):
     store = navigation_store(request)
     groups = store.list_groups(False)
     shown = {group["group_id"] for group in groups}
@@ -123,8 +124,12 @@ def desktop(request: Request, user=Depends(current_user)):
     if not protected_containers.is_admin(user):
         cards = protected_containers.filter_cards(cards, request.app.state.app_db, getattr(request.app.state, "docker_engine", None))
     cards = [{**card, "look": app_catalog.look(card)} for card in cards]
+    status = getattr(request.app.state, "container_status", None)
+    if fresh and status is not None:
+        status.forget_lists()
     return {"groups": groups, "cards": cards, "live": _live(request, cards, user),
             "containers": _containers(request, cards), "nodes": _nodes(request, cards),
+            "others": _others(request, store, user), "operations": _operations(request, user),
             "unconnected": _unconnected(request, cards, user)}
 
 
@@ -179,6 +184,47 @@ def _nodes(request: Request, cards: list[dict[str, Any]]) -> dict[str, Any]:
             "memory": [percent(point, "mem_used", "mem_total") for point in points[-40:]],
         }
     return result
+
+
+def _operations(request: Request, user: dict[str, Any]) -> dict[str, Any]:
+    """Whether this person may start and stop containers here, and on other nodes."""
+    allowed = user.get("role") in {"operator", "admin"} and not user.get("display_link_id")
+    engine = getattr(request.app.state, "docker_engine", None)
+    manager = getattr(request.app.state, "remote_node_manager", None)
+    nodes = ["local"] if allowed and engine is not None and engine.enabled and engine.mutations_enabled else []
+    if allowed and manager is not None and str(os.getenv("QNAP_REMOTE_MUTATIONS_ENABLED", "")).lower() in {"1", "true", "yes", "on"}:
+        try:
+            nodes += [node["node_id"] for node in manager.list_nodes() if node.get("mutations_enabled")]
+        except Exception:
+            pass
+    return {"allowed": allowed, "nodes": nodes}
+
+
+def _others(request: Request, store: Any, user: dict[str, Any]) -> list[dict[str, Any]]:
+    """Containers without a tile, so that a stopped one can be found and started again. People who arrange
+    their tiles by hand, or removed one on purpose, are not shown them again."""
+    from app.services import protected_containers
+    from app.services.docker_container_ops import is_management_container
+    status = getattr(request.app.state, "container_status", None)
+    auto = getattr(request.app.state, "auto_container_cards", None)
+    if status is None or auto is None or user.get("display_link_id"):
+        return []
+    try:
+        if not auto.settings()["enabled"]:
+            return []
+        found = status.without_card(store.list_cards(True))
+        ignored = {item["container_id"] for item in auto.reconciliation.list_candidates(lifecycle_state="ignored")}
+    except Exception:
+        return []
+    secret = frozenset() if protected_containers.is_admin(user) else frozenset(name.casefold() for name in protected_containers.names(request.app.state.app_db))
+    result = []
+    for item in found:
+        if item["id"] in ignored or str(item["name"]).casefold() in secret or (item["node_id"] == "local" and is_management_container(item["id"], item["name"])):
+            continue
+        known = app_catalog.match(item["name"], item["image"]) or {}
+        look = app_catalog.look({"title": item["name"], "card_type": "container", "icon_ref": known.get("icon_ref"), "settings": {"auto": {"image": item["image"]}}})
+        result.append({**item, "title": known.get("title") or item["name"], "look": look})
+    return result[:120]
 
 
 def _containers(request: Request, cards: list[dict[str, Any]]) -> dict[str, Any]:

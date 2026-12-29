@@ -308,6 +308,13 @@ async def enqueue_container_start(container_id: str, request: Request, user=Depe
 @router.post("/containers/{container_id}/stop", status_code=202)
 async def enqueue_container_stop(container_id: str, request: Request, user=Depends(require_role("operator"))):
     _guard_protected(request, user, container_id)
+    from app.services.docker_container_ops import is_management_container
+    try:
+        name = request.app.state.docker_engine.inspect_container(container_id).get("name", "")
+    except Exception:
+        name = ""  # the task itself says what is wrong
+    if is_management_container(container_id, name):
+        raise HTTPException(status_code=409, detail={"code": "management_container", "message": "面板不能停止自己，请在 Container Station 里操作。"})
     safe_id, requested_by, tasks = _enqueue_container_action(request, container_id, user)
     task = await tasks.enqueue("container.stop", {"container_id": safe_id}, requested_by=requested_by)
     return {"task": task}

@@ -25,6 +25,7 @@ const RUN_STATES = {
 
 // State of the container behind a card; null while unknown.
 export function runState(entry) {
+  if (entry?.acting) return { tone: 'warn', label: entry.acting }
   if (!entry || !RUN_STATES[entry.state]) return null
   if (entry.state === 'running' && entry.health === 'unhealthy') return { tone: 'warn', label: '运行中，健康检查失败' }
   if (entry.state === 'running' && entry.health === 'starting') return { tone: 'warn', label: '正在启动' }
